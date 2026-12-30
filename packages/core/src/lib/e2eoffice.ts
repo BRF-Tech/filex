@@ -37,10 +37,16 @@ export const OFFICE_E2E_KEY_BYTES = 32;
 /** What `prev` says in the first sealed entry of a log. */
 export const OFFICE_CHAIN_START = '';
 
-/** The kinds an editor writes (the relay writes join, leave and saved). */
-export type OfficeEntryKind = 'changes' | 'lock' | 'release';
+/** The kinds a member writes (the relay writes join, leave and saved). */
+export type OfficeEntryKind = 'changes' | 'lock' | 'release' | 'text';
 
-const OFFICE_ENTRY_KINDS: readonly string[] = ['changes', 'lock', 'release'];
+const OFFICE_ENTRY_KINDS: readonly OfficeEntryKind[] = ['changes', 'lock', 'release'];
+/**
+ * What the members of a text's session write (#630): one change each, a
+ * lib/textOt operation. The Go half of such a session is
+ * backend/internal/coeditclient.
+ */
+export const TEXT_ENTRY_KINDS: readonly OfficeEntryKind[] = ['text'];
 
 const IV_LEN = 12;
 
@@ -164,6 +170,21 @@ export async function unwrapSessionKey(
   }
 }
 
+/**
+ * A session key sealed with one folder key, sealed with another: the folder's
+ * key was changed (lib/coeditRekey). null when `from` does not open it.
+ */
+export async function rewrapSessionKey(from: CryptoKey, to: CryptoKey, wrapped: string, scope: OfficeKeyScope): Promise<string | null> {
+  const sealed = decodeB64(wrapped);
+  const raw = sealed ? await unseal(from, sealed, aad(LABEL_KEY, scope.sid, scope.file)) : null;
+  if (!raw || raw.length !== OFFICE_E2E_KEY_BYTES) return null;
+  try {
+    return await wrapSessionKey(to, raw, scope);
+  } finally {
+    raw.fill(0);
+  }
+}
+
 /** The session's three keys from its raw key (HKDF-SHA-256, salt = the session id). */
 export async function deriveSessionKeys(raw: Uint8Array, sid: string): Promise<OfficeSessionKeys> {
   const base = await crypto.subtle.importKey('raw', buf(raw), 'HKDF', false, ['deriveKey']);
@@ -277,6 +298,8 @@ export class OfficeLogReader {
     after = 0,
     /** The digest of the last sealed entry up to `after`. */
     digest: string = OFFICE_CHAIN_START,
+    /** The kinds this session's members write. */
+    private readonly kinds: readonly string[] = OFFICE_ENTRY_KINDS,
   ) {
     this.seq = after;
     this.last = digest;
@@ -308,7 +331,7 @@ export class OfficeLogReader {
       this.seq = e.seq;
       return { ok: true, seq: e.seq, kind: e.kind, client: e.client };
     }
-    if (!OFFICE_ENTRY_KINDS.includes(e.kind)) return refuse('kind');
+    if (!this.kinds.includes(e.kind)) return refuse('kind');
     const ctr = e.ctr ?? 0;
     if (typeof e.ct !== 'string' || ctr < 1) return refuse('forged');
     const opened = await openEntry(

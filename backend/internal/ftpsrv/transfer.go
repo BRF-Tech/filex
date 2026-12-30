@@ -5,10 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"mime"
 	"os"
-	"path"
-	"strings"
 	"sync"
 	"time"
 
@@ -20,7 +17,6 @@ import (
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
 	"github.com/brf-tech/filex/backend/internal/storage"
-	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // The transfer handles.
@@ -340,40 +336,22 @@ func (u *upload) Close() error {
 	}
 
 	ctx := context.WithoutCancel(u.fs.ctx)
+	// Into an encrypted folder only what is encrypted (internal/plaindoor), and
+	// what is at the path stays as it was. Asked once the transfer is over: a
+	// server that stops reading resets the data connection, and most clients
+	// then show that instead of the reply that says why.
+	if err := u.fs.encryptedOnly(u.fs.srv.door().Whole(ctx, u.target.Storage.ID, u.target.Rel, io.NewSectionReader(u.spool, 0, u.size))); err != nil {
+		return err
+	}
 	// The ceiling, before the bytes reach the storage.
 	if usr := auth.UserFrom(ctx); usr != nil && u.fs.srv.cfg.Quota != nil {
 		if err := u.fs.srv.cfg.Quota.CheckFileOn(ctx, usr.ID, u.target.Storage.ID, u.size, u.size); err != nil {
 			return mapStorageErr(err)
 		}
 	}
-	if _, err := u.spool.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
 	writer, _ := u.drv.(storage.Writer)
-	// One writer of a file at a time (writehook.Turn): not between the version
-	// another surface takes of it and that surface's own write.
-	done, err := writehook.Turn(ctx, u.target.Storage.ID, u.target.Rel)
-	if err != nil {
+	if err := u.fs.srv.syncer.StoreUpload(protocolsync.UploadBegan(ctx, u.began), u.target.Storage, writer, u.target.Rel, u.spool, u.size); err != nil {
 		return mapStorageErr(err)
 	}
-	defer done()
-	if err := writer.Write(ctx, u.target.Rel, io.LimitReader(u.spool, u.size), u.size); err != nil {
-		return mapStorageErr(err)
-	}
-	// The same bookkeeping every other protocol does, through the shared
-	// syncer rather than a copy of it.
-	u.fs.srv.syncer.Write(protocolsync.UploadBegan(ctx, u.began), u.target.Storage, u.target.Rel, u.size, mimeOf(u.target.Rel))
 	return nil
-}
-
-// mimeOf guesses a content type from the name. FTP carries none, so the
-// extension is all there is — the same guess /dav and SFTP make, so a file
-// uploaded over any of them looks the same in the explorer.
-func mimeOf(rel string) string {
-	if ext := path.Ext(rel); ext != "" {
-		if ct := mime.TypeByExtension(strings.ToLower(ext)); ct != "" {
-			return ct
-		}
-	}
-	return "application/octet-stream"
 }

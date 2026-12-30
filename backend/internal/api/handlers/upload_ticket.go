@@ -20,6 +20,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
@@ -629,7 +630,14 @@ func (h *TicketUpload) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entry, err := h.ops.WriteStreamOn(ctx, t.StorageID, dest, src, size)
+	declared, err := declaredBody(r)
+	if err != nil {
+		h.tickets.release(tok)
+		ticketRefusal(w, http.StatusBadRequest, "checksum_invalid",
+			"The declared checksum is not valid. Add ?hash=sha256:<64 hex characters> to the URL, or leave it out. This ticket is still valid.", nil)
+		return
+	}
+	entry, err := h.ops.WriteStreamOn(filesum.WithDeclared(ctx, declared), t.StorageID, dest, src, size)
 	if errors.Is(err, errTicketStorageMoved) {
 		h.refuseSpent(w, tok, t, "storage")
 		return
@@ -676,6 +684,8 @@ func (h *TicketUpload) failWrite(w http.ResponseWriter, err error, dest string, 
 		code, status = "forbidden", http.StatusForbidden
 	case errors.Is(err, errE2EPlaintext):
 		code, status = "e2e_plaintext_refused", http.StatusConflict
+	case errors.As(err, new(*filesum.MismatchError)):
+		code, status = "checksum_mismatch", http.StatusUnprocessableEntity
 	}
 	// An encryption rule that could not be decided was logged where it was
 	// asked, without the path (e2epolicy.DoorError).
@@ -693,6 +703,7 @@ func (h *TicketUpload) failWrite(w http.ResponseWriter, err error, dest string, 
 		"quota_exceeded":        "The ticket owner is out of storage. Free space or raise the quota; retrying will not help until then.",
 		"file_too_large":        "The file is larger than the ticket owner's per-file upload limit. Retrying will not help; upload a smaller file.",
 		"storage_too_large":     "The file is larger than the destination storage takes. Retrying will not help; upload a smaller file, or mint a ticket for another storage.",
+		"checksum_mismatch":     "The bytes that arrived are not the ones the checksum was declared for, so nothing was written. The ticket is still valid: send the file again.",
 		"read_only":             "The destination storage is read-only. Mint a ticket for a writable storage instead.",
 		"forbidden":             "The ticket owner no longer has permission to write there. Ask for access, or mint a ticket for a path you can write.",
 		"e2e_plaintext_refused": "The destination is now inside an end-to-end encrypted folder, and filex holds no key to encrypt the upload with. " +

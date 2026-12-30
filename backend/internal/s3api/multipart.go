@@ -2,6 +2,7 @@ package s3api
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -18,7 +19,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/staging"
@@ -106,11 +109,9 @@ func clientKey(p *protocolauth.Principal, key string) string {
 
 // uploadKey ties a staging id to the object it is destined for.
 //
-// ⚠ It is remembered in memory, not on disk. A restart therefore loses the
-// binding and the parts become sweeper debris — which is the honest failure:
-// the alternative is a new table for state that lives minutes, and a client
-// that gets NoSuchUpload retries the whole upload, which is exactly what it
-// does against S3 when an upload expires.
+// It is written beside the parts, in the staging manifest, as well as kept in
+// memory: an upload of hours goes on after a restart, with the type and the
+// time its creation named (Handler.upload).
 type uploadKey struct {
 	StorageID int64
 	Key       string
@@ -118,8 +119,32 @@ type uploadKey struct {
 	// Mime is taken at initiation: the Content-Type belongs to
 	// CreateMultipartUpload and CompleteMultipartUpload does not repeat it.
 	Mime string
+	// Mtime is the file's own time, which the client names at initiation too
+	// (x-amz-meta-mtime); zero when it named none.
+	Mtime time.Time
 	// Began is when the upload was created (protocolsync.UploadBegan).
 	Began time.Time
+}
+
+// upload is where the upload id is headed: from memory, or after a restart
+// from what is staged. ⚠ What it says only names the upload; whether this
+// caller may write there is asked of every request, as ever.
+func (h *Handler) upload(id string) (uploadKey, bool) {
+	if up, ok := h.uploads.get(id); ok {
+		return up, true
+	}
+	if h.uploads.finished(id) || h.cfg.Staging == nil {
+		return uploadKey{}, false
+	}
+	m, err := h.cfg.Staging.Manifest(id)
+	if err != nil || !m.Variable || len(m.For) == 0 {
+		return uploadKey{}, false
+	}
+	var up uploadKey
+	if err := json.Unmarshal(m.For, &up); err != nil || up.Key == "" {
+		return uploadKey{}, false
+	}
+	return up, true
 }
 
 // createMultipartUpload starts an upload and hands back its id.
@@ -151,15 +176,21 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 	}
 
 	id := uuid.NewString()
-	if _, err := h.cfg.Staging.CreateVariable(id); err != nil {
+	up := uploadKey{StorageID: st.ID, Key: key, Mime: mimeFor(r, key), Began: time.Now()}
+	if u := auth.UserFrom(ctx); u != nil {
+		up.UserID = u.ID
+	}
+	up.Mtime, _ = parseAmzMtime(r.Header)
+	what, err := json.Marshal(up)
+	if err != nil {
 		internalError(w, r, "staging", err)
 		return
 	}
-	var userID int64
-	if u := auth.UserFrom(ctx); u != nil {
-		userID = u.ID
+	if _, err := h.cfg.Staging.CreateVariable(id, what); err != nil {
+		internalError(w, r, "staging", err)
+		return
 	}
-	h.uploads.put(id, uploadKey{StorageID: st.ID, Key: key, UserID: userID, Mime: mimeFor(r, key), Began: time.Now()})
+	h.uploads.put(id, up)
 
 	WriteXML(w, r, http.StatusOK, InitiateMultipartUploadResult{
 		Bucket: clientBucket(p, st.Name), Key: clientKey(p, key), UploadID: id,
@@ -169,11 +200,11 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 // uploadPart stores one part.
 func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, p *protocolauth.Principal, st *model.Storage, key, uploadID string, partNumber int) {
 	ctx := r.Context()
-	up, ok := h.uploads.get(uploadID)
+	up, ok := h.upload(uploadID)
 	if !ok || up.StorageID != st.ID || up.Key != key {
 		// ⚠ NoSuchUpload, and it is a normal answer rather than an incident:
-		// an id from before a restart, or one that has been swept, lands here
-		// and the client's correct response is to start over.
+		// an id that has been swept lands here and the client's correct
+		// response is to start over.
 		WriteError(w, r, http.StatusNotFound, "NoSuchUpload", "the specified upload does not exist")
 		return
 	}
@@ -220,8 +251,19 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, p *protocol
 		return
 	}
 	sums := newChecksumSet(r.Header)
+	content := sums.Wrap(body)
+	// The object's first bytes: a readable file for an encrypted folder is
+	// refused here, not after the last part. Completion asks again, of the
+	// object it puts together.
+	if partNumber == 1 {
+		var head []byte
+		head, content = plaindoor.Peek(content)
+		if h.refusesPlaintext(w, r, h.door().Upload(ctx, st.ID, key, head)) {
+			return
+		}
+	}
 
-	m, err := h.cfg.Staging.WriteVariablePart(uploadID, partNumber, sums.Wrap(body), maxPartSize)
+	m, err := h.cfg.Staging.WriteVariablePart(uploadID, partNumber, content, maxPartSize)
 	if err == nil {
 		// A chunked part is held to its declared decoded length, as a PUT is.
 		err = bodyFinish(body)
@@ -261,7 +303,7 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, p *protocol
 // completeMultipartUpload assembles the parts into the object.
 func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request, p *protocolauth.Principal, st *model.Storage, key, uploadID string) {
 	ctx := r.Context()
-	up, ok := h.uploads.get(uploadID)
+	up, ok := h.upload(uploadID)
 	if !ok || up.StorageID != st.ID || up.Key != key {
 		WriteError(w, r, http.StatusNotFound, "NoSuchUpload", "the specified upload does not exist")
 		return
@@ -374,6 +416,11 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// Into an encrypted folder only what is encrypted (internal/plaindoor).
+	if h.refusesPlaintext(w, r, h.door().Whole(ctx, st.ID, key, body)) {
+		return
+	}
+
 	etag := m.CompositeETag()
 	result := CompleteMultipartUploadResult{
 		Location: strings.TrimSuffix(h.publicURL(), "/") + "/" + escapeKeyPath(clientBucket(p, st.Name)) + "/" + escapeKeyPath(clientKey(p, key)),
@@ -391,7 +438,7 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- h.commitUpload(protocolsync.UploadBegan(ctx, up.Began), r, st, drv, writer, key, uploadID, body, size, mimeType, etag)
+		done <- h.commitUpload(protocolsync.UploadBegan(ctx, up.Began), r, st, drv, writer, key, uploadID, body, size, mimeType, etag, up.Mtime)
 	}()
 	started, err := h.cfg.CompleteKeepAlive.wait(w, r, done)
 
@@ -418,7 +465,7 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 // (completeMultipartUpload), so a panic in it is caught here and answered as
 // an error - the router's recoverer guards the handler's goroutine, not this
 // one.
-func (h *Handler) commitUpload(ctx context.Context, r *http.Request, st *model.Storage, drv storage.Driver, writer storage.Writer, key, uploadID string, body io.Reader, size int64, mimeType, etag string) (err error) {
+func (h *Handler) commitUpload(ctx context.Context, r *http.Request, st *model.Storage, drv storage.Driver, writer storage.Writer, key, uploadID string, body io.Reader, size int64, mimeType, etag string, mtime time.Time) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			slog.Error("s3api: completion panicked", slog.String("path", r.URL.Path),
@@ -439,12 +486,15 @@ func (h *Handler) commitUpload(ctx context.Context, r *http.Request, st *model.S
 		return &preserveError{err: err}
 	}
 	defer done()
-	if err := storage.WriteWithMime(ctx, writer, key, body, size, mimeType); err != nil {
+	ctx, err = filesum.WriteWithMime(ctx, writer, key, body, size, mimeType)
+	if err != nil {
 		return err
 	}
 
 	sctx := context.WithoutCancel(ctx)
 	h.sync().Write(sctx, st, key, size, mimeType)
+	// As after a PUT: the client's time once the write is over (meta.go).
+	h.setMtime(sctx, drv, st, key, mtime)
 	if stat, serr := drv.Stat(sctx, key); serr == nil && etag != "" {
 		// ⚠ The composite ETag is `md5(concat(part md5s))-N`, NOT the md5 of
 		// the object. That is what S3 returns for a multipart upload and what
@@ -456,8 +506,9 @@ func (h *Handler) commitUpload(ctx context.Context, r *http.Request, st *model.S
 	h.uploads.drop(uploadID)
 	if err := h.cfg.Staging.Remove(uploadID); err != nil {
 		// The bytes are already on the driver; leftover staging is the
-		// sweeper's problem, not the client's.
-		_ = err
+		// sweeper's problem, not the client's. But the upload is over: what
+		// is left must not be taken for one a restart interrupted.
+		h.uploads.finish(uploadID)
 	}
 	return nil
 }
@@ -485,7 +536,7 @@ func completionAnswer(err error) (int, string, string) {
 
 // abortMultipartUpload discards the staged parts.
 func (h *Handler) abortMultipartUpload(w http.ResponseWriter, r *http.Request, p *protocolauth.Principal, st *model.Storage, key, uploadID string) {
-	up, ok := h.uploads.get(uploadID)
+	up, ok := h.upload(uploadID)
 	if !ok || up.StorageID != st.ID || up.Key != key {
 		// ⚠ Aborting an upload that is already gone is a SUCCESS. Clients
 		// abort in a defer; answering 404 turns cleanup into a error path.
@@ -510,7 +561,9 @@ func (h *Handler) abortMultipartUpload(w http.ResponseWriter, r *http.Request, p
 	}
 	defer release()
 	h.uploads.drop(uploadID)
-	_ = h.cfg.Staging.Remove(uploadID)
+	if err := h.cfg.Staging.Remove(uploadID); err != nil {
+		h.uploads.finish(uploadID)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -523,7 +576,7 @@ func writeOperationAborted(w http.ResponseWriter, r *http.Request) {
 
 // listParts reports what is staged, so a client can resume.
 func (h *Handler) listParts(w http.ResponseWriter, r *http.Request, p *protocolauth.Principal, st *model.Storage, key, uploadID string) {
-	up, ok := h.uploads.get(uploadID)
+	up, ok := h.upload(uploadID)
 	if !ok || up.StorageID != st.ID || up.Key != key {
 		WriteError(w, r, http.StatusNotFound, "NoSuchUpload", "the specified upload does not exist")
 		return
@@ -565,6 +618,25 @@ type uploadRegistry struct {
 	m       map[string]uploadKey
 	inCompl map[string]struct{}
 	inAbort map[string]int
+	// over holds the uploads that ended with their staging left behind.
+	over map[string]struct{}
+}
+
+// finish says that id is over although its staging could not be removed.
+func (u *uploadRegistry) finish(id string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.over == nil {
+		u.over = map[string]struct{}{}
+	}
+	u.over[id] = struct{}{}
+}
+
+func (u *uploadRegistry) finished(id string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	_, over := u.over[id]
+	return over
 }
 
 // claimCompletion marks id's completion as running and reports whether it

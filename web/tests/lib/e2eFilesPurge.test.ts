@@ -1,10 +1,11 @@
-// "Delete the original for good" while encrypting a file — an administrator's
-// choice in the encrypt dialog (docs/E2E-ENCRYPTION.md → "Single encrypted
-// files"). The dialog offers it only to an administrator, asks a second,
-// separate confirmation when the file is someone else's, and the composable
-// does it in an order that leaves nothing behind: the encrypted copy first,
-// then every version the original kept, then the original into the trash
-// synchronously, then that trash entry. The browser run is e2e/tests/173.
+// "Delete the original for good" while encrypting a file
+// (docs/E2E-ENCRYPTION.md → "Single encrypted files"). The dialog offers it to
+// the file's owner and to an administrator, asks a second, separate
+// confirmation when the file is someone else's, and the composable does it in
+// an order that leaves nothing behind: the encrypted copy first, then the
+// original into the trash synchronously, then the server's purge of what is
+// left of it, which looks at the encrypted copy itself (Go:
+// e2e_original_test.go). The browser run is e2e/tests/173.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, defineComponent, h, nextTick } from 'vue';
@@ -57,14 +58,14 @@ function mountModal(props: Record<string, unknown>) {
 }
 
 describe('the encrypt dialog — "delete the original for good"', () => {
-  it('is not offered to someone who does not administer the installation', async () => {
+  it('is not offered to someone who may not delete the file for good', async () => {
     const m = mountModal({ canPurge: false });
     await nextTick();
     expect(m.q('fxe-encrypt-purge')).toBeNull();
     m.unmount();
   });
 
-  it('an administrator may tick it; unticked, the original goes to the trash as before', async () => {
+  it('who may, ticks it; unticked, the original goes to the trash as before', async () => {
     const m = mountModal({ canPurge: true });
     await nextTick();
     expect(m.q('fxe-encrypt-purge')).not.toBeNull();
@@ -122,7 +123,7 @@ describe('the encrypt dialog — "delete the original for good"', () => {
 });
 
 describe('the purge, in order', () => {
-  function mount(opts: { trash404?: boolean } = {}) {
+  function mount(opts: { refused?: boolean } = {}) {
     const calls: string[] = [];
     const api = {
       authHeaders: async () => ({}),
@@ -134,16 +135,6 @@ describe('the purge, in order', () => {
         calls.push(`upload ${files[0].name}`);
         return {};
       }),
-      listVersions: vi.fn(async (id: number) => {
-        calls.push(`list ${id}`);
-        return [
-          { id: 11, node_id: id, version_n: 1, size: 1 },
-          { id: 12, node_id: id, version_n: 2, size: 1 },
-        ];
-      }),
-      purgeVersion: vi.fn(async (id: number) => {
-        calls.push(`purge-version ${id}`);
-      }),
       deleteItems: vi.fn(async (_dir: string, items: string[]) => {
         calls.push(`delete ${items.join(',')}`);
         return {};
@@ -152,10 +143,10 @@ describe('the purge, in order', () => {
         calls.push('delete-async');
         return { op: { id: 1 } };
       }),
-      purgeTrash: vi.fn(async (id: number) => {
-        calls.push(`purge-trash ${id}`);
-        if (opts.trash404) throw Object.assign(new Error('not found'), { status: 404 });
-        return {};
+      e2ePurgeOriginal: vi.fn(async (b: { path: string; node_id: number; encrypted: string }) => {
+        calls.push(`purge ${b.path} ${b.node_id} ${b.encrypted}`);
+        if (opts.refused) throw Object.assign(new Error('not verified'), { status: 409 });
+        return { versions_deleted: 2, trash_purged: 1 };
       }),
     };
     const toasts: string[] = [];
@@ -205,29 +196,29 @@ describe('the purge, in order', () => {
     vi.unstubAllGlobals();
   });
 
-  it('the encrypted copy, then every version, then the original — synchronously — then its trash entry', async () => {
+  it('the encrypted copy, then the original into the trash — synchronously — then what is left of it', async () => {
     const { files, calls, toasts, shown, unmount } = mount();
     files.startEncrypt(node());
     await files.submitEncrypt({ password: PW, hideName: false, purge: true });
     expect(files.encryptError.value).toBeNull();
     expect(calls).toEqual([
       'upload Maaş listesi.csv.fxe',
-      'list 42',
-      'purge-version 11',
-      'purge-version 12',
       'delete s://Maaş listesi.csv',
-      'purge-trash 42',
+      'purge s://Maaş listesi.csv 42 s://Maaş listesi.csv.fxe',
     ]);
     expect(toasts).toContain('e2e.fxe.purged');
     expect(shown, 'the recovery key is still shown').toEqual(['Maaş listesi.csv']);
     unmount();
   }, 60_000);
 
-  it('a server without a trash already deleted it for good: that is done, not failed', async () => {
-    const { files, toasts, unmount } = mount({ trash404: true });
+  it('refused by the server: the original stays in the trash, and nobody is told it is gone', async () => {
+    const { files, calls, toasts, shown, unmount } = mount({ refused: true });
     files.startEncrypt(node());
     await files.submitEncrypt({ password: PW, hideName: false, purge: true });
-    expect(toasts).toContain('e2e.fxe.purged');
+    expect(calls.slice(0, 2)).toEqual(['upload Maaş listesi.csv.fxe', 'delete s://Maaş listesi.csv']);
+    expect(toasts).toContain('e2e.fxe.purge_failed');
+    expect(toasts).not.toContain('e2e.fxe.purged');
+    expect(shown).toEqual(['Maaş listesi.csv']);
     unmount();
   }, 60_000);
 

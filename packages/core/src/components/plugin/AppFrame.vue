@@ -97,6 +97,7 @@ import {
   type CoEditBlobPutParams,
   type CoEditCursorParams,
   type CoEditJoinParams,
+  type CoEditUnsentParams,
   type CoEditLeaseParams,
   type CoEditSubscribeParams,
   type ConfirmParams,
@@ -203,6 +204,9 @@ const props = defineProps<{
    * absent, an encrypted file is refused to the interface as before.
    */
   e2e?: AppPlaintextDoor | null;
+  /** Opens the encrypted folder of the file with its new password (the key was
+   *  changed while the app had the file open); what is wrong with it, or null. */
+  unlock?: ((password: string) => Promise<string | null>) | null;
   /**
    * filex 0.63: the view runs on a share link for a visitor nobody signed in
    * (PublicShareBody, lib/shareAppApi). The interface reads the shared file
@@ -374,6 +378,19 @@ const savedSigs = new Map<number, { size: number; modified: number }>();
  *  conflict copy (filex 0.57, `beside` / `conflict`): that file, by index.
  *  Outside an editing session only - a session keeps it on the server. */
 const savedTo = new Map<number, string>();
+/** Those of them that are conflict copies. */
+const savedToCopy = new Set<number>();
+
+function savesGoToCopy(index: number, path: string): void {
+  savedTo.set(index, path);
+  savedToCopy.add(index);
+}
+
+/** The interface holds the opened file again, not the conflict copy its last
+ *  save went to: the next save must not go over that copy. */
+function opensAgain(index: number): void {
+  if (savedToCopy.delete(index)) savedTo.delete(index);
+}
 
 /** "Only over the file as it was opened": "<size>:<ms>", or nothing when
  *  the host did not say when it was last changed. */
@@ -449,6 +466,10 @@ async function folderRead(f: AppFrameFile): Promise<Uint8Array<ArrayBuffer> | nu
   const read = props.api.pluginUIRead;
   if (!door || typeof read !== 'function') throw new BridgeFailure('unavailable', 'this host does not hand over encrypted files');
   const res = await read(props.app, props.view, f.path, { e2e: true });
+  // The version handed over: the file may have changed since it was listed (a
+  // new folder key writes its header again).
+  const version = versionOf(res.headers.get(VERSION_HEADER));
+  if (version) savedSigs.set((props.files ?? []).indexOf(f), version);
   const body = res.body ?? new Blob([await res.arrayBuffer()]).stream();
   try {
     return await door.open(f.path, body);
@@ -514,24 +535,29 @@ async function vaultRead(f: AppFrameFile): Promise<Uint8Array<ArrayBuffer> | nul
 
 /** `file.save` of a vault's file: the vault's next generation, written here
  *  under the vault's write lock, only over the version the interface read. */
-async function saveToVault(index: number, f: AppFrameFile, data: unknown) {
+async function saveToVault(index: number, f: AppFrameFile, data: unknown, copy: boolean) {
   const door = props.e2e?.vault;
   if (!door) throw new BridgeFailure('unavailable', 'the vault was locked');
   const plain = await plainBytes(data);
   const size = plain.byteLength;
-  let r: { size: number; sig: string };
+  const target = savedTo.get(index) ?? f.path;
+  let r: { size: number; sig: string; copy?: string };
   try {
-    r = await door.save(f.path, plain, vaultSigs.get(f.path) ?? expectOf(index, f));
+    const seen = vaultSigs.get(target) ?? expectOf(index, f);
+    r = await (copy ? door.save(target, plain, seen, undefined, copy) : door.save(target, plain, seen));
   } catch (e) {
     throw vaultFailure(e, 'the vault did not save it');
   } finally {
     plain.fill(0);
   }
-  vaultSigs.set(f.path, r.sig);
-  emit('saved', { path: f.path, size: r.size, index });
+  const at = r.copy ?? target;
+  vaultSigs.set(at, r.sig);
+  if (r.copy) savesGoToCopy(index, r.copy);
+  emit('saved', { path: at, size: r.size, index });
   dirty.value = false;
   emit('dirty', false);
-  return { saved: true as const, size };
+  const name = r.copy?.slice(r.copy.lastIndexOf('/') + 1);
+  return { saved: true as const, size, ...(name ? { name, conflict: name } : {}) };
 }
 
 /** `file.read` of a file handed over in the clear: decrypted here (a folder's
@@ -574,8 +600,11 @@ async function readPlain(f: AppFrameFile, as: ReadParams['as']) {
 
 /** `file.save` of a file handed over in the clear: encrypted here, then only
  *  the ciphertext goes to the server's door, over the file as it was opened. */
-async function savePlain(index: number, f: AppFrameFile, data: unknown, through?: number) {
-  if (f.encrypted === 'vault') return saveToVault(index, f, data);
+async function savePlain(index: number, f: AppFrameFile, data: unknown, through?: number, copy = false) {
+  // A session's saves stay with the session's file: what it cannot save it
+  // keeps, for every member.
+  const together = coedit && typeof through === 'number' ? coedit.saveParams(through) : null;
+  if (f.encrypted === 'vault') return saveToVault(index, f, data, copy && !together);
   const door = props.e2e;
   if (!door) throw folderLocked();
   const plain = await plainBytes(data);
@@ -594,17 +623,25 @@ async function savePlain(index: number, f: AppFrameFile, data: unknown, through?
   // In an editing session the session holds the file to what it holds
   // (another member's save between two of this page's is no change), and
   // records which part of its log this save holds.
-  const together = coedit && typeof through === 'number' ? coedit.saveParams(through) : null;
-  const r = await props.api.pluginUISave(props.app, props.view, { path: f.path }, new Blob([ct], { type: 'application/octet-stream' }), {
-    e2e: true,
-    expect: expectOf(index, f),
-    ...(together ? { extra: together } : {}),
-  });
+  const target = together ? f.path : savedTo.get(index) ?? f.path;
+  let r: { path: string; size: number; modified?: number | null; conflict?: string };
+  try {
+    r = await props.api.pluginUISave(props.app, props.view, { path: target }, new Blob([ct], { type: 'application/octet-stream' }), {
+      e2e: true,
+      expect: expectOf(index, f),
+      ...(together ? { extra: together } : {}),
+    });
+  } catch (e) {
+    if (!copy || together || !door.aside || (e as { status?: unknown } | null)?.status !== 412) throw e;
+    const made = await door.aside(f.path, f.name, ct);
+    r = { path: made.path, size: made.size, modified: made.modified, conflict: made.name };
+    savesGoToCopy(index, made.path);
+  }
   if (typeof r.modified === 'number') savedSigs.set(index, { size: r.size, modified: r.modified });
   emit('saved', { path: r.path || f.path, size: r.size, index });
   dirty.value = false;
   emit('dirty', false);
-  return { saved: true as const, size };
+  return { saved: true as const, size, ...(r.conflict ? { name: r.conflict, conflict: r.conflict } : {}) };
 }
 
 /** While the frame holds plaintext, the module and a copy elsewhere are not
@@ -1011,6 +1048,7 @@ const handlers = {
     need('files:read');
     const p = (params ?? {}) as ReadParams;
     const f = fileAt(p.index);
+    opensAgain(p.index ?? 0);
     if (plaintextOf(f)) return readPlain(f, p.as);
     // Through the server's own door for an interface (#211, audit B19): it
     // checks the grant and the kind again, as it does for a save. A host api
@@ -1064,7 +1102,7 @@ const handlers = {
       if (aside.beside && aside.beside !== extOf(f.name)) {
         throw new BridgeFailure('unavailable', 'a file of an encrypted folder is saved only in its own format');
       }
-      return savePlain(index, f, p.data, p.through);
+      return savePlain(index, f, p.data, p.through, aside.conflict === 'copy');
     }
     const body = await toBody(p.data, p.mime);
     // In a session, the save says which part of its log it holds (0.56); the
@@ -1089,7 +1127,10 @@ const handlers = {
       ? await props.api.pluginUISave(props.app, props.view, { path: target }, body, opts)
       : await props.api.pluginUISave(props.app, props.view, { path: target }, body);
     if (typeof r.modified === 'number') savedSigs.set(index, { size: r.size, modified: r.modified });
-    if (!together && r.path && r.path !== target && (r.beside || r.conflict)) savedTo.set(index, r.path);
+    if (!together && r.path && r.path !== target) {
+      if (r.conflict) savesGoToCopy(index, r.path);
+      else if (r.beside) savedTo.set(index, r.path);
+    }
     emit('saved', { path: r.path || target, size: r.size, index });
     // Saved: whatever the interface held is on the storage now. It says
     // `dirty(true)` again with its next change.
@@ -1402,6 +1443,7 @@ const handlers = {
     need('files:read');
     const p = (params ?? {}) as CoEditJoinParams;
     const f = fileAt(p.index);
+    opensAgain(p.index ?? 0);
     // A file of an encrypted folder (0.56): edited together only where this
     // page hands it to the interface in the clear (the folder's door,
     // files:e2e-plaintext); the session's key is then sealed with the folder
@@ -1420,14 +1462,26 @@ const handlers = {
     const before = coedit;
     coedit = null;
     if (before) await before.leave();
-    const s = await CoEditSession.join(t, f.path, {
-      entry: (e) => bridge?.emit('coedit.entry', e),
-      cursor: (c) => bridge?.emit('coedit.cursor', c),
-      dropped: (d) => {
-        if (coedit === s) coedit = null;
-        bridge?.emit('coedit.dropped', d);
-      },
-    }, { folder, outbox: coeditOutbox(), askUnsent });
+    const mounted = bridge;
+    let s: CoEditSession;
+    for (;;) {
+      // The folder's key was changed: joining with the old one would start a
+      // session nobody else can open. The person is asked for the new password.
+      const key = folder?.()?.fmk ?? null;
+      if (folder && (!key || key === staleKey) && (p.resume || staleKey) && props.unlock) {
+        await askKey(() => folder()?.fmk ?? null);
+        if (bridge !== mounted) throw new BridgeFailure('unavailable', 'gone');
+        continue;
+      }
+      if (folder && key && key === staleKey) throw new BridgeFailure('unavailable', 'locked');
+      try {
+        s = await joinSession(t, f, folder, key, p);
+        break;
+      } catch (e) {
+        if (!folder || !props.unlock || !(e instanceof BridgeFailure) || e.message !== 'forged') throw e;
+        staleKey = key;
+      }
+    }
     if (!bridge) {
       // The frame went while the session was joined: leave it again.
       void s.leave({ keepalive: true });
@@ -1478,12 +1532,104 @@ const handlers = {
     await s?.leave();
     return null;
   },
+
+  async 'coedit.unsent'(params: unknown) {
+    const op = (params as CoEditUnsentParams | null)?.op;
+    if (op !== 'flush' && op !== 'drop') throw new BridgeFailure('invalid', 'op is flush or drop');
+    if (op === 'flush') await inSession().kept();
+    else await inSession().dropUnsent();
+    return null;
+  },
 };
 
 /* ── editing together: the session this frame joined ───────────────── */
 
 /** The frame's membership of its file's session (0.56), null when none. */
 let coedit: CoEditSession | null = null;
+/** The membership it had last: where a `resume` goes on from. */
+let coeditLast: { sid: string; client: string } | null = null;
+/** The folder key a session ended under (`rekeyed`), or that did not open one. */
+let staleKey: CryptoKey | null = null;
+
+const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+async function joinSession(
+  t: CoEditTransport,
+  f: AppFrameFile,
+  folder: (() => { fmk: CryptoKey; previous: CryptoKey | null } | null) | undefined,
+  key: CryptoKey | null,
+  p: CoEditJoinParams,
+): Promise<CoEditSession> {
+  let why = '';
+  const s: CoEditSession = await CoEditSession.join(t, f.path, {
+    entry: (e) => bridge?.emit('coedit.entry', e),
+    cursor: (c) => bridge?.emit('coedit.cursor', c),
+    line: (up) => bridge?.emit('coedit.line', { up }),
+    rekey: (untilMs) => bridge?.emit('coedit.rekey', { untilMs }),
+    ended: (w) => {
+      why = w;
+      if (w === 'rekeyed') staleKey = key;
+    },
+    dropped: (d) => {
+      if (coedit === s) coedit = null;
+      bridge?.emit('coedit.dropped', why ? { ...d, why } : d);
+    },
+  }, {
+    folder,
+    outbox: coeditOutbox(),
+    lock: p.lock === true,
+    watch: p.watch === true,
+    resume: p.resume === true ? coeditLast ?? { sid: '', client: '' } : null,
+    // The server knows only the stored name; in a folder with encrypted names
+    // that is not the one the person knows.
+    askUnsent: (q) => askUnsent({ ...q, text: q.text.split(baseName(f.path)).join(f.name) }),
+  });
+  const { session, me } = s.hello();
+  coeditLast = { sid: session, client: me.client };
+  return s;
+}
+
+/* ── the folder's new password ──────────────────────────────────────── */
+
+const keyAsk = ref<(() => void) | null>(null);
+const keyPassword = ref('');
+const keyError = ref('');
+const keyBusy = ref(false);
+
+/** Ask for the new password above the frame; resolves once the folder is open
+ *  with another key than the stale one - here, or anywhere on the page. */
+async function askKey(now: () => CryptoKey | null): Promise<void> {
+  const fresh = () => {
+    const k = now();
+    return k !== null && k !== staleKey;
+  };
+  if (fresh()) return;
+  await new Promise<void>((resolve) => {
+    const look = setInterval(() => {
+      if (fresh()) done();
+    }, 1000);
+    const done = () => {
+      clearInterval(look);
+      keyAsk.value = null;
+      keyPassword.value = keyError.value = '';
+      resolve();
+    };
+    keyAsk.value = done;
+  });
+}
+
+async function giveKey(): Promise<void> {
+  if (!props.unlock || keyBusy.value || !keyPassword.value) return;
+  keyBusy.value = true;
+  keyError.value = '';
+  try {
+    const wrong = await props.unlock(keyPassword.value);
+    if (wrong) keyError.value = wrong;
+    else keyAsk.value?.();
+  } finally {
+    keyBusy.value = false;
+  }
+}
 
 function inSession(): CoEditSession {
   if (!coedit) throw new BridgeFailure('unavailable', 'not in a session (coedit.join first)');
@@ -1606,6 +1752,7 @@ function unmount() {
   if (unsentAsk.value) answerUnsent(null);
   bridge?.destroy();
   bridge = null;
+  keyAsk.value?.();
   dropPrintFrame();
   if (frame) {
     frame.remove();
@@ -1702,6 +1849,7 @@ async function confirmClose(): Promise<boolean> {
   if (answer === 'save') {
     closeBusy.value = true;
     try {
+      bridge?.emit('save.closing');
       if (!(await requestSave())) return false;
     } finally {
       closeBusy.value = false;
@@ -1802,6 +1950,21 @@ defineExpose({ requestSave, confirmClose, notifyUpdated, notifyClosing, reload, 
         {{ unsentAsk.discard }}
       </button>
     </div>
+    <form v-if="keyAsk" class="fe-appframe__note fe-appframe__consent fe-appframe__over" data-testid="appframe-need-key" @submit.prevent="giveKey">
+      <label class="fe-appframe__note-text fe-appframe__key">
+        <span>{{ t('together.need_key') }}</span>
+        <input
+          v-model="keyPassword"
+          type="password"
+          class="fe-input"
+          autocomplete="off"
+          :placeholder="t('together.password')"
+          :aria-label="t('together.password')"
+        />
+      </label>
+      <button type="submit" class="fe-btn fe-btn--primary" :disabled="keyBusy || !keyPassword">{{ t('together.unlock') }}</button>
+      <span v-if="keyError" class="fe-form__error" role="alert">{{ keyError }}</span>
+    </form>
     <div
       v-if="consentAsk"
       class="fe-appframe__note fe-appframe__consent"
@@ -1957,6 +2120,16 @@ defineExpose({ requestSave, confirmClose, notifyUpdated, notifyClosing, reload, 
 /* The question about the changes an earlier opening left (editing together,
    0.56) lies over the frame too, for the same reason: it may come while the
    editor is starting. */
+.fe-appframe__key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.fe-appframe__key input {
+  flex: 0 1 220px;
+  min-width: 0;
+}
 .fe-appframe__over {
   position: absolute;
   inset-inline: 0;

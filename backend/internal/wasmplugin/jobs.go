@@ -588,7 +588,10 @@ func userMessage(err error) string {
 		}
 		return clip(ce.Message, 500)
 	}
-	return clip(err.Error(), 500)
+	// filex's own refusal of a result keeps its code, for the reader's
+	// language (DecorateOps).
+	code, params := apierr.CodeOf(err)
+	return apierr.Encode(code, params, clip(err.Error(), 500))
 }
 
 func (r *Registry) runJob(ctx context.Context, job *model.AppPluginJob, live func(done, total int64)) ([]JobOutput, string, error) {
@@ -1139,7 +1142,12 @@ func (r *Registry) DecorateOps(ctx context.Context, rows []*ops.Op) {
 		op.Label = JobText(j.Label, lang)
 		op.Message = JobText(j.Message, lang)
 		if j.Status == model.AppPluginJobFailed || j.Status == model.AppPluginJobCancelled {
-			op.ErrorCode, op.ErrorEngine = classifyJobError(j.Status, j.Error)
+			code, params, said := apierr.Decode(j.Error)
+			if code != "" && j.Status == model.AppPluginJobFailed {
+				op.ErrorCode, op.ErrorParams = code, params
+			} else {
+				op.ErrorCode, op.ErrorEngine = classifyJobError(j.Status, said)
+			}
 			// An app that said WHY it failed said it in every language it
 			// speaks; the queue row only kept the job's own.
 			if j.Status == model.AppPluginJobFailed && op.ErrorCode == "app" && j.Message != "" {

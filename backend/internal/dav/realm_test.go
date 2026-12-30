@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // WebDAV on a multi-tenant install (#128): the tenant comes from the Host the
@@ -22,7 +22,7 @@ func TestDAV_RealmFromHost(t *testing.T) {
 	acme, err := ha.raw.CreateProvider(ctx, &model.Provider{Slug: "acme", Host: "files.acme.test", AuthType: "local", Enabled: true})
 	require.NoError(t, err)
 	mk := func(email, pass string, p *model.Provider) {
-		hash, err := local.HashPassword(pass)
+		hash, err := dbtest.HashPassword(pass)
 		require.NoError(t, err)
 		u, err := ha.raw.CreateUser(ctx, email, hash, model.RoleUser, "en", "UTC")
 		require.NoError(t, err)

@@ -12,6 +12,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/trash"
 )
 
@@ -90,6 +91,7 @@ func TestTheTrashKeepsGrantsUntilItsPurge(t *testing.T) {
 
 	t.Run("emptying the trash takes the grants too", func(t *testing.T) {
 		f := newFollowFixture(t)
+		dbtest.NoProtection(t, f.store)
 		svc := f.trashService()
 		f.onDisk(t, "Team/Old/a.txt")
 		f.grant(t, "Team/Old", true, model.GrantViewer)

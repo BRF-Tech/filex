@@ -36,6 +36,7 @@ import { appliesToNodes } from '../lib/pluginApplies';
 import { editingWords, lockedRefusal, lockOf, lockWords } from '../lib/appLock';
 import { linkWordsFor } from '../lib/symlink'; /* issue #34 */
 import { unavailableWordsFor } from '../lib/unavailable'; /* issue #104 */
+import { plaintextWordsFor } from '../lib/plaintextRow'; /* #630 */
 import { ALL_SHARING, type SharingHeld } from '../lib/sharingHeld';
 import { publicLinksOff } from '../lib/e2eLinks';
 import { personInitial as initialOfPerson, personName as nameOfPerson } from '../lib/personName';
@@ -271,6 +272,8 @@ const linkNote = computed(() => linkWordsFor(single.value, { t }));
 /* issue #104 - an entry the storage could not answer for: the same place as
  * the two notes above, and the storage's own answer on its own line. */
 const unavailableNote = computed(() => unavailableWordsFor(single.value, { t }));
+/* #630 - in an encrypted folder, and not encrypted. */
+const plaintextNote = computed(() => plaintextWordsFor(single.value, { t }));
 const isFile = computed(() => single.value?.type === 'file');
 const nodeId = computed<number | null>(() =>
   typeof single.value?.id === 'number' ? (single.value.id as number) : null,
@@ -936,6 +939,12 @@ watch(
           </span>
         </p>
 
+        <!-- #630 - a file of an encrypted folder that is not encrypted. -->
+        <p v-if="plaintextNote" class="fe-inspector__unavailable" role="note" data-testid="inspector-plaintext">
+          <span aria-hidden="true">&#128275;</span>
+          <span><strong>{{ plaintextNote.badge }}</strong><br />{{ plaintextNote.why }}</span>
+        </p>
+
         <!-- Multi selection → summary. The head already counts them, so this
              is the one fact the head does not carry. -->
         <dl v-if="isMulti" class="fe-inspector__meta">
@@ -1042,6 +1051,12 @@ watch(
                   <!-- eslint-disable-next-line vue/no-v-html -- static markup from lib/actionIcons -->
                   <span aria-hidden="true" v-html="actionIconSvg('copy')"></span>
                 </button>
+              </dd>
+            </div>
+            <div v-else-if="single.sha256_state" class="fe-inspector__row" data-testid="inspector-sha256-state">
+              <dt>SHA-256</dt>
+              <dd :title="t(`inspector.sha256.${single.sha256_state}Hint`)">
+                {{ t(`inspector.sha256.${single.sha256_state}`) }}
               </dd>
             </div>
             <div v-if="etag" class="fe-inspector__row">

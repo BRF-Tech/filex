@@ -3,6 +3,8 @@ package cliclient
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +32,20 @@ func ConversionWrite(ctx context.Context) context.Context {
 func isConversionWrite(ctx context.Context) bool {
 	v, _ := ctx.Value(conversionKey{}).(bool)
 	return v
+}
+
+type underKey struct{}
+
+// EncryptedUnder has every upload made under the returned context say which
+// folder key its bytes are encrypted under (e2e.KeyIDOf). The server refuses
+// one whose folder has another by then: 409, `E2E_KEY_CHANGED`.
+func EncryptedUnder(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, underKey{}, id)
+}
+
+func encryptedUnder(ctx context.Context) string {
+	id, _ := ctx.Value(underKey{}).(string)
+	return id
 }
 
 // E2EEscrowKey is the installation's escrow PUBLIC key (base64 SPKI), as
@@ -170,7 +186,8 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 // WriteSmall uploads data as destDir/name (a key file, a name sidecar),
 // with the overwrite precondition expect ("" none, "none" must not exist).
 func (c *Client) WriteSmall(ctx context.Context, destDir RemotePath, name string, data []byte, expect string) error {
-	_, err := c.uploadReader(ctx, destDir, name, bytes.NewReader(data), expect)
+	sum := sha256.Sum256(data)
+	_, err := c.uploadReader(ctx, destDir, name, bytes.NewReader(data), expect, "sha256:"+hex.EncodeToString(sum[:]))
 	return preconditionErr(err)
 }
 

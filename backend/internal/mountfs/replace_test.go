@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,7 +22,9 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/mountfs/e2etest"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 // program is one program on a mount.
@@ -254,7 +257,7 @@ func TestReplace_Costs(t *testing.T) {
 	for _, q := range asked {
 		if strings.HasSuffix(q, "bytes=-1") {
 			versions++
-		} else if strings.Contains(q, "bytes=") {
+		} else if strings.Contains(q, "bytes=") && !r.e2e.OnlyHeader(q) {
 			t.Errorf("the document was read: %s", q)
 		}
 	}
@@ -272,13 +275,13 @@ func TestReplace_CostsOnAnObjectStore(t *testing.T) {
 	f := r.fs(nil)
 	w := runs(t, f, word)
 	w.looks("plan.docx")
-	if v, err := r.client().Version(bg, "docs://plan.docx"); err != nil || v.Content == "" {
+	if v, err := r.program().Version(bg, "docs://plan.docx"); err != nil || v.Content == "" {
 		t.Fatalf("the server does not name the bytes: %+v, %v", v, err)
 	}
 	reads := func(what string, fn func()) {
 		t.Helper()
 		for _, q := range r.asked(fn) {
-			if strings.Contains(q, "bytes=") && !strings.HasSuffix(q, "bytes=-1") {
+			if strings.Contains(q, "bytes=") && !strings.HasSuffix(q, "bytes=-1") && !r.e2e.OnlyHeader(q) {
 				t.Errorf("%s: the document was read: %s", what, q)
 			}
 		}
@@ -287,10 +290,10 @@ func TestReplace_CostsOnAnObjectStore(t *testing.T) {
 	reads("the next one", func() { w.saves("plan.docx", v3) })
 	r.kept("plan.docx", v3, "")
 	// Renamed there and back by somebody else: another date, the same bytes.
-	c := r.client()
+	c := r.program()
 	w.looks("plan.docx")
 	for _, name := range [][2]string{{"plan.docx", "aside.docx"}, {"aside.docx", "plan.docx"}} {
-		if _, err := c.Move(bg, "docs://"+name[0], "docs://"+name[1]); err != nil {
+		if _, err := c.MoveIf(bg, "docs://"+name[0], "docs://"+name[1], ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -312,13 +315,13 @@ func TestReplace_ASaveBetweenTheQuestionAndTheRename(t *testing.T) {
 	w.looks("plan.docx")
 	w.makes("new.tmp", v3)
 	raced := false
-	r.hook = func(req *http.Request) {
+	r.sees(func(req *http.Request) {
 		if req.URL.Query().Get("action") == "rename" && !raced {
 			raced = true
 			later()
 			r.save("plan.docx", v2)
 		}
-	}
+	})
 	w.puts("new.tmp", "plan.docx")
 	if !raced {
 		t.Fatal("nobody saved in between")
@@ -722,7 +725,7 @@ func TestReplace_TryingAgainMakesNoSecondCopy(t *testing.T) {
 	faults(func(req *http.Request, next http.RoundTripper) (*http.Response, error) {
 		if req.URL.Query().Get("action") == "rename" && refuse {
 			b, _ := io.ReadAll(req.Body)
-			if strings.Contains(string(b), "new.tmp") {
+			if strings.Contains(string(b), path.Base(r.e2e.At("new.tmp"))) {
 				return &http.Response{StatusCode: 503, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`)), Request: req}, nil
 			}
 			req = req.Clone(req.Context())
@@ -845,8 +848,9 @@ func TestReplace_AMoveIsNoSave(t *testing.T) {
 // In an end-to-end encrypted folder the server holds ciphertext, and so does
 // the copy: the server copies it, nothing is written anew.
 func TestReplace_InAnEncryptedFolder(t *testing.T) {
+	e2etest.Skip(t, "it has one of its own")
 	r := newRig(t)
-	sealed := func(s string) string { return "filexe2e" + s }
+	sealed := func(s string) string { return sealedtest.File(s, 40) }
 	f := r.fs(nil)
 	w := runs(t, f, word)
 	w.must(f.Mkdir(bg, "/sealed"))
@@ -890,12 +894,28 @@ func TestReplace_InARenamedFolder(t *testing.T) {
 // A program that saves with one rename over the document: the server renames
 // onto no taken name, so the mount takes the steps.
 func TestReplace_OneRenameOverTheDocument(t *testing.T) {
+	t.Run("in one step", func(t *testing.T) { oneRenameOver(t, "new.tmp", false) })
+	t.Run("deleted first, as macOS does over SMB", func(t *testing.T) { oneRenameOver(t, "new.tmp", true) })
+	// FileManager's folder for the next version, on the document's own volume
+	t.Run("deleted first, from a folder made for it", func(t *testing.T) {
+		oneRenameOver(t, "(A Document Being Saved By TextEdit)/plan.docx", true)
+	})
+}
+
+func oneRenameOver(t *testing.T, from string, deletes bool) {
 	over := func(p *program, content string) {
 		p.t.Helper()
-		p.makes("new.tmp", content)
+		if d := path.Dir(from); d != "." {
+			p.must(p.f.Mkdir(bg, "/"+d))
+			defer func() { p.must(p.f.Remove(bg, "/"+d)) }()
+		}
+		p.makes(from, content)
 		p.sees("plan.docx")
-		p.sees("new.tmp")
-		p.must(p.f.Rename(bg, "/new.tmp", "/plan.docx"))
+		p.sees(from)
+		if deletes {
+			p.must(p.f.Remove(bg, "/plan.docx"))
+		}
+		p.must(p.f.Rename(bg, "/"+from, "/plan.docx"))
 	}
 	t.Run("nobody else saved", func(t *testing.T) {
 		r := newRig(t)
@@ -919,6 +939,22 @@ func TestReplace_OneRenameOverTheDocument(t *testing.T) {
 		r.save("plan.docx", v2)
 		over(w, v3)
 		r.kept("plan.docx", v3, v2)
+	})
+	t.Run("a document that is only deleted is in the trash under its name", func(t *testing.T) {
+		r := newRig(t)
+		r.save("plan.docx", v1)
+		id := r.node("plan.docx").ID
+		w := runs(t, r.fs(nil), word)
+		w.looks("plan.docx")
+		w.makes("other.docx", v2)
+		w.must(w.f.Remove(bg, "/plan.docx"))
+		if n := r.names(); !slices.Equal(n, []string{"other.docx"}) {
+			t.Errorf("on the server: %v", n)
+		}
+		if _, err := r.client().RestoreTrash(bg, id); err != nil {
+			t.Fatal(err)
+		}
+		same(t, "put back from the trash", r.onServer("plan.docx"), v1)
 	})
 	t.Run("the document out of the way, onto a name made for it", func(t *testing.T) { // ReplaceFile
 		r := newRig(t)
@@ -993,5 +1029,21 @@ func TestReplace_ATakenNameIsRefused(t *testing.T) {
 			same(t, "the other file", r.onServer("plan.docx"), v2)
 			same(t, "this one", r.onServer("new.tmp"), v1)
 		})
+	}
+}
+
+// A backup that an editor makes by renaming the document, and deletes: the next
+// one of that name does not replace it.
+func TestLedger_ABackupIsNotADocumentOfItsOwn(t *testing.T) {
+	l := newLedger()
+	l.made["/plan.docx"] = &made{by: 7}
+	l.based["/plan.docx~"] = map[int][]*basis{7: {{}}}
+	if !l.madeBeside("/plan.docx~") {
+		t.Fatal("a file that only has such a name")
+	}
+	l.leaves("/plan.docx", &departed{to: "/plan.docx~", at: time.Now()})
+	l.settled("/plan.docx")
+	if l.madeBeside("/plan.docx~") {
+		t.Fatal("the document's backup")
 	}
 }

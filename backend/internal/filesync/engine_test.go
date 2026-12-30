@@ -57,6 +57,88 @@ type fakeServer struct {
 	// way v0.20–v0.42 answered a big file on a slow storage with a JSON
 	// status report.
 	served map[string][]byte
+	// ids are the server's records of its items: a move takes them along.
+	ids map[string]int64
+	// moves is every move made, moveErr what it answers one with instead, and
+	// moveCut makes the answer of one that was made get lost on the way.
+	moves   []string
+	moveErr func(from, to string) error
+	// removeErr is what a deletion is answered with instead of being made.
+	removeErr func(rel string) error
+	moveCut   error
+	// restamp plays a storage that dates what it moves anew.
+	restamp bool
+	// readOnly are the folders this account may only read.
+	readOnly map[string]bool
+	// takesTrees: a folder is deleted with what is in it, as the server does.
+	takesTrees bool
+}
+
+// id is the server's record of rel, made the first time it is asked for.
+func (f *fakeServer) id(rel string) int64 {
+	if f.ids == nil {
+		f.ids = map[string]int64{}
+	}
+	if f.ids[rel] == 0 {
+		f.clock++
+		f.ids[rel] = f.clock
+	}
+	return f.ids[rel]
+}
+
+func (f *fakeServer) Move(_ context.Context, from, to string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a, err := f.rel(from)
+	if err != nil {
+		return err
+	}
+	b, err := f.rel(to)
+	if err != nil {
+		return err
+	}
+	if f.moveErr != nil {
+		if err := f.moveErr(a, b); err != nil {
+			return err
+		}
+	}
+	_, isFile := f.files[a]
+	if !isFile && !f.dirs[a] {
+		return ErrRemoteNotFound
+	}
+	if _, taken := f.files[b]; taken || f.dirs[b] {
+		return ErrNameTaken
+	}
+	if up := path.Dir(b); up != "." && !f.dirs[up] {
+		return ErrRemoteNotFound
+	}
+	f.id(a)
+	for _, m := range []map[string]int64{f.mod, f.ids} {
+		for p, v := range m {
+			if at(p, a) {
+				delete(m, p)
+				m[rebase(p, a, b)] = v
+			}
+		}
+	}
+	for p, v := range f.files {
+		if at(p, a) {
+			delete(f.files, p)
+			f.files[rebase(p, a, b)] = v
+			if f.restamp {
+				f.clock += 1000
+				f.mod[rebase(p, a, b)] = f.clock
+			}
+		}
+	}
+	for p := range f.dirs {
+		if at(p, a) {
+			delete(f.dirs, p)
+			f.dirs[rebase(p, a, b)] = true
+		}
+	}
+	f.moves = append(f.moves, a+" -> "+b)
+	return f.moveCut
 }
 
 func newFake(root string) *fakeServer {
@@ -103,8 +185,9 @@ func (f *fakeServer) List(_ context.Context, remote string) (*Listing, error) {
 			return
 		}
 		seen[name] = true
-		out.Files = append(out.Files, ListedFile{Basename: name, IsDir: isDir, Size: size, LastModified: mod})
+		out.Files = append(out.Files, ListedFile{Basename: name, IsDir: isDir, Size: size, LastModified: mod, ID: f.id(joinRel(rel, name))})
 	}
+	out.ReadOnly = f.readOnly[rel]
 	for p := range f.dirs {
 		if p != "" && path.Dir(p) == dirOf(rel) {
 			add(path.Base(p), true, 0, 0)
@@ -247,9 +330,15 @@ func (f *fakeServer) Remove(_ context.Context, remote string) error {
 		delete(f.fail, rel)
 		return err
 	}
+	if f.removeErr != nil {
+		if err := f.removeErr(rel); err != nil {
+			return err
+		}
+	}
 	if _, ok := f.files[rel]; ok {
 		delete(f.files, rel)
 		delete(f.mod, rel)
+		delete(f.ids, rel)
 		return nil
 	}
 	if f.dirs[rel] {
@@ -257,11 +346,14 @@ func (f *fakeServer) Remove(_ context.Context, remote string) error {
 		// leaves in it for that is the folder's key file.
 		delete(f.files, rel+"/"+syspath.E2EKeyFile)
 		for p := range f.files {
-			if strings.HasPrefix(p, rel+"/") {
+			if strings.HasPrefix(p, rel+"/") && f.takesTrees {
+				delete(f.files, p)
+			} else if strings.HasPrefix(p, rel+"/") {
 				return fmt.Errorf("directory not empty: %s", rel)
 			}
 		}
 		delete(f.dirs, rel)
+		delete(f.ids, rel)
 		return nil
 	}
 	return fmt.Errorf("no such path: %s", rel)

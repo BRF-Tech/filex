@@ -18,6 +18,8 @@
 // next ticket 401. The client stops there - no more attempts and no polling,
 // which would be refused as well - until the person opens another folder.
 
+import type { SealedE2eNote } from './e2enote';
+
 export interface PresenceUser {
   id: number;
   /** Stable identity key from the server (user id + optional per-end-user
@@ -80,6 +82,43 @@ export interface AccessChangedMessage {
   scope?: 'all';
 }
 
+/** One connection in an encrypted folder, as the SERVER knows it. */
+export interface E2eMember {
+  conn: number;
+  user: number;
+  uid: string;
+  name: string;
+  avatar?: string;
+}
+
+/**
+ * #630 - this connection is a member of an encrypted folder's channel. `now`
+ * is the server's clock (E2eNoteChannel.joined). It comes again after every
+ * reconnect.
+ */
+export interface E2eJoinedMessage {
+  type: 'e2e.joined';
+  path: string;
+  conn: number;
+  now: number;
+  members: E2eMember[];
+}
+
+/** #630 - it is not one, or not any more: `forbidden`, `not_found`,
+ *  `not_encrypted`, `unavailable` or `too_many`. */
+export interface E2eLeftMessage {
+  type: 'e2e.left';
+  path: string;
+  error: string;
+}
+
+/** #630 - a sealed note of another member (lib/e2enote opens it). */
+export interface E2eNoteMessage extends SealedE2eNote {
+  type: 'e2e.note';
+  path: string;
+  from: E2eMember;
+}
+
 export interface WsTicket {
   ticket: string;
   ws_url: string;
@@ -93,6 +132,9 @@ export interface RealtimeHandlers {
   onVault?: (msg: VaultMessage) => void;
   /** #196 - `all`: everybody connected heard it, not only this person. */
   onAccessChanged?: (ev: { all: boolean }) => void;
+  onE2eJoined?: (msg: E2eJoinedMessage) => void;
+  onE2eLeft?: (msg: E2eLeftMessage) => void;
+  onE2eNote?: (msg: E2eNoteMessage) => void;
   onStatus?: (connected: boolean) => void;
   /** Fires true when the live socket is unavailable (consumer should poll),
    *  false when a live socket is (re)established. */
@@ -127,6 +169,7 @@ export class RealtimeClient {
   // Last-known intent, replayed on (re)connect.
   private currentPath: string | null = null;
   private currentFocus: string | null = null;
+  private readonly e2eFolders = new Set<string>();
 
   constructor(opts: RealtimeOptions) {
     this.opts = opts;
@@ -153,6 +196,27 @@ export class RealtimeClient {
   setFocus(file: string | null): void {
     this.currentFocus = file;
     this.send({ type: 'focus', file });
+  }
+
+  /**
+   * #630 - be a member of an encrypted folder's channel, whatever folder is on
+   * screen, until `leaveE2e`; joined again after a reconnect. The answer is
+   * `onE2eJoined` or `onE2eLeft`; a server older than the channel gives none.
+   */
+  joinE2e(root: string): void {
+    this.e2eFolders.add(root);
+    this.send({ type: 'e2e.join', path: root });
+  }
+
+  leaveE2e(root: string): void {
+    if (this.e2eFolders.delete(root)) this.send({ type: 'e2e.leave', path: root });
+  }
+
+  /** Send a sealed note to the folder's other members. false: not sent (no
+   *  live socket, or not a member); the others find out from the server. */
+  sendE2eNote(root: string, note: SealedE2eNote): boolean {
+    if (!this.e2eFolders.has(root)) return false;
+    return this.send({ type: 'e2e.note', path: root, key: note.key, sn: note.sn, ctr: note.ctr, ct: note.ct });
   }
 
   /** Tear down permanently — call on unmount. */
@@ -199,6 +263,7 @@ export class RealtimeClient {
       this.opts.handlers.onStatus?.(true);
       if (this.currentPath) this.send({ type: 'subscribe', path: this.currentPath });
       if (this.currentFocus !== null) this.send({ type: 'focus', file: this.currentFocus });
+      for (const root of this.e2eFolders) this.send({ type: 'e2e.join', path: root });
       this.startPing();
     };
 
@@ -220,6 +285,16 @@ export class RealtimeClient {
         if (typeof v.path === 'string') this.opts.handlers.onVault?.(v as VaultMessage);
       } else if (m?.type === 'access.changed') {
         this.opts.handlers.onAccessChanged?.({ all: (msg as Partial<AccessChangedMessage>).scope === 'all' });
+      } else if (m?.type === 'e2e.joined') {
+        const j = msg as E2eJoinedMessage;
+        if (this.e2eFolders.has(j.path)) this.opts.handlers.onE2eJoined?.(j);
+      } else if (m?.type === 'e2e.left') {
+        const l = msg as E2eLeftMessage;
+        // Not asked for again by itself: the server just said no.
+        if (this.e2eFolders.delete(l.path)) this.opts.handlers.onE2eLeft?.(l);
+      } else if (m?.type === 'e2e.note') {
+        const n = msg as E2eNoteMessage;
+        if (this.e2eFolders.has(n.path) && typeof n.from?.conn === 'number') this.opts.handlers.onE2eNote?.(n);
       }
       // pong / error frames are intentionally ignored by the UI.
     };
@@ -266,13 +341,15 @@ export class RealtimeClient {
     this.opts.handlers.onFallback?.(active);
   }
 
-  private send(obj: unknown): void {
+  private send(obj: unknown): boolean {
     const ws = this.ws;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     try {
       ws.send(JSON.stringify(obj));
+      return true;
     } catch {
       /* a failed send just means a missed live update */
+      return false;
     }
   }
 

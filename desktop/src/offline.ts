@@ -1,9 +1,11 @@
 // What the window can show while the server cannot be reached: the folders this
 // computer keeps, read from the disk and named as the server names them.
 //
-// Read only. What a person changes in a file here is an ordinary change in a
-// synced folder: the engine sends it when the server is back, by its own rules
-// (a delete never beats an edit, a conflict keeps both - docs/SYNC.md).
+// What a person changes in a file here is an ordinary change in a synced
+// folder: the engine sends it when the server is back, by its own rules (a
+// delete never beats an edit, a conflict keeps both - docs/SYNC.md). New
+// folders, renames, moves and deletions go through the engine too
+// (`filex sync do`), which alone writes in a pair; offlinePlan says to which.
 //
 // ⚠ No `electron` import, so node:test can drive it. main.ts has the pairs.
 
@@ -13,7 +15,17 @@ import path from 'node:path';
 import { exactLocalPath, reallyInside, serverRelFor } from './local-name.ts';
 import { notSynced } from './zipfile.ts';
 
+/** What the server last said the account may do in a pair, by folder ('' is
+ *  the pair's own): the engine's access/<id>.json. */
+export interface OfflineAccess {
+  refused?: boolean;
+  read_only?: readonly string[];
+  writable?: readonly string[];
+}
+
 export interface OfflinePair {
+  /** The engine's id of it. */
+  id: string;
   local: string;
   /** Wire form: `docs://reports`, a whole storage `docs://`. */
   remote: string;
@@ -22,6 +34,7 @@ export interface OfflinePair {
   onDemand?: boolean;
   /** Server path → path here, both relative to the pair (names/<id>.json). */
   names: Readonly<Record<string, string>>;
+  access?: OfflineAccess;
 }
 
 export interface OfflineItem {
@@ -39,8 +52,8 @@ export interface OfflineItem {
 
 export type OfflineListing =
   /** `whole`: a kept folder, so what is not in it is not there; else only the
-   *  way to one. */
-  | { kind: 'here'; items: OfflineItem[]; whole: boolean }
+   *  way to one. `can_write`: the server let the account write into it. */
+  | { kind: 'here'; items: OfflineItem[]; whole: boolean; can_write?: boolean }
   /** Inside an encrypted folder: the disk has ciphertext, its key does not open here. */
   | { kind: 'encrypted' }
   /** Not kept on this computer. */
@@ -80,6 +93,17 @@ const readdir = (dir: string): string[] | null => {
     return null;
   }
 };
+
+/** The rule of the engine's Access.CanWrite: the deepest word about a folder
+ *  or one it is in. */
+export function canWriteIn(access: OfflineAccess | undefined, dir: string): boolean {
+  if (access?.refused) return false;
+  for (let p = dir; ; p = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') {
+    if (access?.writable?.includes(p)) return true;
+    if (access?.read_only?.includes(p)) return false;
+    if (!p) return true;
+  }
+}
 
 interface Place {
   pair: OfflinePair;
@@ -146,7 +170,7 @@ export async function offlineListing(pairs: readonly OfflinePair[], remote: stri
       ...(dir && fs.existsSync(path.join(abs, E2E_KEY_FILE)) ? { encrypted: true } : {}),
     });
   }
-  return { kind: 'here', items, whole: true };
+  return { kind: 'here', items, whole: true, can_write: canWriteIn(place.pair.access, below(remote, place.pair.remote) ?? '') };
 }
 
 async function onTheWay(pairs: readonly OfflinePair[], remote: string): Promise<OfflineListing> {
@@ -213,4 +237,108 @@ const DOCUMENTS = new Set(
 export function opensAsDocument(name: string): boolean {
   const dot = name.lastIndexOf('.');
   return dot > 0 && DOCUMENTS.has(name.slice(dot + 1).toLowerCase());
+}
+
+// ── changes made without a server ──
+
+/** What the window asks for, in wire paths. `add`: the file or folder of this
+ *  computer comes beside it. */
+export type OfflineOp =
+  | { op: 'mkdir'; path: string }
+  | { op: 'add'; path: string }
+  | { op: 'move'; path: string; to: string }
+  | { op: 'remove'; path: string }
+  | { op: 'dismiss'; pair: string; seq?: number };
+
+/** One change as `filex sync do` takes it, and the pair it is in. */
+export type OfflinePlan = { pair: OfflinePair; op: Record<string, unknown> } | { code: string };
+
+const parentOf = (remote: string): string => {
+  const root = remote.indexOf('://') + 3;
+  const cut = remote.lastIndexOf('/');
+  return cut < root ? remote.slice(0, root) : remote.slice(0, cut);
+};
+
+/** Which pair a change belongs to. ⚠ The page names paths, never a place on
+ *  this disk: what is outside the account's own pairs is refused here, and
+ *  the engine checks the rest. */
+export function offlinePlan(pairs: readonly OfflinePair[], op: OfflineOp, local?: string): OfflinePlan {
+  const refused = (code: string): OfflinePlan => ({ code });
+  if (op.op === 'dismiss') {
+    const pair = pairs.find((p) => p.id === op.pair);
+    return pair ? { pair, op: { op: 'dismiss', seq: Math.trunc(Number(op.seq) || 0) } } : refused('outside_pair');
+  }
+  /** The pair a folder is kept in, for an item in it. */
+  const into = (remote: string): { pair: OfflinePair; rel: string } | null => {
+    const pair = placeOf(pairs, parentOf(remote))?.pair;
+    const rel = pair && !pair.file ? below(remote, pair.remote) : null;
+    return pair && rel ? { pair, rel } : null;
+  };
+  if (op.op === 'mkdir' || op.op === 'add') {
+    const at = into(op.path);
+    if (!at) return refused('outside_pair');
+    if (op.op === 'mkdir') return { pair: at.pair, op: { op: 'mkdir', path: at.rel } };
+    if (!local || !path.isAbsolute(local)) return refused('not_here');
+    return { pair: at.pair, op: { op: 'add', path: at.rel, local, free: true } };
+  }
+  if (op.op !== 'move' && op.op !== 'remove') return refused('failed');
+  const from = placeOf(pairs, op.path);
+  if (!from) return refused('not_here');
+  const rel = below(op.path, from.pair.remote) ?? '';
+  if (op.op === 'remove') return rel || from.pair.file ? { pair: from.pair, op: { op: 'remove', path: rel } } : refused('outside_pair');
+  const to = into(op.to);
+  // Another folder kept here is another place on the server: the move would
+  // be a copy and a deletion, and what belongs to the item would stay behind.
+  if (!rel || !to || to.pair.id !== from.pair.id) return refused('outside_pair');
+  return { pair: from.pair, op: { op: 'move', path: rel, to: to.rel } };
+}
+
+/** One line of what waits, in wire paths. */
+export interface OfflineWaiting {
+  pair: string;
+  path: string;
+  kind: 'new' | 'changed' | 'move' | 'remove' | '';
+  from?: string;
+  /** Another name that matters to the problem. */
+  name?: string;
+  dir: boolean;
+  /** Unix milliseconds. */
+  since?: number;
+  problem?: string;
+  seq?: number;
+}
+
+export interface OfflinePending {
+  items: OfflineWaiting[];
+  total: number;
+  /** Sync is paused: nothing is sent until it goes on. */
+  paused: boolean;
+}
+
+/** The answer of `filex sync pending --json` for the window. ⚠ Only of the
+ *  pairs it may see: one that was refused is not listed. */
+export function pendingFrom(json: string, pairs: readonly OfflinePair[]): Omit<OfflinePending, 'paused'> {
+  const raw = JSON.parse(json) as { items?: Array<Record<string, unknown>>; total?: number };
+  const items: OfflineWaiting[] = [];
+  let hidden = 0;
+  for (const it of raw.items ?? []) {
+    const pair = pairs.find((p) => p.id === it.pair);
+    if (!pair) {
+      hidden++;
+      continue;
+    }
+    const since = Date.parse(String(it.since ?? ''));
+    items.push({
+      pair: pair.id,
+      path: joinRemote(pair.remote, String(it.path ?? '')),
+      kind: (it.kind as OfflineWaiting['kind']) ?? '',
+      ...(it.from ? { from: joinRemote(pair.remote, String(it.from)) } : {}),
+      ...(it.name ? { name: String(it.name) } : {}),
+      dir: it.dir === true,
+      ...(Number.isFinite(since) ? { since } : {}),
+      ...(it.problem ? { problem: String(it.problem) } : {}),
+      ...(it.seq ? { seq: Number(it.seq) } : {}),
+    });
+  }
+  return { items, total: Math.max(items.length, Number(raw.total ?? 0) - hidden) };
 }

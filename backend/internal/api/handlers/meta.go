@@ -51,6 +51,8 @@ type Meta struct {
 	// ThumbRefresh draws in the background what these rows found missing or
 	// stale (hydrateThumbs).
 	ThumbRefresh ThumbRefresher
+	// PlainMarks: as Manager.PlainMarks.
+	PlainMarks PlainMarker
 	// AI suggests tags (tags_suggest.go). Nil or switched off: the route
 	// refuses.
 	AI *aisearch.Service
@@ -124,6 +126,9 @@ type metaRow struct {
 	// #189) - absent for a folder and for a plain file. An app's interface
 	// opened from Recent, Starred or a tag view is told it as is.
 	Encrypted string `json:"encrypted,omitempty"`
+	// Plaintext: the file lies in an encrypted folder and is not encrypted
+	// (plaintextAmong).
+	Plaintext bool `json:"plaintext,omitempty"`
 	// Kind is what the row is (nodefilter.KindOf), as on a folder listing.
 	Kind string `json:"kind,omitempty"`
 	// Starred: the caller starred this node (one query per response,
@@ -168,6 +173,7 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 	// A link row says why it will not open (`link_state` on the node, read
 	// by packages/core lib/nodeRow), as the folder listing does.
 	hydrateLinkStates(ctx, h.Store, nodes)
+	plain := roots.plaintextAmong(ctx, h.PlainMarks, nodes)
 	for _, n := range nodes {
 		if n == nil {
 			continue
@@ -211,6 +217,7 @@ func (h *Meta) rows(ctx context.Context, nodes []*model.Node) []metaRow {
 			row.ReadOnly = st.ReadOnly
 			row.E2eRoot = roots.of(ctx, n.StorageID, st.Name, n.Path)
 			row.Encrypted = roots.encryptedOf(ctx, n.StorageID, n.Path, n.Type != model.NodeTypeDirectory)
+			row.Plaintext = plain[n.ID]
 			if h.ACL != nil {
 				row.Perm = permString(sets[n.StorageID], n.Path)
 			}

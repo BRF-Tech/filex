@@ -224,6 +224,9 @@ func (r *readOps) Capabilities() storage.Capabilities {
 }
 
 func (r *readOps) List(ctx context.Context, path string) ([]storage.Object, error) {
+	if err := storage.StaysUnder(path); err != nil {
+		return nil, err
+	}
 	var out []storage.Object
 	err := r.c.callFast(ctx, "list", func(cl *Client, id string) error {
 		objs, err := cl.List(ctx, id, path)
@@ -248,6 +251,9 @@ func (r *readOps) List(ctx context.Context, path string) ([]storage.Object, erro
 }
 
 func (r *readOps) Stat(ctx context.Context, path string) (storage.Object, error) {
+	if err := storage.StaysUnder(path); err != nil {
+		return storage.Object{}, err
+	}
 	var out storage.Object
 	err := r.c.callFast(ctx, "stat", func(cl *Client, id string) error {
 		o, err := cl.Stat(ctx, id, path)
@@ -261,6 +267,9 @@ func (r *readOps) Stat(ctx context.Context, path string) (storage.Object, error)
 }
 
 func (r *readOps) Read(ctx context.Context, path string) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(path); err != nil {
+		return nil, err
+	}
 	var rc io.ReadCloser
 	err := r.c.callNamed(ctx, "read", func(cl *Client, id string) error {
 		var err error
@@ -274,6 +283,9 @@ func (r *readOps) Read(ctx context.Context, path string) (io.ReadCloser, error) 
 // start at an offset the prefix is read and discarded: the bytes are right,
 // the cost is the plugin's problem to fix by declaring range.
 func (r *readOps) ReadRange(ctx context.Context, path string, off, length int64) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(path); err != nil {
+		return nil, err
+	}
 	if off < 0 {
 		return nil, errors.New("plugin: negative offset")
 	}
@@ -311,6 +323,9 @@ func (r *readOps) ReadRange(ctx context.Context, path string, off, length int64)
 type writeOps struct{ c *conn }
 
 func (w *writeOps) Write(ctx context.Context, path string, r io.Reader, size int64) error {
+	if err := storage.StaysUnder(path); err != nil {
+		return err
+	}
 	// A body can be sent once. If the first attempt dies with no_instance the
 	// reader is already consumed, so the retry only helps when the failure
 	// happens before any byte moved. Buffer small bodies to keep the retry
@@ -335,12 +350,18 @@ func (w *writeOps) Write(ctx context.Context, path string, r io.Reader, size int
 }
 
 func (w *writeOps) Delete(ctx context.Context, path string) error {
+	if err := storage.StaysUnder(path); err != nil {
+		return err
+	}
 	return w.c.callFast(ctx, "delete", func(cl *Client, id string) error { return cl.Delete(ctx, id, path) })
 }
 
 // Mkdir is a no-op for plugins without directories — the same choice the
 // object-store drivers make.
 func (w *writeOps) Mkdir(ctx context.Context, path string) error {
+	if err := storage.StaysUnder(path); err != nil {
+		return err
+	}
 	if !w.c.caps.Mkdir {
 		return nil
 	}
@@ -349,6 +370,9 @@ func (w *writeOps) Mkdir(ctx context.Context, path string) error {
 
 // Copy uses the plugin's own copy when it has one, else read→write.
 func (w *writeOps) Copy(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	if w.c.caps.Copy {
 		return w.c.callFast(ctx, "copy", func(cl *Client, id string) error { return cl.Copy(ctx, id, src, dst) })
 	}
@@ -387,6 +411,9 @@ func (w *writeOps) emulateCopy(ctx context.Context, src, dst string) error {
 
 // Move uses the plugin's own move when it has one, else copy→delete.
 func (w *writeOps) Move(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	if w.c.caps.Move {
 		return w.c.callFast(ctx, "move", func(cl *Client, id string) error { return cl.Move(ctx, id, src, dst) })
 	}
@@ -434,6 +461,9 @@ func joinPath(dir, name string) string {
 type touchOps struct{ c *conn }
 
 func (t *touchOps) SetMtime(ctx context.Context, path string, mtime time.Time) error {
+	if err := storage.StaysUnder(path); err != nil {
+		return err
+	}
 	return t.c.callFast(ctx, "set_mtime", func(cl *Client, id string) error { return cl.SetMtime(ctx, id, path, mtime) })
 }
 
@@ -474,6 +504,9 @@ type presignOps struct{ c *conn }
 // a probe and fail in a browser. Declare presign only when the backend really
 // hands out public, signed URLs.
 func (p *presignOps) PresignUpload(ctx context.Context, path string, size int64) (storage.PresignedUpload, error) {
+	if err := storage.StaysUnder(path); err != nil {
+		return storage.PresignedUpload{}, err
+	}
 	var out storage.PresignedUpload
 	err := p.c.call(ctx, func(cl *Client, id string) error {
 		r, err := cl.PresignUpload(ctx, id, path, size)
@@ -496,6 +529,9 @@ func (p *presignOps) PresignUpload(ctx context.Context, path string, size int64)
 }
 
 func (p *presignOps) PresignDownload(ctx context.Context, path string, ttl time.Duration) (string, error) {
+	if err := storage.StaysUnder(path); err != nil {
+		return "", err
+	}
 	var out string
 	err := p.c.call(ctx, func(cl *Client, id string) error {
 		r, err := cl.PresignDownload(ctx, id, path, ttl)
@@ -514,6 +550,9 @@ func (p *presignOps) PresignDownload(ctx context.Context, path string, ttl time.
 type multipartOps struct{ c *conn }
 
 func (m *multipartOps) InitMultipart(ctx context.Context, path string, totalSize int64, partCount int) (string, []string, error) {
+	if err := storage.StaysUnder(path); err != nil {
+		return "", nil, err
+	}
 	var id string
 	var urls []string
 	err := m.c.call(ctx, func(cl *Client, inst string) error {
@@ -536,6 +575,9 @@ func (m *multipartOps) InitMultipart(ctx context.Context, path string, totalSize
 // caller must start the upload again rather than have a part silently land
 // in a different upload.
 func (m *multipartOps) UploadPart(ctx context.Context, path, uploadID string, partNumber int, r io.Reader, size int64) (string, error) {
+	if err := storage.StaysUnder(path); err != nil {
+		return "", err
+	}
 	cl, inst, err := m.c.ensure(ctx, false)
 	if err != nil {
 		return "", err
@@ -545,6 +587,9 @@ func (m *multipartOps) UploadPart(ctx context.Context, path, uploadID string, pa
 }
 
 func (m *multipartOps) CompleteMultipart(ctx context.Context, path, uploadID string, parts []storage.PartCompletion) error {
+	if err := storage.StaysUnder(path); err != nil {
+		return err
+	}
 	wire := make([]MultipartPart, 0, len(parts))
 	for _, p := range parts {
 		wire = append(wire, MultipartPart{PartNumber: p.PartNumber, Etag: p.Etag})
@@ -555,6 +600,9 @@ func (m *multipartOps) CompleteMultipart(ctx context.Context, path, uploadID str
 }
 
 func (m *multipartOps) AbortMultipart(ctx context.Context, path, uploadID string) error {
+	if err := storage.StaysUnder(path); err != nil {
+		return err
+	}
 	return m.c.call(ctx, func(cl *Client, inst string) error {
 		return cl.AbortMultipart(ctx, inst, path, uploadID)
 	})

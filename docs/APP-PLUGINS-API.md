@@ -2248,6 +2248,8 @@ BACKEND.md:
     The same `403 no_access` answers a link a `root:` token's job opened
     whose document has since been **moved out of that root**: the link
     follows its document, the root does not.
+    Also `403 no_access`: a job that saves a **new version** of the document
+    when the person who opened the link does not hold `files.modify` there.
   - their **account is switched off or deleted** - and this one stops the
     link at the DOOR, not at the submit: `GET …/s/{token}` reports
     `revoked: true` and every `…/event` answers **410**, so the visitor meets
@@ -3471,7 +3473,7 @@ driver's words.
 |---|---|---|
 | `session.get` | → `{v, app: {name, version}, view: {id, placement}, locale, dir, theme: {mode, tokens}, user: {name}, editor_lang?, files: [{index, name, ext, size, mime, readOnly, encrypted?}], grants, settings?}`. `user.name` is the person's display name, else their username, never their e-mail ('' on a page nobody is signed in to); an editor writes it as the author of comments and tracked changes ([Who is looking](#who-is-looking-and-in-which-language)). `editor_lang` (0.57): the language the administrator fixed for document editors, absent while each person's own language decides. `encrypted` (0.55) is `"folder"` for a file in an end-to-end encrypted folder, `"vault"` in a vault and `"file"` for a single encrypted file (`.fxe`), as the server stamps the file's row - in every view the file can be opened from ([Which rows say `encrypted`](#which-rows-say-encrypted)); absent for a file that is not encrypted. ⚠ On its own it is information, not plaintext: such a file's `readOnly` is `true`, `file.read` is refused (`failed`, `encrypted`) and so is a save. `plaintext: true` (0.56) beside `encrypted: "folder"` or `"vault"`: filex hands this file over in the clear - the app's manifest asks for it (`encrypted_folders`) and the folder is unlocked in the person's browser ([A file of an encrypted folder, in the clear](#a-file-of-an-encrypted-folder-in-the-clear-encrypted_folders-056)) | - |
 | `file.read` | `{index?, as: stream / bytes / text}` → `{name, size, mime, stream / bytes / text, text_dialect?}`. A stream is transferred (`ReadableStream<Uint8Array>`); text is refused over 32 MiB. `text_dialect` (0.57): how a `.csv` is written - `{delimiter, bom, crlf, encoding}`, read by the server from the file's bytes; text is then decoded in that encoding (UTF-8 otherwise), bytes and a stream come as they are ([CSV files: how they are written](#csv-files-how-they-are-written)). A file handed over in the clear (`plaintext`, 0.56) is decrypted by filex in the page, whole, at most `LIMITS.maxEncryptedBytes` (200 MiB, `too_large` past it); `bytes` is transferred, so the page keeps no copy; `unavailable` when the folder was locked meanwhile, `failed` when it cannot be decrypted. A vault's file is read from the vault in the page, never through the server ([In a vault](#a-file-of-an-encrypted-folder-in-the-clear-encrypted_folders-056)). | `files:read` |
-| `file.save` | `{index?, data: ReadableStream / ArrayBuffer / string, mime?, through?, csv?, beside?, conflict?}` → `{saved: true, size, name?, beside?, conflict?}`. Only over a file the interface was opened with - a new version of it, or the draft it is - or, when the app asks (0.57), beside it: `beside: 'docx'` (a format the file cannot hold, written beside it under a name filex chooses) and `conflict: 'copy'` (a file changed since it was read gets the save as a conflict copy instead of a refusal); `name` then says where it went ([Saving beside the file, conflict copies](#saving-beside-the-file-conflict-copies)). `csv` (0.57): how the CSV saved over a `.csv` is written, `{delimiter?, encoding?, bom?, eol?}` - checked against the bytes; the file is written in its own way whatever the app wrote ([CSV files: how they are written](#csv-files-how-they-are-written)); `invalid` when it is not of that shape. `through` (editing together, 0.56): the last log entry the saved document holds - filex records the save in the session's log with the file's signature the server reads after the write; ignored outside a session. A file handed over in the clear (`plaintext`, 0.56): filex encrypts what the app hands over in the page and sends only the ciphertext, over the file as it was opened - `failed` with `changed` when another version was written meanwhile (open it again); at most `LIMITS.maxEncryptedBytes`. A vault's file (0.56) is written as the vault's next generation, under its write lock: `failed` with `vault_locked` while somebody else writes the vault, `failed` with `vault_lock_lost` when the write lock ended before the commit (nothing was written), `not_found` when the file is no longer in the vault. `size` is what the app handed over. | `files:write` |
+| `file.save` | `{index?, data: ReadableStream / ArrayBuffer / string, mime?, through?, csv?, beside?, conflict?}` → `{saved: true, size, name?, beside?, conflict?}`. Only over a file the interface was opened with - a new version of it, or the draft it is - or, when the app asks (0.57), beside it: `beside: 'docx'` (a format the file cannot hold, written beside it under a name filex chooses) and `conflict: 'copy'` (a file changed since it was read gets the save as a conflict copy instead of a refusal); `name` then says where it went ([Saving beside the file, conflict copies](#saving-beside-the-file-conflict-copies)). `csv` (0.57): how the CSV saved over a `.csv` is written, `{delimiter?, encoding?, bom?, eol?}` - checked against the bytes; the file is written in its own way whatever the app wrote ([CSV files: how they are written](#csv-files-how-they-are-written)); `invalid` when it is not of that shape. `through` (editing together, 0.56): the last log entry the saved document holds - filex records the save in the session's log with the file's signature the server reads after the write; ignored outside a session. A file handed over in the clear (`plaintext`, 0.56): filex encrypts what the app hands over in the page and sends only the ciphertext, over the file as it was opened - `failed` with `changed` when another version was written meanwhile (open it again, or ask for `conflict: 'copy'`); at most `LIMITS.maxEncryptedBytes`. A vault's file (0.56) is written as the vault's next generation, under its write lock: `failed` with `vault_locked` while somebody else writes the vault, `failed` with `vault_lock_lost` when the write lock ended before the commit (nothing was written), `not_found` when the file is no longer in the vault. `size` is what the app handed over. | `files:write` |
 | `file.saveAs` | `{name, data, mime?}` → `{saved: true, name, size}`. A NEW file, in a folder the person picks in filex's own folder dialog - the one *Move to…* uses, titled with the app's name and the file's. It opens in the folder of the file the interface was opened with (a draft: the folder it will be saved to; no file: the folder the person is in, else the list of storages), never in one of filex's own folders, and only a folder the person may write into can be chosen. A view-only opening (where `file.save` is `read_only`) may still save as: the new file goes elsewhere, and the server checks that folder. The same in every placement and every host (the web app, the desktop app, an embed). `name` is a file name, no folder (`invalid` otherwise); the answer's `name` is the one it was saved under (a taken name gets a free one beside it). `cancelled` when the person closes the dialog, `unavailable` while the frame's previous save-as dialog is still open. The server holds it to the view's kind of file (`invalid` / `not_applicable`) and keeps it out of an encrypted folder (`failed` / `encrypted`) - the `PUT …/save` section below. `unavailable` while a file of an encrypted folder is open in the clear (0.56): a copy elsewhere would leave the folder decrypted. | `files:write` |
 | `ui.dirty` | `{dirty: bool}` | - |
 | `ui.title` | `{text}` - the frame's title | - |
@@ -3481,7 +3483,7 @@ driver's words.
 | `ui.download` | `{name, data: ReadableStream / ArrayBuffer / string, mime?}` → `{saved: true, size}` - a file for the person's own disk. `name` is a file name (no folder). **The person's call** (below). Chromium: File System Access - the person picks where, and a stream is written as it is read, never whole in the page; elsewhere a Blob the browser downloads. At most `LIMITS.maxDownloadBytes` (256 MiB), streamed or not: past it `too_large` and nothing is kept (a picked file is aborted). `cancelled` when the person says no or closes the picker | `ui:download` |
 | `ui.print` | `{name, data: ArrayBuffer / ReadableStream, mime?: "application/pdf"}` → `{printed: true, size}` - filex prints the PDF from its own page ([Printing a PDF](#printing-a-pdf-uiprint-055)). `name` is a file name (no folder); the bytes must start `%PDF-` (`invalid` otherwise - a stream at its first bytes, and the rest is not read). **filex asks every time**, gesture or not, and the print dialog opens on the person's click on its Allow. At most `LIMITS.maxPrintBytes` (64 MiB), streamed or not: past it `too_large`. `cancelled` when the person says no; `unavailable` where the host offers no print page, where its print page may not be shown (a site not in the server's `FILEX_FRAME_ANCESTORS`) or while another print is being asked about; `failed` when the browser could not print it. filex 0.54 and older answer `unknown_method` | `ui:print` |
 | `ui.camera` | `{max?}` → `{photos: [{data: ArrayBuffer, mime: "image/jpeg", width, height}]}` - pictures the person takes in filex's own camera dialog ([Pictures from the camera](#pictures-from-the-camera-uicamera-075)), in the order they were taken. `max` from 1 up, at most (and by default) `LIMITS.maxPhotos` (30). **The person's call** (below). `cancelled` when the person says no or closes the dialog; `unavailable` without a usable camera, on a page without https and while the dialog is already open. filex before 0.75 answers `unknown_method` | `ui:camera` |
-| `coedit.join` / `coedit.subscribe` / `coedit.append` / `coedit.lease` / `coedit.cursor` / `coedit.blob.put` / `coedit.blob.get` / `coedit.leave` | editing together, through filex's relay ([below](#editing-together-coedit-056)). filex 0.56; 0.55 answers each `unavailable` (the app edits alone) | `files:co-edit` (+ `files:read`) |
+| `coedit.join` / `coedit.subscribe` / `coedit.append` / `coedit.lease` / `coedit.cursor` / `coedit.blob.put` / `coedit.blob.get` / `coedit.leave` / `coedit.unsent` | editing together, through filex's relay ([below](#editing-together-coedit-056)). filex 0.56 (`coedit.unsent` 0.76); 0.55 answers each `unavailable` (the app edits alone) | `files:co-edit` (+ `files:read`) |
 | `clipboard.write` | `{text}` - the host writes it, the same in every browser (Chrome refuses a sandboxed frame; Firefox and WebKit let it). **The person's call:** on a gesture in the frame, or filex asks (`cancelled` on "no") | - |
 | `engine.call` | `{method, params}` → the module's answer. `unavailable` while a file of an encrypted folder is open in the clear (0.56): nothing the app took from it reaches the server's side | a module with a `ui_call` export |
 | `job.submit` | `{action, params?}` → `{op}` - one of the app's actions on the opened files, through the ordinary submit checks. **The person's call**, like `clipboard.write`. `unavailable` while a file of an encrypted folder is open in the clear (0.56) | a module |
@@ -3528,8 +3530,9 @@ SDK paints `--fe-*` onto `<html>` by itself), `locale` (`{locale, dir}`),
 `file.changed`, `close.request`, `app.updated` (an administrator approved a
 new version; reload to use it); editing together (0.56) `coedit.entry` (the
 next opened log entry), `coedit.cursor` (another member's cursor),
-`coedit.dropped` (`{from, reason}` - `gone`: join again; `broken`: stop
-editing together).
+`coedit.dropped` (`{from, reason, why?}` - `gone`: join again; `broken`: stop
+editing together), and since 0.76 `coedit.line`, `coedit.rekey` and
+`save.closing` ([A lost connection](#a-lost-connection-and-a-new-folder-key-076)).
 
 **The host's own requests** (`{hid, request, params}`, answered
 `{hid, result}` or `{hid, error}`): `save` - filex's Save button and a
@@ -3831,13 +3834,14 @@ refuse a manifest with the block.
 
 | Method | Params → result |
 |---|---|
-| `coedit.join` | `{index?}` → `{session, me: {client, user, name, indexUser, canEdit}, head, changesHead, savedThrough, created}` - join (or start) the session of an opened file. `user` is an opaque id of the person in this session (the same for each of their connections), never an account id; `indexUser` is never given twice in a session; `canEdit` is filex's answer (the person may change the file, the app holds `files:write`, the storage is not read-only); a person who may only read the file joins as a **watcher** (`canEdit: false`): every entry and cursor reaches them live, and whatever they would write the relay refuses (`read_only`). `created`: this member started the session and puts the base document - exactly the bytes it opened - with `coedit.blob.put('base', …)` before anybody else may join; a member that did not start it opens `coedit.blob.get('base')`, never the file (the file may hold a save of the session already, and the log applies to the base). Another member's join waits for that by itself (up to 20 s, then `unavailable` / `not_ready`). `unavailable` with the reason as its message when there is no editing together here: `coedit_off`, `coedit_no_secret_key`, `coedit_build` (the others run another version of the app), `coedit_file_changed`, `coedit_full`, `nothing_to_watch` (a person who may only read the file, and nobody started a session to follow), `encrypted` (a vault's file, a `.fxe`, an encrypted folder's file the app is not handed in the clear), `locked` (the folder was locked meanwhile); `failed` / `forged` when the session's key does not open with the folder key. Changes this browser kept from an earlier opening are sent before the join answers (see *Changes kept in this browser* below), so they are in the log the app reads |
+| `coedit.join` | `{index?, resume?, lock?, watch?}` → `{session, me: {client, user, name, indexUser, canEdit}, head, changesHead, savedThrough, created}` - join (or start) the session of an opened file. `user` is an opaque id of the person in this session (the same for each of their connections), never an account id; `indexUser` is never given twice in a session; `canEdit` is filex's answer (the person may change the file, the app holds `files:write`, the storage is not read-only); a person who may only read the file joins as a **watcher** (`canEdit: false`): every entry and cursor reaches them live, and whatever they would write the relay refuses (`read_only`). `created`: this member started the session and puts the base document - exactly the bytes it opened - with `coedit.blob.put('base', …)` before anybody else may join; a member that did not start it opens `coedit.blob.get('base')`, never the file (the file may hold a save of the session already, and the log applies to the base). Another member's join waits for that by itself (up to 20 s, then `unavailable` / `not_ready`). `unavailable` with the reason as its message when there is no editing together here: `coedit_off`, `coedit_no_secret_key`, `coedit_build` (the others run another version of the app), `coedit_file_changed`, `coedit_full`, `nothing_to_watch` (a person who may only read the file, and nobody started a session to follow), `encrypted` (a vault's file, a `.fxe`, an encrypted folder's file the app is not handed in the clear), `locked` (the folder was locked meanwhile); `failed` / `forged` when the session's key does not open with the folder key. Changes this browser kept from an earlier opening are sent before the join answers (see *Changes kept in this browser* below), so they are in the log the app reads |
 | `coedit.subscribe` | `{from}` - the entries after `from` arrive as `coedit.entry` events, in order, each once, then the new ones as they land. filex reads the whole log itself (it checks the chain from the start) and holds the entries until the app subscribes |
 | `coedit.append` | `{kind: changes / lock / release, body}` → `{seq}` - filex seals `body` (JSON) and the relay places it; it comes back as a `coedit.entry` too. A conflict with another member's entry is filex's to retry, and so is a request that got no answer (a lost connection, a server restarting): the call waits until the change is placed, kept in this browser meanwhile. `failed` / `no_lease` for `changes` without the lease, `failed` / `log_full` past the log's size, `read_only` for a member that may not write, `too_large` past an entry's size |
 | `coedit.lease` | `{op: acquire / release, changesSeen}` → `{granted}` - the changes lease (60 s, renewed by each `changes` entry): granted only to a writer whose `changesSeen` is the seq of the last `changes` entry, while nobody else holds it - a Document Server's save lock |
 | `coedit.cursor` | `{cursor}` - passed to the other members, sealed, not kept (a watcher's are not sent). filex sends a few a second at most (the last one wins); the relay passes at most ten a second, and to members connected to another filex process within about two seconds |
 | `coedit.blob.put` / `coedit.blob.get` | `{name, data: ArrayBuffer}` / `{name}` → `{name, bytes}` - the session's sealed blobs (the base document, an image added while editing), each name once (`^[A-Za-z0-9._-]{1,128}$`; `failed` / `exists` when it is taken, `not_found` when there is none yet). The session's blobs together stay under 256 MiB by default |
 | `coedit.leave` | - leave the session. Closing the frame leaves it too, and a member whose page went away is dropped after 45 s |
+| `coedit.unsent` (0.76) | `{op: flush / drop}` → `{}` - `flush` answers once every change appended so far is kept in this browser; `drop` throws away what the membership a `resume` went on from left there (the app has that work elsewhere, e.g. in a conflict copy) |
 
 A log entry (`coedit.entry`) is `{seq, at, client, kind, ...}`: `changes` /
 `lock` / `release` with the member's `body`, `join` with the `member`,
@@ -3857,6 +3861,44 @@ person may only read the file: filex lets him in as a watcher.
 ![Editing together: the editor's screen, the app listing who is in the document - a second person as a watcher](https://filex.sh/shots/officeapp/coedit-editor-1280.92d45b067495.png)
 
 ![Editing together: the watcher's screen - the other person's sentence and cursor as she types, nothing to change](https://filex.sh/shots/officeapp/coedit-watcher-1280.904b31e20f36.png)
+
+#### A lost connection, and a new folder key (0.76)
+
+A member whose page is unreachable for 45 s is out of the session. Its editor
+need not be closed for that; what the person typed meanwhile is in it:
+
+- `coedit.line` `{up}` says that the connection is lost, or there again.
+  Between the two the app's calls wait; tell the person that what they type
+  is not shared yet.
+- `coedit.dropped` `gone` may carry `why`, where the server said it:
+  `rekeyed` (the folder has a new key), `revoked` (the person may no longer
+  open or change the file: say so, and stop writing), `signed_out`,
+  `timeout`.
+- `coedit.join` with `resume: true` goes on from the lost membership as a new
+  member (another `client`). The changes that were not placed are the app's to
+  send again: filex neither sends them nor asks the person. Read the log
+  from the last entry you had first. A change that was placed, and only its
+  answer was lost, is in it with the old `client`: sending it again doubles
+  what was typed.
+- `coedit.join` with `lock: true` refuses a writer's join while another
+  program has the file open (`failed` / `coedit_locked`); then the app may
+  show the file for reading.
+- `coedit.join` with `watch: true` only follows, although the person may
+  change the file (a reading view): the member is a watcher (`canEdit:
+  false`), starts no session (`nothing_to_watch`) and never counts as a
+  writer, so nobody leaves a save to it. An older filex passes over it and
+  answers a writer's membership: look at `me.canEdit`, and leave.
+- `coedit.rekey` `{untilMs}` comes before a folder's key changes: save by
+  then. After it the session ends (`why: 'rekeyed'`). The next `coedit.join`
+  waits until the person typed the folder's new password in filex's own
+  form over the frame; the app never sees it.
+- `save.closing` comes right before the `save` request of a document the
+  person is closing. Without a connection the save cannot be done: hand
+  filex the changes with `coedit.append`, wait for `coedit.unsent`
+  `{op: 'flush'}`, and answer; the next opening offers them.
+
+An older filex sends none of these events and answers `coedit.unsent` with
+`unknown_method`.
 
 #### What filex does with them
 
@@ -3910,7 +3952,9 @@ person may only read the file: filex lets him in as a watcher.
   `409 coedit_nothing_to_watch` and the app shows the file as it is. Audited
   as `app_plugin.coedit_watch` instead of `app_plugin.coedit_join`.
 - **Changes kept in this browser.** Every `changes` entry is kept in the
-  page's own IndexedDB (`filex-coedit`) until the relay placed it - sealed
+  page's own IndexedDB (`filex-coedit`) from the moment the app appends it
+  (0.76: also while it waits behind an entry with no answer yet) until the
+  relay placed it - sealed
   with the folder key in an encrypted folder, never in the clear there - and
   a request that got no answer is sent again (1, 2, 4… up to 30 s apart).
   What is still kept when the file is opened again - the page closed, the
@@ -3929,6 +3973,19 @@ person may only read the file: filex lets him in as a watcher.
   save - by whichever member - and anything else written over it meanwhile
   (outside the session) is refused (`412 changed`), in an ordinary folder
   and an encrypted one alike.
+- **The file's lock.** While somebody who may change the file is in the
+  session, the session holds its [file lock](API.md#file-locks): a mounted
+  drive opens it for reading and says who has it. A lock another program took
+  first stays that program's; the join goes on as before, unless it says
+  `lock: true`, then a writer gets `409 coedit_locked {holder, since, message}`.
+- **A renamed file.** The session goes with a file that filex renames or
+  moves. A save that names the path the member joined by lands on the file
+  where it is now. The join's `doc` stays the one the session began with: the
+  sealed key is bound to it.
+- **An encrypted folder's new key.** The members' sockets get
+  `{"type":"rekey","until_ms"}` (save now), then `ended` with `rekeyed`: join
+  again, with the new folder key
+  ([BACKEND.md](BACKEND.md#editing-a-text-together)).
 - **Lifetime.** A member whose page gives no sign of life for 45 s is dropped
   (a `leave` entry: its lease goes, every bridge drops its locks). A session
   nobody is in is forgotten after an hour when everything in it is saved,
@@ -3945,14 +4002,14 @@ The page calls these with the person's session (the interface cannot):
 
 | Route | Does |
 |---|---|
-| `POST /api/files/plugins/ui/{plugin}/{view}/coedit/join` `{path, e2e?, unsent?: {count}}` | join (or start) the file's session → `{session, doc, owner, created, me, head, changes_head, saved_through, key_mode, key` or `sealed_key, token, socket: {url, ticket}, limits, unsent_words?}`. Checked here: the app runs, the view is its interface and opens this kind of file, the app holds `files:co-edit` and `files:read`, the person may read the file (confinement, ACL). A file the server holds only as ciphertext needs `e2e: true` (the page holds the folder key) and an app the encrypted folder's door lets in - `files:e2e-plaintext`, the administrator's switch, not a vault, not a `.fxe` (`403 encrypted` otherwise) - and in a folder whose names are encrypted, no kind is asked of a stored name the server cannot read, as at the read and save doors; its answer is `key_mode: "folder"` with the members' `sealed_key` (empty until the starter stored it), never a `key`. `doc` is the file's session key and `owner` an opaque id of the person for it (what this browser's kept changes are filed under); `unsent: {count}` (changes this browser kept) adds `unsent_words` - the question and its two answers in the reader's language. `409 coedit_not_ready` while the session's creator has not stored the base, `409 coedit_nothing_to_watch` for a person who may only read the file while there is no session to follow |
+| `POST /api/files/plugins/ui/{plugin}/{view}/coedit/join` `{path, e2e?, lock?, watch?, unsent?: {count}}` | join (or start) the file's session → `{session, doc, owner, created, me, head, changes_head, saved_through, key_mode, key` or `sealed_key, token, socket: {url, ticket}, limits, unsent_words?}`. Checked here: the app runs, the view is its interface and opens this kind of file, the app holds `files:co-edit` and `files:read`, the person may read the file (confinement, ACL). A file the server holds only as ciphertext needs `e2e: true` (the page holds the folder key) and an app the encrypted folder's door lets in - `files:e2e-plaintext`, the administrator's switch, not a vault, not a `.fxe` (`403 encrypted` otherwise) - and in a folder whose names are encrypted, no kind is asked of a stored name the server cannot read, as at the read and save doors; its answer is `key_mode: "folder"` with the members' `sealed_key` (empty until the starter stored it), never a `key`. `doc` is the file's session key and `owner` an opaque id of the person for it (what this browser's kept changes are filed under); `unsent: {count}` (changes this browser kept) adds `unsent_words` - the question and its two answers in the reader's language. `409 coedit_not_ready` while the session's creator has not stored the base, `409 coedit_nothing_to_watch` for a person who may only read the file while there is no session to follow |
 | `POST …/coedit/{sid}/key` `{client, token, sealed}` | an encrypted folder's session: the key its starter sealed with the folder key, stored as it is, once → `{stored: true}` (`400 coedit_invalid` for a session of an ordinary folder or a second time) |
 | `POST …/coedit/{sid}/append` `{client, token, kind, base, ctr, ct}` | a sealed entry (`ct`, base64) at `base + 1` → `{seq}`; `409 coedit_conflict {head}`, `409 coedit_no_lease`, `403 coedit_read_only`, `409 coedit_log_full`, `413 coedit_too_large` |
 | `POST …/coedit/{sid}/lease` `{client, token, op, changes_seen}` | → `{granted}` |
 | `PUT` / `GET …/coedit/{sid}/blob/{name}?client=&token=` | a sealed blob, once per name (`201 {size}`; `409 coedit_blob_exists`) / its bytes (`404 coedit_no_blob`) |
 | `POST …/coedit/{sid}/ticket` `{client, token}` | a fresh socket ticket → `{url, ticket}` |
 | `POST …/coedit/{sid}/leave` `{client, token}` | leave → `{left: true}` |
-| `GET /api/coedit/ws?ticket=` | the member's socket: after `{"type":"subscribe","from":N}` every entry after N in order (`{"type":"entry","entry":…}`), each once, then each new one; the others' cursors (`{"type":"eph","client","ctr","ct"}`); `{"type":"ended","reason"}` when the membership ends (`left`, `timeout`, `revoked`, `closed`). It takes the member's cursors (`{"type":"cursor","ctr","ct"}`) and pings. A ticket is single-use and lasts 60 s |
+| `GET /api/coedit/ws?ticket=` | the member's socket: after `{"type":"subscribe","from":N}` every entry after N in order (`{"type":"entry","entry":…}`), each once, then each new one; the others' cursors (`{"type":"eph","client","ctr","ct"}`); `{"type":"ended","reason"}` when the membership ends (`left`, `timeout`, `revoked`, `rekeyed`, `closed`). It takes the member's cursors (`{"type":"cursor","ctr","ct"}`) and pings. A ticket is single-use and lasts 60 s |
 | `PUT …/save?path=…&coedit=<sid>&client=&token=&through=N` | the save over the file, recorded in the session's log as `saved` (`through` and the file's signature after the write); refused (`412 changed`) when the file is no longer what the session holds |
 
 A request naming a member that is not the caller's (another account, a wrong
@@ -3965,7 +4022,8 @@ file of an encrypted folder.
 
 The relay's state is in the database (migration 00107: `coedit_sessions`,
 `coedit_members`, `coedit_entries`, `coedit_blobs`; 00109:
-`coedit_cursors`); a session moves by compare-and-set, so several filex
+`coedit_cursors`; 00165: what a renamed file, the last save and a new folder
+key need); a session moves by compare-and-set, so several filex
 processes on one database serve one session. The sealed blobs are files
 under `FILEX_COEDIT_DIR` (`<data_dir>/coedit`), which they must share. A
 socket is woken at once by an entry written in its own process and reads
@@ -4190,8 +4248,13 @@ names it (`X-Filex-Version`) and the frame sends it with the save; in an
 editing session the session's own record decides. The same creator rule
 holds (`403 permission_denied` when the person may not create files there);
 later saves of the opening go to the copy; the audit has
-`file.app_saved_conflict`. Not for a file of an encrypted folder: refused as
-before.
+`file.app_saved_conflict`. When the interface reads the file again (or joins
+its session), it holds the file and not the copy: the next save is over the
+file. A file of an encrypted folder or a vault (0.76) gets its copy too, with
+an encrypted name where the folder has those: the page makes and names it, so
+the server records an upload and not `file.app_saved_conflict`. Before 0.76
+such a save was refused (`failed` / `changed`), and in an editing session it
+still is: the session keeps the text.
 
 An app written for 0.56 asks for neither, and nothing changes for it.
 

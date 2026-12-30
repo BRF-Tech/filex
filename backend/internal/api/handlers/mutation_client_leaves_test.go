@@ -24,6 +24,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/trash"
 )
 
@@ -144,6 +145,7 @@ type leavingRig struct {
 func newLeavingRig(t *testing.T) *leavingRig {
 	t.Helper()
 	_, store, drv, st, root := newMutateFixture(t)
+	dbtest.NoProtection(t, store)
 	c := &client{}
 	r := &leavingRig{client: c, stores: map[int64]*objectStore{st.ID: {Driver: drv, root: root, client: c}}}
 	r.renameRig = &renameRig{mh: handlers.NewManager(store, r.resolve), store: store, st: st, root: root}

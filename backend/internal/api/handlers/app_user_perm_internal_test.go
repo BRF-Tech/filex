@@ -17,6 +17,7 @@ import (
 	_ "github.com/brf-tech/filex/backend/internal/db/drivers/sqlite"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/wire"
 )
@@ -32,7 +33,7 @@ func appPermFixture(t *testing.T) (db.Store, *AppPlugins, *wasmplugin.Installed)
 	conn, err := drv.Open(context.Background(), "file:app_user_perm_"+t.Name()+"?mode=memory&cache=shared")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	require.NoError(t, db.Migrate(context.Background(), drv, conn))
+	require.NoError(t, dbtest.LoadMigrated(conn))
 	store := drv.NewStore(conn)
 	t.Cleanup(perm.Invalidate)
 

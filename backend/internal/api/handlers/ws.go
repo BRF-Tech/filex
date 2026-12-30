@@ -215,8 +215,8 @@ func (h *WS) socketURL(r *http.Request, socketPath string) string {
 // wsClientMsg is the client → server wire message. `file` is a pointer so
 // `{"type":"focus","file":null}` (clear focus) is distinguishable from absent.
 type wsClientMsg struct {
-	Type string  `json:"type"`           // subscribe | focus | ping | watch
-	Path string  `json:"path,omitempty"` // "<adapter>://<dir>" for subscribe
+	Type string  `json:"type"`           // subscribe | focus | ping | watch | e2e.join | e2e.leave | e2e.note
+	Path string  `json:"path,omitempty"` // "<adapter>://<dir>" for subscribe and e2e.*
 	File *string `json:"file,omitempty"` // file name for focus (null clears)
 	// Paths is the full set of roots for `watch` (recursive, presence-less —
 	// see realtime/watch.go). It REPLACES the previous set; [] clears it.
@@ -372,6 +372,8 @@ func (h *WS) Handle(w http.ResponseWriter, r *http.Request) {
 	// The socket outlives the request that opened it: its account is asked
 	// again while it stays open, whichever door opened it.
 	go h.holdAccount(connCtx, cancel, conn, userID, held)
+	// And so are its memberships of encrypted folders.
+	go h.holdE2E(connCtx, client)
 	// And so is what it listens to (ws_members.go).
 	h.keepMembers()
 
@@ -488,6 +490,12 @@ func (h *WS) handleClientMessage(ctx context.Context, client *realtime.Client, d
 		}
 	case "watch":
 		h.handleWatch(ctx, client, msg.Paths)
+	case "e2e.join":
+		h.handleE2EJoin(client, msg.Path)
+	case "e2e.leave":
+		h.Hub.LeaveE2E(client, msg.Path)
+	case "e2e.note":
+		h.handleE2ENote(client, msg.Path, data)
 	}
 }
 

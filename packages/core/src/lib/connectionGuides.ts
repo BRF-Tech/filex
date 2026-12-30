@@ -774,7 +774,7 @@ export const buildSftpGuide: GuideBuilder = (ctx, t) => {
           caption: t('conn.guide.sftp.sshfs.mountCaption'),
           code: [
             `sshfs -p ${port} ${user}@${host}:${target} /mnt/filex`,
-            'fusermount -u /mnt/filex',
+            'fusermount3 -u /mnt/filex',
           ].join('\n'),
         },
         { kind: 'note', text: t('conn.guide.sftp.sshfs.note') },
@@ -1184,11 +1184,9 @@ export const buildMountGuide: GuideBuilder = (ctx, t) => {
         {
           kind: 'code',
           caption: t('conn.guide.mount.linux.umountCaption'),
-          code: 'fusermount -u ~/filex',
+          code: 'fusermount3 -u ~/filex',
         },
-        // ⚠ The one that costs an afternoon if it is not said: killing the
-        // process leaves a directory where every `ls` hangs.
-        { kind: 'warn', text: t('conn.guide.mount.linux.umountWarn') },
+        { kind: 'note', text: t('conn.guide.mount.linux.umountNote') },
         {
           kind: 'code',
           caption: t('conn.guide.mount.linux.systemdCaption'),
@@ -1196,14 +1194,14 @@ export const buildMountGuide: GuideBuilder = (ctx, t) => {
             '# ~/.config/systemd/user/filex-mount.service',
             '[Unit]',
             'Description=filex mount',
-            'After=network-online.target',
+            'StartLimitIntervalSec=0',
             '',
             '[Service]',
             `Environment=FILEX_URL=${origin}`,
             'Environment=FILEX_TOKEN=<token>',
             'ExecStart=%h/.local/bin/filex mount %h/filex',
-            'ExecStop=/bin/fusermount -u %h/filex',
             'Restart=on-failure',
+            'RestartSec=10',
             '',
             '[Install]',
             'WantedBy=default.target',
@@ -1216,7 +1214,7 @@ export const buildMountGuide: GuideBuilder = (ctx, t) => {
       name: 'Windows',
       platform: 'windows',
       blocks: [
-        { kind: 'note', text: t('conn.guide.mount.win.winfsp') },
+        { kind: 'note', text: t('conn.guide.mount.win.nothing') },
         {
           kind: 'code',
           caption: t('conn.guide.mount.win.mountCaption'),
@@ -1239,12 +1237,18 @@ export const buildMountGuide: GuideBuilder = (ctx, t) => {
       name: 'macOS',
       platform: 'macos',
       blocks: [
-        // ⚠⚠ A refusal stated up front rather than discovered. macFUSE's Go
-        // binding needs a C toolchain filex deliberately does not use, and its
-        // licence forbids a commercial program from installing it. Pretending
-        // otherwise would mean a command that appears to work and does nothing.
-        { kind: 'warn', text: t('conn.guide.mount.mac.unsupported') },
-        { kind: 'note', text: t('conn.guide.mount.mac.alternatives') },
+        { kind: 'note', text: t('conn.guide.mount.mac.nothing') },
+        {
+          kind: 'code',
+          caption: t('conn.guide.mount.mac.mountCaption'),
+          code: [
+            `export FILEX_URL=${origin}`,
+            'export FILEX_TOKEN=<token>',
+            '',
+            'filex mount ~/filex',
+          ].join('\n'),
+        },
+        { kind: 'note', text: t('conn.guide.mount.mac.stop') },
       ],
     },
   ];

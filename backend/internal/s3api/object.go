@@ -265,6 +265,9 @@ func setObjectHeaders(w http.ResponseWriter, stat storage.Object, etag, key stri
 	}
 	if !stat.Mtime.IsZero() {
 		w.Header().Set("Last-Modified", stat.Mtime.UTC().Format(http.TimeFormat))
+		// The time a client gave the file, to the fraction it gave it with:
+		// Last-Modified counts whole seconds (meta.go).
+		w.Header().Set(amzMetaMtime, formatAmzMtime(stat.Mtime))
 	}
 	// Every S3 client checks this before trying a ranged read; without it,
 	// restic and rclone fall back to whole-object downloads.

@@ -815,7 +815,9 @@ export interface ExplorerConfig {
 
   /** Hand the OPEN of a file to the host: opening a file emits `file-opened`
    *  and the explorer skips its in-page preview. Directories still navigate
-   *  inline; Space quick-look and the E2E decrypted preview stay in-page.
+   *  inline; Space quick-look and the E2E decrypted preview stay in-page,
+   *  and emit nothing. "Open" of a file of an encrypted folder that an app
+   *  edits does: the server's `/files/edit` asks for the folder's password.
    *  Default false; the desktop app uses it to open each document in its own
    *  window. */
   openInHost?: boolean;
@@ -988,6 +990,11 @@ export interface FileNode {
   perm?: 'none' | 'viewer' | 'editor' | 'owner';
   /** Directory rows: the folder is E2E-encrypted. */
   e2e?: boolean;
+  /** File rows: the file lies in an encrypted folder and is NOT encrypted (it
+   *  was written over WebDAV, SFTP, FTP, NFS or S3). `true` or absent; absent
+   *  also while the server has not looked at the file yet.
+   *  docs/E2E-ENCRYPTION.md → Ways plaintext still reaches the server. */
+  plaintext?: boolean;
   /** A symlink the server will NOT follow - it cannot be opened. A link inside
    *  a `local` storage's folder is followed and arrives as its target, so this
    *  never means merely "is a link". `type` stays `'file' | 'dir'`. */
@@ -1206,6 +1213,7 @@ root, path included, as `apiBase`.
 | `POST /api/files/ops/{id}/pause`, `…/resume`, `…/retry` | the operations center's controls for a copy or a move between two storages (0.69), and `resume` for a job of any kind the server put on hold (`error_code: job_on_hold`); each op row's `can_pause`, `can_resume` and `can_retry` say which this caller may press. Full reference: [BACKEND.md → Transfer controls](BACKEND.md#transfer-controls) |
 | `POST /api/files/archive/download` with `mode: "drag-zip"` and `GET /api/files/capabilities` → `drag_zip` | a folder or several rows dragged out of a browser as one ZIP (0.69): the link is a `/z/<ticket>` under the API base, like an archive's ([Dragging a folder or selection](#dragging-a-folder-or-selection)) |
 | `/api/files/plugins/ui/{plugin}/{view}/coedit/*` and `GET /api/coedit/ws` | editing together (0.56, an app with `files:co-edit`): the frame's join, appends, lease, blobs and leave, and the member's own socket (a WebSocket upgrade, opened with the ticket the join answered - like `/api/ws`, a proxy must pass the upgrade). An appended entry is up to about 3 MiB of JSON and a blob up to the session's budget (256 MiB by default) - a proxy that caps bodies must let those through. Without them an app edits alone. Full reference: [APP-PLUGINS-API.md → Editing together](APP-PLUGINS-API.md#editing-together-coedit-056) |
+| `/api/files/coedit/*` | editing a **text** together, without an app: the same relay and the same socket. Full reference: [BACKEND.md → Editing a text together](BACKEND.md#editing-a-text-together) |
 | `GET /api/files/capabilities` → `newdoc_types` | the document types **this build** can create, from a template registry compiled into the binary. Each row is `{ ext, group, mime, requires, ext_required }` - `ext_required` is `true` where the editor finds the file by its extension (office, diagrams) and `false` for text, which may be named anything (#56). Published to anonymous callers too: it is a static property of the build and names no host. A **signed-in person** is also told the rows running apps add (`new_documents`): `{ ext, key, group: "app", requires: "app", ext_required: true, app: { plugin, view, label } }` - never an anonymous caller or an app token |
 | `GET /api/files/capabilities` → `newdoc_withheld` | the line New document shows when a whole family of `newdoc_types` cannot be offered (#217): `{ onlyoffice, drawio }`, one sentence per service, in the reader's language (the account's, then `Accept-Language`), plus `admin` - where to set it up - for a caller who can (`caller_admin`). The client decides which family is missing: one whose service it cannot reach **and** none of whose kinds an app's row makes; the words are the server's |
 | `GET /api/files/capabilities` → `home_folder` | the signed-in person's own folder, as `<storage>://<path>` (the New accounts setting's *folder of its own*, [RBAC.md → A folder of its own](RBAC.md#a-folder-of-its-own)); absent when there is none. The folder is stored under the account's uid; an explorer shows the row and the path segment that are this folder by a name people read ("My folder"), and keeps the stored path for every request |
@@ -1290,6 +1298,16 @@ been taken since, another item is at the new one, or the right to rename is
 gone, it is `409
 rename_undo_blocked` with the `preview` that says so.
 
+### Going back to an earlier moment
+
+`/api/admin/rewinds` takes a storage or a folder back to how it was at a
+moment, in two steps: a preview, then a run over the files selected in it
+([BACKEND.md](BACKEND.md#going-back-to-an-earlier-moment),
+[TRASH-VERSIONING.md](TRASH-VERSIONING.md#going-back-to-an-earlier-moment)). It is
+an administrator's, and no component calls it. A host that shows the
+operations queue meets its jobs there as `rewind-preview` and `rewind`: they
+have no destination, and each says in its own words where it stands.
+
 ### File locks
 
 Who has a document open for editing. A client that is about to edit a file takes a lock on
@@ -1299,7 +1317,7 @@ told who has it, and opens the file for reading. WebDAV clients take the same lo
 
 | Endpoint | |
 |---|---|
-| `POST /api/files/locks` | `{ path, client: "mount", label, device }` → `{ token, lease_seconds, renew_seconds, expires_at }`. Asks what changing the file asks (`files.modify`, or `files.create` where there is no file yet). `label` is the computer's name and `device` (optional, up to 64 characters) a random id it keeps, which tells two computers of one name apart; both are shown to the holder alone. |
+| `POST /api/files/locks` | `{ path, client: "mount", label, device }` → `{ token, lease_seconds, renew_seconds, release_seconds, expires_at }`. `release_seconds` is how long to keep the lock after the last program closed the file. Asks what changing the file asks (`files.modify`, or `files.create` where there is no file yet). `label` is the computer's name and `device` (optional, up to 64 characters) a random id it keeps, which tells two computers of one name apart; both are shown to the holder alone. |
 | `POST /api/files/locks/renew` | `{ tokens }` → `{ locks }`, one entry per token: `{ token, expires_at }`, or `{ token, lost, by?, message }` with `lost` one of `expired`, `broken` (somebody ended it), `taken` (it ran out, and somebody else has the file) and `denied` (you may no longer change the file). |
 | `POST /api/files/locks/release` | `{ tokens }` → `204`. |
 | `GET /api/files/locks?path=` | `{ lock, inside }`: the lock on a file, `null` when there is none, and for a folder the locks on what is in it. Only of files the caller may open. |
@@ -1308,6 +1326,9 @@ told who has it, and opens the file for reading. WebDAV clients take the same lo
 - `423 file_locked` carries `holder` (`{ name, mine, since }`), `since` and a `message` in the
   reader's language. The same person at a second computer gets it as well, with `mine: true`
   and where the file is open: the two would overwrite each other like anybody else.
+- While somebody who may change a file is in its [editing session](BACKEND.md#editing-a-text-together),
+  the session holds this lock, in the name of one of them, and lets go of it with the last one.
+  A mounted drive then opens the file for reading and says who has it.
 - A lock taken here lasts 3 minutes and is renewed every minute, so it ends by itself when a
   computer is switched off.
 - ⚠ A lock **warns**. Uploading, renaming or deleting a locked file through the API is not

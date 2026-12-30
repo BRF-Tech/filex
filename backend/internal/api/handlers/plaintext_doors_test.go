@@ -18,6 +18,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 // What the server writes itself never lands in plaintext in an encrypted
@@ -55,7 +56,7 @@ func TestPlaintextDoors_ArchiveMembersByWhereTheyLand(t *testing.T) {
 		"serbest.txt":       "duz metin",
 		"kasa/sizan.txt":    "duz metin",
 		"kasa/kisa.txt":     "x",
-		"kasa/yeni/geri.md": "filexe2e\x01ciphertext",
+		"kasa/yeni/geri.md": sealedtest.File("one", 40),
 	} {
 		w, err := zw.Create(name)
 		require.NoError(t, err)
@@ -72,7 +73,7 @@ func TestPlaintextDoors_ArchiveMembersByWhereTheyLand(t *testing.T) {
 	assert.True(t, f.onDisk("kasa/klasor"), "names are readable in this folder, so an empty one is made")
 	got, err := os.ReadFile(filepath.Join(f.depoRoot, "kasa", "yeni", "geri.md"))
 	require.NoError(t, err, "ciphertext goes back where it came from: %s", raw)
-	assert.Equal(t, "filexe2e\x01ciphertext", string(got), "whole, the bytes looked at included")
+	assert.Equal(t, sealedtest.File("one", 40), string(got), "whole, the bytes looked at included")
 
 	skipped := map[string]any{}
 	list, _ := body["skipped"].([]any)
@@ -117,7 +118,7 @@ func TestPlaintextDoors_AnArchiveOfAnEncryptedFolderUnpacksWhole(t *testing.T) {
 		{"kasa/.filex-e2e.json", key},
 		{"kasa/" + short + "/", ""},
 		{"kasa/" + long + ".fxl.name", "the whole encrypted name"},
-		{"kasa/" + long + ".fxl", "filexe2e\x01ciphertext"},
+		{"kasa/" + long + ".fxl", sealedtest.File("one", 40)},
 		{"kasa/readable/", ""},
 	}
 	var buf bytes.Buffer
@@ -178,7 +179,7 @@ func TestPlaintextDoors_AnArchiveDoesNotReplaceAKeyFile(t *testing.T) {
 // encrypted folder.
 func TestPlaintextDoors_WhatAClientUploads(t *testing.T) {
 	f := newStagedFixture(t)
-	const sealed = "filexe2e\x01ciphertext"
+	sealed := sealedtest.File("one", 40)
 	upload := func(dir string, parts ...hnxPart) (int, map[string]any) {
 		t.Helper()
 		return f.hnxMultipart(t, dir, parts)
@@ -209,7 +210,7 @@ func TestPlaintextDoors_WhatAClientUploads(t *testing.T) {
 	assert.False(t, onDisk("Kasa/kisa.txt"))
 
 	// What belongs there as it is.
-	code, out = upload("Kasa", hnxPart{filename: "tek.fxe", content: "filexfxe\x01ciphertext"})
+	code, out = upload("Kasa", hnxPart{filename: "tek.fxe", content: sealedtest.Fxe("tek", 30)})
 	assert.Equal(t, http.StatusOK, code, "%v", out)
 	code, out = upload("Kasa", hnxPart{filename: strings.Repeat("q", 40) + ".fxl.name", content: "the whole encrypted name"})
 	assert.Equal(t, http.StatusOK, code, "%v", out)

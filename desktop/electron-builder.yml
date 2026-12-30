@@ -197,6 +197,9 @@ mac:
   # build/mac/tr.lproj.
   extendInfo:
     NSCameraUsageDescription: filex uses the camera when an app you allowed asks you to take pictures.
+    # Asked once, when filex first reads its own drive (src/drive.ts) - to macOS
+    # it is a network volume like any other.
+    NSNetworkVolumesUsageDescription: filex reads the drive it attached for you, so that a document on it opens in filex.
   extraResources:
     - from: build/mac/tr.lproj
       to: tr.lproj

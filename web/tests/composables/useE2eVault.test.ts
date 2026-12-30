@@ -592,6 +592,22 @@ describe('an app editing a file of the vault (filex 0.56)', () => {
     expect(calls.toasts.at(-1)).toBe(en('e2e.vault.err.changed', { name: NAME }));
   });
 
+  it('with `copy`, a file written meanwhile keeps its text and the save goes beside it', async () => {
+    const { vault } = await withFile();
+    const first = await readIt(vault);
+    expect((await vault.saveForApp(FILE, enc('önce gelen'), first.sig)).ok).toBe(true);
+    const r = await vault.saveForApp(FILE, enc('sonra gelen'), first.sig, { copy: true });
+    if (!r.ok || !r.copy) throw new Error('no copy');
+    expect(r.copy).toMatch(/\/plan 2027\.filex-conflict-\d{8}T\d{6}\.txt$/);
+    expect(dec(await vault.readBytes(FILE))).toBe('önce gelen');
+    expect(dec(await vault.readBytes(r.copy))).toBe('sonra gelen');
+    // Another one of the same moment takes a number.
+    const next = await vault.saveForApp(FILE, enc('üçüncü'), first.sig, { copy: true });
+    if (!next.ok || !next.copy) throw new Error('no copy');
+    expect(next.copy).not.toBe(r.copy);
+    expect(dec(await vault.readBytes(r.copy))).toBe('sonra gelen');
+  });
+
   it('an app that saves what it did not read names the version by the row: its size and time', async () => {
     const { vault } = await withFile();
     const [row] = vault.rows(`${ROOT}/Bütçe`)!;

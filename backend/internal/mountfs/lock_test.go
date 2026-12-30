@@ -15,7 +15,10 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
+	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/mountfs/e2etest"
+	"github.com/brf-tech/filex/backend/internal/mountfs/mountrig"
 	"github.com/brf-tech/filex/backend/internal/testutil"
 )
 
@@ -44,7 +47,7 @@ func (r *rig) desk(name string, change func(*Config)) *desk {
 func (r *rig) deskOf(name, token string, change func(*Config)) *desk {
 	d := &desk{t: r.t, r: r}
 	d.FS = r.fs(func(c *Config) {
-		c.Client.Token = token
+		e2etest.Conn(c.Client).Token = token
 		c.Locks, c.Computer, c.Device = LocksDocuments, strings.ToUpper(name)+"-PC", name
 		d.told.to(c)
 		if change != nil {
@@ -95,7 +98,7 @@ func (d *desk) says(want string) {
 // editor is who the server says is editing name; "" for nobody.
 func (r *rig) editor(name string) string {
 	r.t.Helper()
-	who, err := r.client().FileLockOn(bg, "docs://"+name)
+	who, err := r.program().FileLockOn(bg, "docs://"+name)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -116,6 +119,26 @@ func closes(t *testing.T, h *File) {
 	t.Helper()
 	if err := h.Close(bg); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The server says how long a lock outlives the last program that had the
+// document open; one that says nothing, or less than a save takes, is not
+// taken at its word.
+func TestLock_IsGivenBackWhenTheServerSays(t *testing.T) {
+	for _, c := range []struct {
+		says int
+		want time.Duration
+	}{{90, 90 * time.Second}, {1, lockLingerMin}, {0, lockLinger}} {
+		r := rigOf(t, mountrig.Options{Config: func(cfg *config.Config) { cfg.FileLocksReleaseSeconds = c.says }})
+		r.save("plan.docx", v1)
+		ada := r.desk("Ada", nil)
+		closes(t, ada.edits("plan.docx"))
+		ada.passes(0)
+		ada.passes(c.want - 2*time.Second)
+		r.edited("plan.docx", "Ada")
+		ada.passes(3 * time.Second)
+		r.edited("plan.docx", "")
 	}
 }
 
@@ -253,14 +276,12 @@ func TestLock_ASlowUploadKeepsIt(t *testing.T) {
 	w.must(doc.Close(bg))
 
 	arrived, goes := make(chan struct{}), make(chan struct{})
-	r.mu.Lock()
-	r.hook = func(req *http.Request) {
+	r.sees(func(req *http.Request) {
 		if isUpload(req) {
 			close(arrived)
 			<-goes
 		}
-	}
-	r.mu.Unlock()
+	})
 	done := make(chan error, 1)
 	go func() { done <- fresh.Close(bg) }()
 	<-arrived
@@ -268,9 +289,7 @@ func TestLock_ASlowUploadKeepsIt(t *testing.T) {
 	ada.passes(replaceWindow + time.Second)
 	ada.passes(lockLinger + time.Second)
 	r.edited("plan.docx", "Ada")
-	r.mu.Lock()
-	r.hook = nil
-	r.mu.Unlock()
+	r.sees(nil)
 	close(goes)
 	w.must(<-done)
 }
@@ -518,7 +537,7 @@ func TestLock_ItIsAskedForAgain(t *testing.T) {
 func TestNoticesCarryNoTerminalCodes(t *testing.T) {
 	r := newRig(t)
 	var said []string
-	f := r.fs(func(c *Config) { c.Notice = func(m string) { said = append(said, m) } })
+	f := r.fs(func(c *Config) { c.Notice = func(m Notice) { said = append(said, m.Text) } })
 	f.notice("Ay\x1b[2Jşe\r\n\u202egnp.exe\u009b has it")
 	if want := []string{"Ay[2Jşegnp.exe has it"}; !slices.Equal(said, want) {
 		t.Errorf("said %q", said)

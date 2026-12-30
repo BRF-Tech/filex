@@ -138,10 +138,12 @@ func TestBoot_FileLocksSwitchedOffStayOffUntilThePanelSaysOtherwise(t *testing.T
 	cfg := config.Default()
 	cfg.FileLocks = false // FILEX_FILE_LOCKS=0
 	cfg.FileLocksPerUser = 50
+	cfg.FileLocksReleaseSeconds = 90 // FILEX_FILE_LOCKS_RELEASE_SECONDS=90
 
 	Boot(context.Background(), st, &cfg)
 	assert.Equal(t, "false", st["file_locks.enabled"])
 	assert.Equal(t, "50", st["file_locks.per_user"])
+	assert.Equal(t, "90", st["file_locks.release_seconds"])
 	assert.False(t, cfg.FileLocks)
 
 	st["file_locks.enabled"] = "true"
@@ -150,6 +152,7 @@ func TestBoot_FileLocksSwitchedOffStayOffUntilThePanelSaysOtherwise(t *testing.T
 	Boot(context.Background(), st, &cfg)
 	assert.True(t, cfg.FileLocks)
 	assert.Equal(t, 50, cfg.FileLocksPerUser)
+	assert.Equal(t, 90, cfg.FileLocksReleaseSeconds)
 }
 
 // ── writing from the page ────────────────────────────────────────────────

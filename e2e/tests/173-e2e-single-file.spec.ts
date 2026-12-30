@@ -1072,7 +1072,7 @@ test.describe.serial('E2E single encrypted files — a password change is announ
 
 // ── 3. an administrator deletes the original for good ──────────────────────
 
-test.describe.serial('E2E single encrypted files — an administrator deletes the original for good', () => {
+test.describe.serial('E2E single encrypted files — the original deleted for good', () => {
   const PRG_STORE = `e2e-fxe-prg-${Date.now()}`;
   const PRG_MOUNT = `/tmp/filex-${PRG_STORE}`;
   const MINE = 'Maaş listesi 2027.csv';
@@ -1088,6 +1088,8 @@ test.describe.serial('E2E single encrypted files — an administrator deletes th
   test.beforeAll(async ({ playwright, baseURL }) => {
     test.setTimeout(120_000);
     api = await newAuthedRequest(playwright, baseURL ?? '');
+    // On, as on every install (run.mjs turns it off): it does not hold these back.
+    expect((await api.patch('/api/admin/protection', { data: { recovery_days: 30 } })).ok()).toBe(true);
     await dropStorageByName(api, PRG_STORE);
     await seedLocalStorage(api, PRG_STORE, PRG_MOUNT);
     expect((await api.put(PREFS, { data: { prefs: { ...prefsBefore, locale: 'en' } } })).ok()).toBe(true);
@@ -1109,6 +1111,7 @@ test.describe.serial('E2E single encrypted files — an administrator deletes th
   });
 
   test.afterAll(async () => {
+    await api?.patch('/api/admin/protection', { data: { recovery_days: 0 } }).catch(() => undefined);
     await colleagueApi?.dispose();
     if (colleagueId) await api?.delete(`/api/admin/users/${colleagueId}`).catch(() => undefined);
     await dropStorageByName(api, PRG_STORE).catch(() => undefined);
@@ -1118,7 +1121,7 @@ test.describe.serial('E2E single encrypted files — an administrator deletes th
   async function encryptWithPurge(page: Page, name: string, opts: { others: boolean }) {
     await rowVerb(page, name, /^Encrypt with E2EE…$/);
     const purge = page.getByTestId('fxe-encrypt-purge');
-    await expect(purge, 'an administrator is offered "delete for good"').toBeVisible();
+    await expect(purge, '"delete for good" is offered').toBeVisible();
     await expect(page.getByTestId('fxe-encrypt-purge-others')).toHaveCount(0);
     await purge.check();
     const others = page.getByTestId('fxe-encrypt-purge-others');
@@ -1158,6 +1161,8 @@ test.describe.serial('E2E single encrypted files — an administrator deletes th
     expect(before?.id).toBeTruthy();
     const versions = await versionsOfNode(api, Number(before!.id));
     expect(versions.length, 'the overwrite kept the first content as a version').toBeGreaterThan(0);
+    const held = await api.delete(`/api/admin/versions/${versions[0].id}`);
+    expect(held.status(), 'the protection period is on, and holds it').toBe(409);
     expect(holding(storageRoot(PRG_MOUNT), 'ilk-sürüm-satırı').length, 'the version is on the disk').toBeGreaterThan(0);
 
     await openStorage(page, PRG_STORE);
@@ -1184,10 +1189,9 @@ test.describe.serial('E2E single encrypted files — an administrator deletes th
     expect(await trashNames(), 'no trash entry').not.toContain(THEIRS);
   });
 
-  test('a user who is not an administrator is not offered it', async ({ page }) => {
+  test('not offered to somebody who is neither the owner nor an administrator', async ({ page }) => {
     test.skip(!isChromium(), 'the same dialog in every engine; looked at once');
-    // The capability, not the engine, decides: an account without
-    // administration never sees the box (the endpoints would refuse it anyway).
+    // The server refuses it anyway. My own file is offered it all the same.
     await page.addInitScript(() => localStorage.setItem('filex.tourDone', '1'));
     await page.route('**/api/files/capabilities', async (route) => {
       const res = await route.fetch();
@@ -1196,11 +1200,16 @@ test.describe.serial('E2E single encrypted files — an administrator deletes th
     });
     await loginAs(page);
     await setAccountViewMode(page.request, 'list');
-    await putFileTo(api, PRG_STORE, '', 'plain.txt', Buffer.from('just a file', 'utf8'));
+    await putFileTo(colleagueApi, PRG_STORE, '', 'plain.txt', Buffer.from('just a file', 'utf8'));
+    await putFileTo(api, PRG_STORE, '', 'mine.txt', Buffer.from('my file', 'utf8'));
     await page.goto(`/drive/explore?storage=${encodeURIComponent(PRG_STORE)}`);
     await rowVerb(page, 'plain.txt', /^Encrypt with E2EE…$/);
     await expect(page.getByTestId('fxe-encrypt-form')).toBeVisible();
     await expect(page.getByTestId('fxe-encrypt-purge')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('fxe-encrypt-form')).toHaveCount(0);
+    await rowVerb(page, 'mine.txt', /^Encrypt with E2EE…$/);
+    await expect(page.getByTestId('fxe-encrypt-purge')).toBeVisible();
     await page.keyboard.press('Escape');
   });
 });
@@ -1429,7 +1438,8 @@ test.describe.serial('E2E single encrypted files — a .fxe inside a level-2 fol
     await expect.poll(() => entries().length, { timeout: 30_000, message: 'the upload reached the disk' }).toBe(1);
     const [stored] = entries();
     expect(stored, 'its name in the folder is sealed for the folder').toMatch(SEALED);
-    expect(stored).not.toContain('fxe');
+    // With its dot: the sealed letters may spell "fxe" by chance.
+    expect(stored).not.toContain('.fxe');
     const wrapped = fs.readFileSync(kasa(stored));
     expect(wrapped.subarray(0, 8).toString(), 'the folder key over it').toBe('filexe2e');
     expect(wrapped.includes(Buffer.from('filexfxe')), 'not even its own header shows').toBe(false);

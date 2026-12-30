@@ -418,7 +418,7 @@ the form has no field):
 
 | The platform's page: the Realm field empty and free | A tenant's own address: the field filled in and read-only |
 |---|---|
-| ![The platform's sign-in page with an empty Realm field](https://filex.sh/shots/realm/login-realm-1440.94dcbe7f94ab.png) | ![A tenant's own sign-in page, its realm filled in](https://filex.sh/shots/realm/login-realm-locked-1440.b2a7f8894c1a.png) |
+| ![The platform's sign-in page with an empty Realm field](https://filex.sh/shots/realm/login-realm-1440.ec7ff495453e.png) | ![A tenant's own sign-in page, its realm filled in](https://filex.sh/shots/realm/login-realm-locked-1440.773c5fc8c371.png) |
 
 **The handoff to a tenant's own address.** The session cookie belongs to the
 host it was set on. A realm typed on the platform's page for a tenant that has
@@ -712,6 +712,16 @@ every storage. A save that leaves `public_access` as it is never asks. The
 rule is `handlers/storages_public_access.go`, pinned by
 `TestStoragePublicAccess_MultiTenantOwnStorageOnly`.
 
+**Going back to an earlier moment**
+([TRASH-VERSIONING.md](TRASH-VERSIONING.md#going-back-to-an-earlier-moment)) has the
+same rule, for the preview as for the run: a storage of the tenant and of no
+other, `403 rewind_shared_storage` for a shared one (nothing about a file says
+which tenant's it is), and another tenant's storage or rewind is not found
+(**404**). The job asks again of the account that started it, as its row says
+then, whenever it begins or goes on: one that was disabled, is no administrator
+any more, or whose tenant lost the storage changes nothing further. The rule is
+`ownsAlone` in the same file, pinned by `TestRewinds_TenantsStayApart`.
+
 Letting a public storage's pages run on the S3 address
 (`public_active_content`,
 [PROTOCOLS.md](PROTOCOLS.md#pages-that-run-on-the-s3-address)) is the
@@ -796,6 +806,7 @@ unfiltered. Gating these would have taken a real capability away:
 | Surface | Was | Now |
 |---|---|---|
 | `/api/admin/duplicates` | Walked every storage and returned path, name, size **and etag** - a content fingerprint, so it confirmed that a file you already hold exists in another tenant | Own storages only |
+| `/api/admin/rules` | (new) | Rules of the caller's own tenant; another tenant's id answers 404. The platform operator sees every tenant's, may switch off or delete any, and approves only those of the platform's own accounts. The files a rule would act on (`/{id}/preview`) are shown to whoever decides it, never to the operator for a tenant's rule |
 | `/api/admin/sync-runs` (list) | A timeline of every tenant's sync activity | Own storages only |
 | `/api/admin/dashboard` | Storage rows were confined, but `total_users`, `active_sessions` and `recent_activity` were instance-wide aggregates | Own users. `active_sessions` is **zeroed** for a tenant rather than reported wrong: there is no count-by-provider query, and a zero is honest where the platform total is not |
 | `POST /api/admin/trash/empty` | Permanent, irreversible destruction of **every** tenant's trashed files, by an admin of any one of them, answering 200. The most damaging single request in the admin surface | Own storages only. Scoped inside the service sweep, because the handler has no list to filter; the nightly retention worker carries no scope and so still sweeps everything. The run is an ops job stored with the scope it was asked with, and it is its tenant's: another tenant neither lists, reads, follows nor cancels it |
@@ -944,7 +955,9 @@ and over the tenant's it is refused with `TENANT_QUOTA_EXCEEDED`. Files nobody
 owns (found by a storage sync) and drives linked to more than one tenant are
 outside the tenant's total. `GET /api/files/quota/me` adds a `tenant` block
 only in multi-tenant mode, so switched off no screen shows a tenant. What
-counts and where it is asked: [QUOTAS.md](QUOTAS.md).
+counts and where it is asked: [QUOTAS.md](QUOTAS.md); what fills it, on
+**Admin → Storage space** (since 0.76):
+[QUOTAS.md](QUOTAS.md#what-fills-a-quota-and-the-open-uploads).
 
 ### Apps in a tenant
 

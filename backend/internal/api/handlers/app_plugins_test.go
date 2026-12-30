@@ -148,7 +148,7 @@ func newAppFixture(t *testing.T, cfgMutate func(*config.Config)) *appFixture {
 	appData, err := appdata.OpenSQLite(filepath.Join(t.TempDir(), "app-data"), 0)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = appData.Close() })
-	reg, err := wasmplugin.New(wasmplugin.Options{
+	reg, err := wasmplugin.New(wasmplugin.Options{CacheDir: wasmfixture.CacheDir(t),
 		Store: store, Share: shareSvc, Data: appData, MultiTenant: cfg.MultiTenant,
 		Dir: filepath.Join(t.TempDir(), "app-plugins"), SecretKey: "0123456789abcdef0123456789abcdef",
 		StorageResolver: resolver, Demo: cfg.Demo.Mode, RoutePool: cfg.AppRoutePool,

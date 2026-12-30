@@ -177,6 +177,7 @@ var digestEvents = func() []string {
 		string(EventShareCreated), string(EventShareDownloaded), string(EventDropReceived), string(EventCommentAdded),
 		string(EventE2EEscrowUsed), string(EventE2EPasswordChanged),
 		string(EventE2ERequestCreated), string(EventE2ERequestDecided),
+		string(EventRuleNotice), string(EventRulePaused), string(EventRuleApprovalRequested), string(EventRuleApprovalDecided),
 		string(EventPluginNotice), string(EventAdminTest),
 	}
 	return append(out, AdminAlertEvents()...)

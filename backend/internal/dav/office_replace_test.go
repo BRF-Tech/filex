@@ -172,3 +172,28 @@ func TestSaveByMoveOverTheDocumentKeepsIt(t *testing.T) {
 	ha.keptDocument(t, st, "notlar.txt", before, "dün", "bugün")
 	assert.Nil(t, ha.nodeByPath(t, st.ID, ".notlar.txt.swp"))
 }
+
+// A MOVE and a COPY without the Overwrite header, as macOS sends them, replace
+// what is there (RFC 4918 §10.6), and what was there is kept all the same.
+func TestReplacingWithoutTheHeaderKeepsTheDocument(t *testing.T) {
+	for _, method := range []string{"MOVE", "COPY"} {
+		t.Run(method, func(t *testing.T) {
+			ha, st := versionedHarness(t)
+			ha.officePut(t, "notlar.txt", "dün")
+			before := ha.nodeByPath(t, st.ID, "notlar.txt")
+			require.NotNil(t, before)
+			ha.officePut(t, "yeni.txt", "bugün")
+			to := map[string]string{"Destination": ha.srv.URL + "/dav/depo/notlar.txt"}
+
+			to["Overwrite"] = "F"
+			resp := ha.req(t, method, "/dav/depo/yeni.txt", ha.adminEmail, ha.adminPass, "", to)
+			require.Equal(t, http.StatusPreconditionFailed, resp.StatusCode)
+			require.Equal(t, "dün", ha.officeGet(t, "notlar.txt"))
+
+			delete(to, "Overwrite")
+			resp = ha.req(t, method, "/dav/depo/yeni.txt", ha.adminEmail, ha.adminPass, "", to)
+			require.Equal(t, http.StatusNoContent, resp.StatusCode)
+			ha.keptDocument(t, st, "notlar.txt", before, "dün", "bugün")
+		})
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/queue"
 	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 
 	_ "github.com/brf-tech/filex/backend/internal/db/drivers/sqlite"
 	_ "github.com/brf-tech/filex/backend/internal/storage/drivers/local"
@@ -38,7 +39,7 @@ func openStore(t *testing.T) db.Store {
 	conn, err := drv.Open(ctx, dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	require.NoError(t, db.Migrate(ctx, drv, conn))
+	require.NoError(t, dbtest.LoadMigrated(conn))
 	return drv.NewStore(conn)
 }
 

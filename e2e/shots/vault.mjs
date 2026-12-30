@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { fixtureTime } from './clock.mjs';
+import { syncAndWait } from './fixtures.mjs';
 import { addLocalStorage, bootInstance, client, dismissToasts, layoutProblems, log, mustSay, newContext, setLanguage, shot, shootWhole, signIn, sleep } from './scene.mjs';
 
 const SET = 'vault';
@@ -112,7 +113,9 @@ async function main() {
     const admin = client(inst.url);
     await admin.login(ADMIN.email, ADMIN.password);
     await admin.patch('/api/auth/profile', { locale: 'en', display_name: 'Dana Reyes' });
-    await addLocalStorage(admin, 'Team', inst.storageRoot('team'), { onHost: !inst.container });
+    const team = await addLocalStorage(admin, 'Team', inst.storageRoot('team'), { onHost: !inst.container });
+    // Until a storage's first sync is over its folders say so, in a line over the list.
+    await syncAndWait((_token, path, init) => admin.call(path, init), null, team.id);
     const caps = await admin.json('/api/files/capabilities');
     if (caps?.e2e_vault !== true) throw new Error('the instance does not offer the vault (FILEX_E2E_VAULT)');
 

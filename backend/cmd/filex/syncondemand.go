@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -85,10 +86,22 @@ func odErr(err error) error {
 	case errors.Is(err, cliclient.ErrPreconditionFailed):
 		return fmt.Errorf("%w (%v)", ondemand.ErrChanged, err)
 	case errors.Is(err, cliclient.ErrTargetExists):
-		return fmt.Errorf("%w (%v)", ondemand.ErrRefused, err)
+		return fmt.Errorf("%w (%v)", ondemand.ErrTaken, err)
+	}
+	var oe *cliclient.OpError
+	if errors.As(err, &oe) {
+		switch oe.Op.ErrorCode {
+		case "name_taken":
+			return fmt.Errorf("%w (%v)", ondemand.ErrTaken, err)
+		case opDenied:
+			return fmt.Errorf("%w (%v)", ondemand.ErrRefused, err)
+		}
 	}
 	var ae *cliclient.APIError
 	if errors.As(err, &ae) {
+		if ae.Code == "NAME_TAKEN" {
+			return fmt.Errorf("%w (%v)", ondemand.ErrTaken, err)
+		}
 		switch ae.Status {
 		case http.StatusNotFound:
 			return fmt.Errorf("%w (%v)", ondemand.ErrNotFound, err)
@@ -455,6 +468,11 @@ func (h *onDemandHost) connect(p filesync.Pair) (*odRoot, error) {
 			}
 			r.mu.Unlock()
 			h.rep.onDemand(p.ID, e)
+			if pr, ok := odProblem(p, e); ok {
+				if err := h.st.NoteProblem(context.Background(), p, pr); err != nil {
+					h.rep.local(p.ID, err, 0)
+				}
+			}
 		}}
 	if _, err := odRegister(p); err != nil {
 		return nil, err
@@ -489,6 +507,28 @@ func (h *onDemandHost) connect(p filesync.Pair) (*odRoot, error) {
 		}()
 	}
 	return r, nil
+}
+
+// odProblem is what the list of what waits says of a rename, move or deletion
+// the server refused: it is undone here.
+func odProblem(p filesync.Pair, e ondemand.Event) (filesync.OpProblem, bool) {
+	if e.Code != "ondemand.op_dropped" || !errors.Is(e.Err, ondemand.ErrRefused) {
+		return filesync.OpProblem{}, false
+	}
+	from, _ := e.Params["from"].(string)
+	to, _ := e.Params["to"].(string)
+	rel, ok := filesync.BelowRemote(p.Remote, from)
+	if !ok {
+		return filesync.OpProblem{}, false
+	}
+	pr := filesync.OpProblem{Path: rel, Code: filesync.ProblemDeleteRefused, At: time.Now().UTC()}
+	if e.Params["kind"] == "move" {
+		pr.Code, pr.Name = filesync.ProblemRefused, path.Base(to)
+		if errors.Is(e.Err, ondemand.ErrTaken) {
+			pr.Code = filesync.ProblemNameUndone
+		}
+	}
+	return pr, true
 }
 
 // pass is one pass of an on-demand pair (runPass's): dirs are server

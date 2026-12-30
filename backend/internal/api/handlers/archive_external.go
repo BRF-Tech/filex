@@ -17,6 +17,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/archivecli"
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/ops"
@@ -556,7 +557,7 @@ func (a *Archive) createArchive(ctx context.Context, req archiveCreateRequest, f
 	sent := &progressReader{r: f, tell: func(n int64) {
 		bar.span(archiveCompressedAt, archiveWrittenAt, n, stat.Size())
 	}}
-	err = writer.Write(ctx, destRel, &contextReader{ctx: ctx, reader: sent}, stat.Size())
+	wctx, err := filesum.Write(ctx, writer, destRel, &contextReader{ctx: ctx, reader: sent}, stat.Size())
 	_ = f.Close()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -566,7 +567,7 @@ func (a *Archive) createArchive(ctx context.Context, req archiveCreateRequest, f
 		return nil, err
 	}
 	if st := a.storageRow(ctx, destStorageID); st != nil {
-		a.sync().WriteWithoutNotification(ctx, st, destRel, stat.Size(), archiveMIME(format))
+		a.sync().WriteWithoutNotification(wctx, st, destRel, stat.Size(), archiveMIME(format))
 	}
 	emitFileEvent(ctx, notify.Event{
 		Event:  notify.EventArchiveCreated,

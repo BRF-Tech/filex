@@ -426,6 +426,14 @@ func TestAIDoors_VersionsSnapshotAndRestore(t *testing.T) {
 	got, _ = f.read(t, f.RootMain, "docs/rapor.txt")
 	assert.Equal(t, "birinci", got, "the version came back")
 
+	// Once the folder is encrypted, a readable version is not put back into it.
+	marker := filepath.Join(f.RootMain, "docs", ".filex-e2e.json")
+	require.NoError(t, os.WriteFile(marker, []byte(`{"v":2}`), 0o644))
+	code, out = f.rest(t, f.Tok, http.MethodPost, "/api/ai/versions/restore", map[string]any{"path": "main://docs/rapor.txt", "version_id": vid})
+	assert.Equal(t, http.StatusConflict, code, "%v", out)
+	assert.Equal(t, "E2E_PLAINTEXT_REFUSED", out["code"], "%v", out)
+	require.NoError(t, os.Remove(marker))
+
 	// A storage root has no versions: the caller's mistake, 400.
 	code, _ = f.rest(t, f.Tok, http.MethodGet, "/api/ai/versions?path=main://", nil)
 	assert.Equal(t, http.StatusBadRequest, code)

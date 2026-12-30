@@ -45,10 +45,11 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   [search](ADMIN-PANEL.md#search) (pages, settings, people, API keys, apps, storages, shares, files,
   the `file:` / `user:` … prefixes, recent searches), the warning under
   [every setting that turns a protection off](ADMIN-PANEL.md#settings-that-turn-a-protection-off) (0.59),
-  [the public address](ADMIN-PANEL.md#the-public-address) card (0.64), and
+  [the public address](ADMIN-PANEL.md#the-public-address) card (0.64),
   [File activity](ADMIN-PANEL.md#file-activity) (0.72): one row per file operation
   and download on every protocol, with who, from where and through what,
-  filtered and exported as CSV
+  filtered and exported as CSV, and [Rewind](ADMIN-PANEL.md#rewind) (0.76): a
+  storage or a folder back to an earlier moment
 - [Databases](DATABASES.md) - SQLite, PostgreSQL, MySQL/MariaDB: which to pick,
   what each needs, and what "supported" is checked to mean
 - [Releases](RELEASES.md) - every release with a plain-English summary
@@ -220,12 +221,15 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   an hour at most without a renewal, and are the ones
   [the file lock API](API.md#file-locks) gives out)
 - [`filex mount`](PROTOCOLS.md#filex-mount) - a remote server over ordinary
-  HTTPS: a folder on Linux, a drive letter on Windows; ⚠ not a sync, and not
-  available on macOS. [Files other people work
+  HTTPS: a folder on Linux and macOS, a drive letter on Windows, through FUSE,
+  WinFsp or an SMB or WebDAV server of its own ([how](CLI.md#how-the-drive-is-attached));
+  ⚠ not a sync. [Files other people work
   on](CLI.md#files-other-people-work-on): an open reads the server's current
   version, a save that meets one you had not opened keeps both (0.73; 0.74.2:
   also from Word, Excel and PowerPoint, which save by replacing the file);
-  [who is editing a document](CLI.md#who-is-editing-a-document) (0.75)
+  [who is editing a document](CLI.md#who-is-editing-a-document) (0.75);
+  [encrypted folders](CLI.md#encrypted-folders-on-the-drive), decrypted on your
+  computer, and [a mount as a service](CLI.md#as-a-service) (0.76)
 - [CLI client](CLI.md) - `filex client` and `filex sync` against a remote server:
   [copy and move](CLI.md#mkdir--rm--mv--cp) across storages, [the trash and
   versions](CLI.md#trash--versions), [tags](CLI.md#tag), [app
@@ -233,7 +237,9 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   requests](CLI.md#plugin-requests), [signing in to a tenant by its
   realm](CLI.md#multi-tenant-servers-the-realm) and
   [`filex encrypt`](CLI.md#filex-encrypt---make-a-folder-an-encrypted-folder)
-  and [`filex vault`](CLI.md#filex-vault---a-vault-on-a-server)
+  and [`filex vault`](CLI.md#filex-vault---a-vault-on-a-server), and
+  [`filex coedit`](CLI.md#filex-coedit---editing-a-file-together), which edits a
+  text together with people in the browser,
   from the command line, a refusal printed as the server's own sentence; a saved session goes only to the address it was saved
   with ([connecting](CLI.md#connecting)), and so does
   [the switch for a self-signed certificate](CLI.md#a-server-with-a-self-signed-certificate) (0.59); and
@@ -392,9 +398,23 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   shortcut, a script - that puts files into one folder and answers each with a
   public or private link and a deletion link whose opening never deletes; the
   key opens nothing else (0.60)
+- [Move to filex](MIGRATE.md) - where to start when your files are somewhere else:
+  which way for which service, rclone connected to filex over S3, SFTP or WebDAV
+  with settings that were tried, continuing after a break, checking that
+  everything arrived, the order of the day you switch
+  - [Move from Google Drive](IMPORT-GOOGLE-DRIVE.md) - rclone or Takeout, and what
+    becomes of Docs, Sheets and Slides
+  - [Move from Dropbox](IMPORT-DROPBOX.md) - rclone, the app's folder or a
+    download, and Paper documents
+  - [Move from OneDrive or SharePoint](IMPORT-ONEDRIVE.md) - rclone, the app's
+    folder or a download
+  - [Move from somewhere else](IMPORT-OTHER.md) - WebDAV, S3, SFTP, a NAS or a
+    disk, and when no copy is needed
 - [Move from Nextcloud](IMPORT-NEXTCLOUD.md) - a person brings the files of
   their own Nextcloud here from the New menu: what moves and what does not,
   running it again, how the sign-in is kept, the administrator's two switches
+- [Rules and scheduled jobs](RULES.md) - what filex does with files by itself when they
+  arrive or at a time of day, and the approval of rules that delete.
 - [Mail and page templates](TEMPLATES.md) - every mail and every page a link
   opens as a Liquid template the administrator (or a tenant's administrator)
   rewrites, with a live preview and a test mail; the public link page's frame,
@@ -500,10 +520,15 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   approval, asked for with a reason (0.51); and
   [editing in an app](E2E-ENCRYPTION.md#editing-in-an-app): an app you allow
   edits a file of an unlocked folder or an open vault, your browser
-  decrypting it for the app and encrypting the save (0.56)
+  decrypting it for the app and encrypting the save (0.56);
+  [live notes](E2E-ENCRYPTION.md#live-notes) between the computers that have a
+  folder open, and [what the server can tell without the
+  key](E2E-ENCRYPTION.md#what-the-server-can-tell-without-the-key), and what it
+  cannot (0.76)
 - [End-to-end encryption roadmap](E2E-ROADMAP.md) - what is built
   (`filex encrypt` and large files in an in-place conversion since 0.50, the
-  vault level in 0.54, editing in an app in 0.56) and the decisions behind the
+  vault level in 0.54, editing in an app in 0.56, encrypted folders on a drive in
+  0.76) and the decisions behind the
   vault level
 - [Vault format](E2E-VAULT-FORMAT.md) - level 3, built and off by default
   (`FILEX_E2E_VAULT`): the normative format (packs, the encrypted index, keys
@@ -515,7 +540,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   alone or with others, without a server reading it (the editor's Document
   Server answered in the browser, a relay that orders sealed entries), and
   what of it exists: filex 0.56 carries filex's half (the relay, and the
-  document handed over and taken back by the browser); the editor's side is
+  document handed over and taken back by the browser), and [texts edited
+  together](E2E-OFFICE.md#texts) in filex's own editor since 0.76; the editor's side is
   an AGPL app of its own (`filex-office-editor`: 0.2.0 and 0.3.0/0.3.1 for
   filex 0.56, 0.4.0 for filex 0.57 - [OFFICE-EDITOR.md](OFFICE-EDITOR.md)),
   and filex provides the platform it runs on; how the

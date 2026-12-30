@@ -22,8 +22,6 @@ package handlers
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +30,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
@@ -141,8 +140,7 @@ func (h *StagedUpload) IngestStream(
 		}
 		return nil, err
 	}
-	digest := sha256.New()
-	src = io.TeeReader(src, digest)
+	src, sum := filesum.DeclaredIn(ctx).Sum(src)
 	for n := 1; n <= m.PartCount(); n++ {
 		want := m.ExpectedPartSize(n)
 		// io.LimitReader, never io.MultiReader: the body is consumed straight
@@ -158,7 +156,12 @@ func (h *StagedUpload) IngestStream(
 	if !m.Complete() {
 		return fail(fmt.Errorf("staged ingest: %d of %d bytes received", m.Offset(), m.TotalSize))
 	}
-	return h.publishIngest(ctx, id, m, storageID, storageKey, size, userID, declaredMime, hex.EncodeToString(digest.Sum(nil)))
+	// The bytes the uploader declared, or no file: nothing is replaced yet.
+	digest, err := sum()
+	if err != nil {
+		return fail(err)
+	}
+	return h.publishIngest(ctx, id, m, storageID, storageKey, size, userID, declaredMime, digest)
 }
 
 // IngestStaged is IngestStream for bytes that are ALREADY in staging, under
@@ -192,7 +195,7 @@ func (h *StagedUpload) IngestStaged(ctx context.Context, storageID int64, storag
 		return fail(err)
 	}
 	// The running digest of parts that came in order; "" otherwise, and the
-	// transfer works it out from the staged bytes (stagedDigest).
+	// transfer works it out from the bytes it hands the driver.
 	return h.publishIngest(ctx, id, m, storageID, storageKey, size, userID, "", m.SHA256())
 }
 

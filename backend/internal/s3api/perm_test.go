@@ -19,6 +19,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/s3api"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 const s3Base = "https://s3.filex.test/main/"
@@ -385,14 +386,15 @@ func TestPerm_S3EncryptionPolicyLetsThePermittedThrough(t *testing.T) {
 	if got := dbtest.E2EStatus(t, hz.store, r.ID); got != model.E2ERequestUsed {
 		t.Fatalf("creating the multipart upload did not spend the approval (%s)", got)
 	}
-	part := uploadPart(t, hz, key, url, uploadID, 1, []byte("cipher"))
+	sealed := sealedtest.Fxe("buyuk", 30)
+	part := uploadPart(t, hz, key, url, uploadID, 1, []byte(sealed))
 	if part.Code != http.StatusOK {
 		t.Fatalf("a part of the approved upload was asked again: %d %s", part.Code, part.Body.String())
 	}
 	if rec := complete(t, hz, key, url, uploadID, map[int]string{1: part.Header().Get("ETag")}); rec.Code != http.StatusOK {
 		t.Fatalf("completing the approved upload was asked again: %d %s", rec.Code, rec.Body.String())
 	}
-	if got, _ := os.ReadFile(filepath.Join(root, "Acik", "buyuk.fxe")); string(got) != "cipher" {
+	if got, _ := os.ReadFile(filepath.Join(root, "Acik", "buyuk.fxe")); string(got) != sealed {
 		t.Fatalf("buyuk.fxe = %q", got)
 	}
 }

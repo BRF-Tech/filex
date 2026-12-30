@@ -418,6 +418,38 @@ test.describe('Phone — the nav toggle is as flat as the ⋯ beside it (#494)',
   });
 });
 
+/**
+ * Two clicks on `photos`, the second one made `apart` ms after the first and
+ * landing on whatever the new listing has put under the pointer; `lateBy` ms go
+ * by before the page gets it, as on a page still busy drawing.
+ *
+ * ⚠ The clicks are real, their times are said (`Event.timeStamp`, what the
+ * panel measures by). On a loaded machine a listing takes over a second, so two
+ * real clicks around it are never a double-click there: e2e 102 was red in
+ * Firefox with 580 and 689 ms between them (2026-12-29). And Playwright's own
+ * dblclick is too fast to land on the new listing at all.
+ */
+async function clickPhotosTwice(page: Page, apart: number, lateBy = 0) {
+  const { x, y } = await nearRightEdge(nameCellOf(row(page, 'photos')));
+  await page.evaluate((ms) => {
+    const own = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')!.get!;
+    const said = new WeakMap<Event, number>();
+    let first: number | null = null;
+    Object.defineProperty(Event.prototype, 'timeStamp', {
+      configurable: true,
+      get(this: Event) {
+        if (this.type !== 'click') return own.call(this);
+        if (!said.has(this)) said.set(this, first === null ? (first = own.call(this) as number) : first + ms);
+        return said.get(this);
+      },
+    });
+  }, apart);
+  await page.mouse.click(x, y);
+  await expect(row(page, 'photos/inner.txt')).toBeVisible({ timeout: 10_000 });
+  if (lateBy) await page.waitForTimeout(lateBy);
+  await page.mouse.click(x, y);
+}
+
 test.describe('Desktop — only the checkbox selects, any other click opens (issue #26)', () => {
   test.use({ hasTouch: false, isMobile: false, viewport: { width: 1280, height: 800 } });
 
@@ -491,18 +523,24 @@ test.describe('Desktop — only the checkbox selects, any other click opens (iss
   });
 
   test('a double-click on a folder opens that folder only', async ({ page }) => {
-    // Human speed, not Playwright's back-to-back dblclick: the new listing must
-    // be on screen when the second click lands, or the test passes by accident
-    // (the second click would hit the old `photos` row again).
-    const { x, y } = await nearRightEdge(nameCellOf(row(page, 'photos')));
-    await page.mouse.click(x, y);
-    await page.waitForTimeout(250);
-    await page.mouse.click(x, y);
-    await expect(row(page, 'photos/inner.txt')).toBeVisible({ timeout: 10_000 });
+    await clickPhotosTwice(page, 250);
     await page.waitForTimeout(700);
     await expect(row(page, 'photos/albums/deep.txt'), 'the second click must not open the row under the pointer').toHaveCount(0);
     await expect(row(page, 'photos/albums')).toBeVisible();
     await expect(row(page, 'photos/albums'), 'nor tick its box').toHaveAttribute('aria-selected', 'false');
+  });
+
+  test('so does one whose second click the page handles late', async ({ page }) => {
+    // The guard runs from click to click, not from handling to handling.
+    await clickPhotosTwice(page, 250, 700);
+    await page.waitForTimeout(700);
+    await expect(row(page, 'photos/albums/deep.txt'), 'the second click must not open the row under the pointer').toHaveCount(0);
+    await expect(row(page, 'photos/albums')).toBeVisible();
+  });
+
+  test('two clicks well apart are two clicks: the second one opens what it lands on', async ({ page }) => {
+    await clickPhotosTwice(page, 900);
+    await expect(row(page, 'photos/albums/deep.txt')).toBeVisible({ timeout: 10_000 });
   });
 });
 

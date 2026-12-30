@@ -12,6 +12,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/mountfs/e2etest"
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/testutil"
 )
@@ -53,13 +54,21 @@ func (r *rig) somebody(name string) (id int64, save func(doc, content string)) {
 	}
 	c := cliclient.New(cliclient.Conn{URL: r.url, Token: testutil.NewAPIToken(r.t, r.store, u.ID, "read,write,delete")})
 	c.ResumeDir = r.t.TempDir()
+	var in cliclient.Server = c
+	if r.e2e != nil {
+		in = r.e2e.View(r.t, c, r.t.TempDir())
+	}
 	return u.ID, func(doc, content string) {
 		r.t.Helper()
 		tmp := filepath.Join(r.t.TempDir(), "body")
 		if err := os.WriteFile(tmp, []byte(content), 0o600); err != nil {
 			r.t.Fatal(err)
 		}
-		if _, _, err := c.Upload(context.Background(), tmp, "docs://"+doc); err != nil {
+		to, err := cliclient.ParseRemotePath("docs://" + doc)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		if _, err := in.UploadTo(context.Background(), tmp, to.Dir(), to.Base(), ""); err != nil {
 			r.t.Fatalf("%s saves %s: %v", name, doc, err)
 		}
 	}
@@ -80,6 +89,9 @@ func (r *rig) rings() *bell {
 }
 
 func TestTell_TheOtherPersonHearsWhichFileIsTheirs(t *testing.T) {
+	if e2etest.HidesNames() {
+		t.Skip("the server knows a second file by its name, which it cannot read")
+	}
 	for _, c := range []struct {
 		name  string
 		save  func(t *testing.T, r *rig, meanwhile func())

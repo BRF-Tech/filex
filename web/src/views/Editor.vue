@@ -18,20 +18,27 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 
 import {
+  E2eDocumentGate,
   PreviewModal,
+  classifyStoredName,
+  editsAsText,
   followOpenWithChoices,
   isExternalUsable,
   isOfficeHandler,
+  notificationRoute,
   openHandlersFor,
   openKindOf,
   openWithChoice,
   pickOpenHandler,
   takeServerRules,
+  useE2eDocument,
   useFileApi,
+  useLocale as useCoreLocale,
   visibleName,
   type EditKinds,
   type ExplorerConfig,
   type FileNode,
+  type LocaleCode,
   type ExternalServiceStatus,
   type OpenRule,
   type OutsideAnswer,
@@ -77,6 +84,9 @@ const drawioUrl = ref<string | null>(null);
 /* Could this person set up a missing service? Only picks which sentence a
  * missing document server gets (PreviewModal `canConfigure`). */
 const callerAdmin = ref(false);
+/* The server hands an app the ciphertext of an encrypted folder's file, and
+ * this page the plaintext (the administrator's switch, docs/E2E-ENCRYPTION.md). */
+const appsTakePlaintext = ref(false);
 // Who is looking, for an app's own interface (`session.user.name`).
 const auth = useAuthStore();
 const userName = computed(() => appUserName(auth.user));
@@ -101,6 +111,7 @@ async function loadCapabilities(): Promise<void> {
       drawio_url?: string;
       caller_admin?: boolean;
       edit_kinds?: EditKinds;
+      apps_e2e_plaintext?: boolean;
       limits?: ServerLimits;
       external?: {
         onlyoffice?: ExternalServiceStatus;
@@ -108,6 +119,7 @@ async function loadCapabilities(): Promise<void> {
       };
     };
     callerAdmin.value = caps.caller_admin === true;
+    appsTakePlaintext.value = caps.apps_e2e_plaintext === true;
     // How a file is edited is the server's answer (lib/serverRules, #211):
     // the viewer this route mounts reads it.
     takeServerRules(caps);
@@ -152,26 +164,72 @@ async function loadAppViews(): Promise<void> {
     appsLoaded.value = true;
   }
 }
-const appChoice = computed(() => (typeof route.query.app === 'string' && route.query.app ? route.query.app : null));
+const appChoice = computed(
+  () => chosenHere.value ?? (typeof route.query.app === 'string' && route.query.app ? route.query.app : null),
+);
+/** The viewer's "Open with" for a document whose name the server cannot read:
+ *  kept here, as the app in the address would say what kind it is. */
+const chosenHere = ref<string | null>(null);
+
+/**
+ * A file of an end-to-end encrypted folder (composables/useE2eDocument): the
+ * server has only its ciphertext, so the page asks for the folder's password
+ * and opens it as the explorer does. Any other file: `plain`, and nothing
+ * below changes.
+ */
+const { t: coreText } = useCoreLocale(() => locale.value as LocaleCode);
+const secret = useE2eDocument({
+  api: fileApi,
+  path: () => (typeof route.query.path === 'string' && route.query.path ? route.query.path : null),
+  t: coreText,
+  // An editor that is open asks for the folder's new password itself, and
+  // keeps what was typed until it has it.
+  keepOpen: () => !!viewer.value && (!!appViewer.value || viewer.value.inSession()),
+  onSaved: (by) => viewer.value?.lookAgain(by),
+});
+const viewer = ref<InstanceType<typeof PreviewModal> | null>(null);
+const { state: secretState, node: secretNode, copyReady, error: secretError, nameHidden } = secret;
+/** The document on screen is an encrypted folder's, decrypted in this page. */
+const decrypted = computed(() => secretState.value === 'open');
+
+/** What filex's text editor reads and writes that document with. */
+const textE2e = computed(() =>
+  decrypted.value ? { door: secret.door, unlock: (_path: string, password: string) => secret.unlockAgain(password) } : null,
+);
+
+const secretPreviewUrl = (p: string) => secret.viewUrl(p, previewUrl(p));
+const secretDownloadUrl = (p: string) => secret.viewUrl(p, downloadUrl(p));
+
+function openFolder(wire: string): void {
+  const at = wire.indexOf('://');
+  const to = notificationRoute({ kind: 'folder', storage: wire.slice(0, at), folder: wire.slice(at + 3) });
+  if (to) void router.push(to);
+}
+const openOpts = computed(() => ({
+  onlyOffice: !!onlyOfficeBase.value,
+  ...(decrypted.value ? { inEncrypted: true, e2ePlaintext: appsTakePlaintext.value } : {}),
+}));
 // The explorer's rule (lib/appViewer): the tab's `app=` when that handler is
 // on for the kind, else the person's "always open with" choice, else the
 // first the administrator left on. 0.51 - ONLYOFFICE is one of them for a
 // .csv while the capabilities say it is there (`app=onlyoffice` from a tab
 // opened out of it).
 const openHandler = computed(() =>
-  pickOpenHandler(appViews.value, node.value, appChoice.value, appRules.value, openWithChoice(openKindOf(node.value)), {
-    onlyOffice: !!onlyOfficeBase.value,
-  }),
+  pickOpenHandler(appViews.value, node.value, appChoice.value, appRules.value, openWithChoice(openKindOf(node.value)), openOpts.value),
 );
 const appViewer = computed(() => openHandler.value?.view ?? null);
 /** #145 - the handlers that open this file, for the viewer's own offer when it
  *  cannot show it (a video this browser cannot play): the explorer's list. */
 const openHandlers = computed(() =>
-  openHandlersFor(appViews.value, node.value, appRules.value, { onlyOffice: !!onlyOfficeBase.value }).on,
+  openHandlersFor(appViews.value, node.value, appRules.value, openOpts.value).on,
 );
 /** The viewer's "Open with <app>": this tab opens the file with it (`app=`),
  *  the way a tab opened from the explorer's Open with does. */
 function openWith(id: string): void {
+  if (nameHidden.value) {
+    chosenHere.value = id;
+    return;
+  }
   void router.replace({ query: { ...route.query, app: id } });
 }
 const inOffice = computed(() => isOfficeHandler(openHandler.value));
@@ -179,6 +237,7 @@ const stopFollowingOpenWith = followOpenWithChoices();
 onBeforeUnmount(stopFollowingOpenWith);
 
 const node = computed<FileNode | null>(() => {
+  if (decrypted.value) return secretNode.value;
   const rawPath = route.query.path;
   if (typeof rawPath !== 'string' || !rawPath) return null;
   const idx = rawPath.indexOf('://');
@@ -200,8 +259,33 @@ const node = computed<FileNode | null>(() => {
   } as unknown as FileNode;
 });
 
+/* An encrypted folder's file is edited by an app or, a text, by filex's own
+ * editor, which seals it here (`textE2e`). filex's own viewer shows anything
+ * else as the copy decrypted in this page, and has nowhere to save it. */
 const mode = computed<'edit' | 'view'>(() =>
-  route.query.mode === 'view' ? 'view' : 'edit',
+  route.query.mode === 'view' || (decrypted.value && !appViewer.value && !(editsAsText(node.value) && mayWrite(node.value))) ? 'view' : 'edit',
+);
+function mayWrite(n: FileNode | null): boolean {
+  return !!n && !n.read_only && n.perm !== 'viewer' && n.perm !== 'none';
+}
+
+/** The viewer may be mounted: the document is known, and - where it is
+ *  encrypted - in the clear here, for the app or for filex's own viewer. */
+const ready = computed(
+  () =>
+    !!node.value &&
+    capsLoaded.value &&
+    appsLoaded.value &&
+    (secretState.value === 'plain' || (decrypted.value && (!!appViewer.value || copyReady.value))),
+);
+const gated = computed(
+  () => secretState.value === 'locked' || secretState.value === 'elsewhere' || (decrypted.value && !ready.value && !!secretError.value),
+);
+watch(
+  () => decrypted.value && capsLoaded.value && appsLoaded.value && !appViewer.value,
+  (own) => {
+    if (own) void secret.openCopy();
+  },
 );
 
 /**
@@ -213,12 +297,25 @@ const mode = computed<'edit' | 'view'>(() =>
  */
 const openAs = computed<string | null>(() => {
   const ty = route.query.type;
-  if (typeof ty !== 'string' || !ty || !node.value) return null;
+  if (typeof ty !== 'string' || !ty || !node.value || decrypted.value) return null;
   const want = ty.toLowerCase();
   return want === node.value.extension ? null : want;
 });
 
 const open = ref(true);
+
+/** The tab is named after its document, marked while the text in it holds
+ *  something the file does not have yet. */
+let title = '';
+const textUnsaved = ref(false);
+function titled(name: string): void {
+  title = name;
+  document.title = (textUnsaved.value ? '\u25CF ' : '') + name;
+}
+function onTextUnsaved(yes: boolean): void {
+  textUnsaved.value = yes;
+  if (title) titled(title);
+}
 
 /**
  * Drafts (issue #71): the draft this tab was editing was saved — it is a file
@@ -235,7 +332,7 @@ function onDraftSaved(saved: { path: string; name: string }) {
   } catch {
     /* an address the browser would not take — the reload is the only loss */
   }
-  document.title = visibleName(saved.name);
+  titled(visibleName(saved.name));
 }
 
 /* === #184 — the desktop app's "Open with filex" window ====================
@@ -272,10 +369,10 @@ if (outsideBridge) {
  * chose into the same app (desktop/src/main.ts askNatively). */
 let saidHello = false;
 watch(
-  () => !!node.value && capsLoaded.value && appsLoaded.value,
-  (ready) => {
-    if (!ready || saidHello || !outsideBridge) return;
-    if (appViewer.value) return;
+  ready,
+  (up) => {
+    if (!up || saidHello || !outsideBridge) return;
+    if (appViewer.value || decrypted.value) return;
     saidHello = true;
     void nextTick(() => outsideBridge?.hello(1));
   },
@@ -302,6 +399,10 @@ function onOutsideResolved(a: OutsideAnswer) {
   if (a.origin === 'host') outsideBridge?.answer({ seq: a.seq, choice: a.choice, path: a.path });
 }
 
+function onSaved(r: { path: string }) {
+  if (decrypted.value) secret.saved(r.path);
+}
+
 function closeWindow() {
   try {
     window.close();
@@ -319,6 +420,17 @@ function closeWindow() {
 // own with a MutationObserver and a `storage` listener (#74).
 const currentTheme = liveTheme;
 
+/* An encrypted folder's document names its tab, but not one whose name the
+ * server cannot read: a tab's title is kept in the browser's history, after
+ * the key is gone. */
+watch([secretState, secretNode], () => {
+  const name = secretNode.value?.basename ?? '';
+  if (secretState.value === 'locked' || decrypted.value) {
+    const hidden = nameHidden.value || classifyStoredName(name).kind !== 'plain';
+    titled(hidden ? coreText('e2e.names.locked_item') : visibleName(name));
+  }
+});
+
 onMounted(() => {
   const n = node.value;
   // The tab is named after the document (same as the router's afterEach in
@@ -326,7 +438,7 @@ onMounted(() => {
   // no " — filex" suffix, so all three surfaces read the same.
   // Through `visibleName` (task #238): a bidi control in the name cannot
   // hide the true extension in the tab either.
-  if (n) document.title = visibleName(n.basename);
+  if (n) titled(visibleName(n.basename));
   void loadCapabilities();
   void loadAppViews();
 });
@@ -335,22 +447,27 @@ onMounted(() => {
 <template>
   <div class="editor-host">
     <PreviewModal
-      v-if="node && capsLoaded && appsLoaded"
+      v-if="ready"
+      ref="viewer"
       :open="open"
       :file="node"
       :open-mode="mode"
       :open-as="openAs"
       :theme="currentTheme"
-      :preview-url="previewUrl"
-      :download-url="downloadUrl"
-      :only-office-base="onlyOfficeBase"
+      :preview-url="decrypted ? secretPreviewUrl : previewUrl"
+      :download-url="decrypted ? secretDownloadUrl : downloadUrl"
+      :only-office-base="decrypted ? null : onlyOfficeBase /* never handed an encrypted folder's file */"
       :only-office-config-endpoint="api('/api/files/onlyoffice/config')"
       :can-configure="callerAdmin"
       :user-name="userName"
       :drawio-url="drawioUrl"
-      :save-text-endpoint="api('/api/files/save-text')"
-      :drafts-endpoint="api('/api/files/drafts')"
+      :save-text-endpoint="decrypted ? null : api('/api/files/save-text')"
+      :drafts-endpoint="decrypted ? null : api('/api/files/drafts')"
       :app-viewer="appViewer"
+      :text-e2e="textE2e"
+      :refresh-copy="decrypted ? secret.refreshCopy : null"
+      :invite="decrypted ? secret.invite : null"
+      :app-e2e="decrypted && appViewer ? secret.door : null"
       :in-office="inOffice"
       :open-handlers="openHandlers"
       :api="fileApi"
@@ -360,11 +477,14 @@ onMounted(() => {
       :outside-change="outsideChange"
       chromeless
       @draft-saved="onDraftSaved"
+      @saved="onSaved"
       @office-edited="onOfficeEdited"
+      @text-unsaved="onTextUnsaved"
       @outside-resolved="onOutsideResolved"
       @open-with="openWith"
       @close="closeWindow"
     />
+    <E2eDocumentGate v-else-if="gated" :document="secret" :locale="(locale as LocaleCode)" @open-folder="openFolder" />
     <div v-else-if="!node" class="empty">
       <i18n-t keypath="editor.missingPath" tag="p"><template #param><code>?path=</code></template></i18n-t>
     </div>

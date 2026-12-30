@@ -301,6 +301,29 @@ func (c *Client) MoveIf(ctx context.Context, src, dst, expect string) (*Transfer
 	return t, err
 }
 
+// MoveTo is Move with dst taken literally: it is the item's new path even when
+// a folder has it, never a folder to go into. A taken one is refused with the
+// server's 409 or the operation's name_taken.
+func (c *Client) MoveTo(ctx context.Context, src, dst string) error {
+	sp, err := ParseRemotePath(src)
+	if err != nil {
+		return err
+	}
+	dp, err := ParseRemotePath(dst)
+	if err != nil {
+		return err
+	}
+	if sp.IsRoot() || dp.IsRoot() {
+		return errors.New("cannot move a storage root")
+	}
+	if dp.Adapter == sp.Adapter && dp.Dir().Rel == sp.Dir().Rel {
+		_, _, err = c.rename(ctx, sp, dp.Base(), "")
+		return err
+	}
+	_, _, err = c.transfer(ctx, "move", sp, transferPlan{destDir: dp.Dir(), name: dp.Base(), landed: dp})
+	return err
+}
+
 // Copy implements Unix-cp semantics with Move's target rules (no rename
 // short-cut: a copy into its own folder under another name is a copy). A
 // copy into a folder that already holds the name lands beside it as

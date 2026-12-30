@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -56,6 +57,23 @@ func Stale(wasm string) (string, error) {
 		}
 	}
 	return newest, nil
+}
+
+var cache = sync.OnceValues(func() (string, error) { return os.MkdirTemp("", "filex-wasm-cache-") })
+
+// CacheDir is one compilation cache for every registry a test process opens
+// (wasmplugin.Options.CacheDir). Compiling the echo module takes 35-39 seconds
+// under -race, and a registry with a cache of its own compiled it again for
+// every test that installs an app (2026-12-29). The first test of a process
+// still compiles it. Modules are kept by their content, so tests with other
+// modules do not meet.
+func CacheDir(t testing.TB) string {
+	t.Helper()
+	dir, err := cache()
+	if err != nil {
+		t.Fatalf("wasmfixture: cache dir: %v", err)
+	}
+	return dir
 }
 
 // Require skips a test when the module was never built (it fails instead

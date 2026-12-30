@@ -59,13 +59,15 @@ func Mount(fsys *FS, mountpoint string, debug bool) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{srv: srv, mountpoint: mountpoint}, nil
+	return &Server{srv: srv, fs: fsys, mountpoint: mountpoint, untold: fsys.OnChange(root.changed)}, nil
 }
 
 // Server is a live mount.
 type Server struct {
 	srv        *fuse.Server
+	fs         *FS
 	mountpoint string
+	untold     func()
 }
 
 // Wait blocks until the filesystem is unmounted.
@@ -76,7 +78,38 @@ func (s *Server) Wait() { s.srv.Wait() }
 // ⚠ A mount left behind after the process dies is worse than no mount: every
 // `ls` in that directory hangs until somebody runs `fusermount -u` by hand. The
 // command that owns this always unmounts on the way out, including on a signal.
-func (s *Server) Unmount() error { return s.srv.Unmount() }
+//
+// ⚠⚠ A program that saves waits in its close until the file is uploaded, and
+// until then the kernel calls the mount busy. Giving up on that would end the
+// process in the middle of the upload, so it is tried again until nothing is
+// on its way any more.
+func (s *Server) Unmount() error {
+	var sent time.Time // when something was last on its way
+	for {
+		if s.uploading() {
+			sent = time.Now()
+		}
+		err := s.srv.Unmount()
+		if err == nil {
+			s.untold()
+			return nil
+		}
+		// The close comes back a moment after its upload is over.
+		if time.Since(sent) > unmountAfterUpload {
+			return err
+		}
+		time.Sleep(unmountAgain)
+	}
+}
+
+const (
+	unmountAgain       = 200 * time.Millisecond
+	unmountAfterUpload = 2 * time.Second
+)
+
+func (s *Server) uploading() bool {
+	return slices.ContainsFunc(s.fs.Uploads(), func(u Upload) bool { return u.State == UploadGoing || u.State == UploadQueued })
+}
 
 // Mountpoint is where it is attached.
 func (s *Server) Mountpoint() string { return s.mountpoint }
@@ -114,6 +147,62 @@ var (
 
 // path is where the node is now: a rename moves it.
 func (n *node) path() string { return "/" + n.Path(n.Root()) }
+
+// at is the node of the path p, nil when the kernel has not asked for it. n is
+// the root.
+func (n *node) at(p string) *node {
+	for _, name := range strings.Split(strings.Trim(p, "/"), "/") {
+		if name == "" {
+			continue
+		}
+		ch := n.GetChild(name)
+		if ch == nil {
+			return nil
+		}
+		known, ok := ch.Operations().(*node)
+		if !ok {
+			return nil
+		}
+		n = known
+	}
+	return n
+}
+
+// changed tells the kernel what somebody else did (FS.OnChange). n is the root.
+//
+// ⚠ A program that watches a folder (inotify) hears nothing of it: Linux makes
+// those events out of what programs on this computer do. Whoever looks sees the
+// change: `ls`, a size and a new open are right at once, and not only when the
+// kernel's own copy has run out (AttrTTL).
+//
+// ⚠⚠ Nothing drops the pages of a file that is open: it may be an older version
+// than the one on the server, and what is not in the kernel any more could not
+// be read again. Its name is dropped, and leads to a node of its own then.
+//
+// ⚠⚠ The tree of nodes is not touched. A program may be opening the very name
+// that is told here, and a node taken out of the tree under it has no path: the
+// open fails. The kernel lets go of what it does not need by itself.
+func (n *node) changed(c Change) {
+	drop := func(p string) {
+		if dir := n.at(path.Dir(p)); dir != nil {
+			_ = dir.NotifyContent(-1, 0)
+			_ = dir.NotifyEntry(path.Base(p))
+		}
+	}
+	switch c.Kind {
+	case Modified:
+		if known := n.at(c.Path); known != nil && known.held() == nil {
+			_ = known.NotifyContent(0, 0)
+			return
+		}
+		drop(c.Path)
+	case Renamed:
+		drop(c.Path)
+		drop(c.To)
+	default:
+		drop(c.Path)
+	}
+}
 
 func (n *node) child(name string) string { return path.Join(n.path(), name) }
 
@@ -213,10 +302,11 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 	if st.IsDir {
 		mode = fuse.S_IFDIR
 	}
-	// The node it already has - unless that one is open in another version.
+	// The node it already has - unless that one is open in another version, or
+	// is a file that somebody has given another name since.
 	if ch := n.GetChild(name); ch != nil && ch.Mode() == mode {
 		if known, ok := ch.Operations().(*node); ok {
-			if h := known.held(); h == nil || h.Is(st) {
+			if h := known.held(); h == nil || n.fs.isAt(h, n.child(name), st) {
 				return ch, 0
 			}
 		}
@@ -322,6 +412,12 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 	opener := processOf(ctx)
 	ctx = asProcess(anyway(ctx), opener)
 	h, err := n.fs.OpenFile(ctx, n.path(), int(flags))
+	if Classify(err) == ErrNotFound {
+		// It has gone since the kernel looked: a temporary file somebody else
+		// saves through, say. ESTALE has it look once more, and a program that
+		// wants to make a file of that name does so then.
+		return nil, 0, syscall.ESTALE
+	}
 	if err != nil {
 		return nil, 0, errnoOf(err)
 	}
@@ -445,7 +541,7 @@ func errnoOf(err error) syscall.Errno {
 		return 0
 	case ErrNotFound:
 		return syscall.ENOENT
-	case ErrDenied:
+	case ErrDenied, ErrEncrypted:
 		return syscall.EACCES
 	case ErrExists:
 		return syscall.EEXIST

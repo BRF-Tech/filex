@@ -749,6 +749,20 @@ async function adminCookie(baseURL) {
 }
 
 /**
+ * Turn the protection period off (docs/TRASH-VERSIONING.md). It is on by
+ * default and holds what was deleted for 30 days; the specs delete a file and
+ * then purge it, or empty the trash, and look at what is gone.
+ */
+async function protectionPeriodOff(baseURL) {
+  const res = await fetch(`${baseURL}/api/admin/protection`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', cookie: await adminCookie(baseURL) },
+    body: JSON.stringify({ recovery_days: 0 }),
+  });
+  if (!res.ok) throw new Error(`turning the protection period off failed: ${res.status} ${await res.text()}`);
+}
+
+/**
  * One local-driver storage, so the Cypress suite measures a populated instance.
  *
  * ⚠ A bare instance has ZERO storages, and most of these specs discover "the
@@ -894,6 +908,7 @@ async function main() {
   const { baseURL, apiRoot, dataDir, proxy } = await startServer(binary);
   const storageRootDir = path.join(dataDir, 'storages');
   fs.mkdirSync(storageRootDir, { recursive: true });
+  await protectionPeriodOff(apiRoot);
 
   if (profile === 'boot-stress') {
     const { bootStress } = await import('./lib/boot-stress.mjs');

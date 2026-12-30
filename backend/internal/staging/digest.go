@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,7 +35,7 @@ type PendingPart struct {
 	n    int
 	tmp  string
 	size int64
-	md5  string
+	own  []byte // the part's own digest: an MD5, or the SHA-256 the client declared
 
 	// The running digest this part continues, as it stood when the part
 	// began, and the state with the part's bytes added; nil when the part did
@@ -61,9 +62,16 @@ func (p *PendingPart) Discard() {
 //
 // With digest set, a part that continues the running digest is hashed on its
 // way to disk.
-func (a *Area) StagePart(id string, n int, r io.Reader, want int64, digest bool) (*PendingPart, error) {
-	return a.stagePart(id, n, r, want, digest, false)
+//
+// own is the hash the client declared this part's digest in, nil for none: it
+// takes the place of the MD5 a part is told from another by, so a declared
+// digest costs no extra pass over the bytes. Sum is what it came to.
+func (a *Area) StagePart(id string, n int, r io.Reader, want int64, digest bool, own hash.Hash) (*PendingPart, error) {
+	return a.stagePart(id, n, r, want, digest, false, own)
 }
+
+// Sum is the digest of the part's bytes, in the hash StagePart was given.
+func (p *PendingPart) Sum() []byte { return p.own }
 
 // StageNext writes the part that comes next, from a body that may end
 // anywhere. A body that ends before the part does fails with ErrShortPart like
@@ -84,7 +92,7 @@ func (a *Area) StageNext(id string, r io.Reader) (*PendingPart, error) {
 		defer f.Close()
 		r = io.MultiReader(f, r)
 	}
-	return a.stagePart(id, n, r, m.ExpectedPartSize(n), true, true)
+	return a.stagePart(id, n, r, m.ExpectedPartSize(n), true, true, nil)
 }
 
 // ResumeAt is the byte the client sends next: the parts that are whole, and
@@ -114,7 +122,7 @@ func (m *Manifest) nextPart() int {
 	}
 }
 
-func (a *Area) stagePart(id string, n int, r io.Reader, want int64, digest, keep bool) (*PendingPart, error) {
+func (a *Area) stagePart(id string, n int, r io.Reader, want int64, digest, keep bool, own hash.Hash) (*PendingPart, error) {
 	dir := a.Dir(id)
 	if dir == "" {
 		return nil, ErrBadID
@@ -154,15 +162,20 @@ func (a *Area) stagePart(id string, n int, r io.Reader, want int64, digest, keep
 		}
 	}()
 
-	sum := md5.New()
+	if own == nil {
+		own = md5.New()
+	}
 	var file io.Writer = tmp
 	if a.partOut != nil {
 		file = a.partOut(tmp)
 	}
-	out := io.MultiWriter(file, sum)
+	beside := newBesideHash(own)
+	defer beside.stop()
+	out := io.MultiWriter(beside, file)
 	if run != nil {
-		out = io.MultiWriter(file, sum, run.h)
+		out = io.MultiWriter(beside, file, run.h)
 	}
+	out = beside.settle(out)
 	// ⚠ A kept part stops at its own last byte: what follows is the next
 	// part's, on the same body.
 	limit := want + 1
@@ -206,7 +219,7 @@ func (a *Area) stagePart(id string, n int, r io.Reader, want int64, digest, keep
 		return nil, fmt.Errorf("%w: close: %w", ErrDiskWrite, err)
 	}
 	p.size = written
-	p.md5 = hex.EncodeToString(sum.Sum(nil))
+	p.own = own.Sum(nil)
 	if run != nil {
 		if p.state, err = run.state(); err != nil {
 			p.state = nil
@@ -251,7 +264,12 @@ func (a *Area) PlacePart(p *PendingPart) (*Manifest, error) {
 	}
 	p.tmp = ""
 	_ = os.Remove(a.tailPath(p.id, p.n))
-	part := Part{N: p.n, Size: p.size, MD5: p.md5}
+	part := Part{N: p.n, Size: p.size}
+	if len(p.own) == sha256.Size {
+		part.SHA256 = hex.EncodeToString(p.own)
+	} else {
+		part.MD5 = hex.EncodeToString(p.own)
+	}
 	var before *Part
 	for i := range m.Parts {
 		if m.Parts[i].N == p.n {
@@ -264,7 +282,7 @@ func (a *Area) PlacePart(p *PendingPart) (*Manifest, error) {
 	if before == nil {
 		m.Parts = append(m.Parts, part)
 	}
-	m.advanceRun(p, before)
+	m.advanceRun(p, part, before)
 	if err := a.writeManifest(dir, m); err != nil {
 		return nil, err
 	}
@@ -272,14 +290,15 @@ func (a *Area) PlacePart(p *PendingPart) (*Manifest, error) {
 }
 
 // advanceRun carries the running digest over part p, or stops it.
-func (m *Manifest) advanceRun(p *PendingPart, before *Part) {
+func (m *Manifest) advanceRun(p *PendingPart, now Part, before *Part) {
 	switch {
 	case m.RunBroken:
 	case p.n <= m.Hashed:
 		// A part already in the digest, sent again: a resumed client or a
 		// response that never arrived. The same bytes keep the digest; other
-		// bytes make it wrong.
-		if before == nil || before.MD5 != p.md5 || before.Size != p.size {
+		// bytes make it wrong. (Sent with a declared digest once and without
+		// one the other time, nobody can tell: that stops it too.)
+		if before == nil || *before != now {
 			m.stopRun()
 		}
 	case p.n == m.Hashed+1 && p.state != nil && p.fromHashed == m.Hashed && bytes.Equal(p.from, m.RunState):
@@ -369,3 +388,44 @@ func resumeRun(state []byte) (*runningDigest, error) {
 }
 
 func (r *runningDigest) state() ([]byte, error) { return r.h.MarshalBinary() }
+
+// besideHash hashes a block in a goroutine of its own while the block is
+// written to the disk and to the running digest: a part has two digests, and
+// on a CPU without SHA instructions the second one would halve the speed.
+//
+// The writer settle returns lets go of a block only when both are done with
+// it, so the block is never copied and never read after its owner reuses it.
+type besideHash struct {
+	h        hash.Hash
+	in, done chan []byte
+}
+
+func newBesideHash(h hash.Hash) *besideHash {
+	b := &besideHash{h: h, in: make(chan []byte), done: make(chan []byte)}
+	go func() {
+		for p := range b.in {
+			_, _ = b.h.Write(p)
+			b.done <- p
+		}
+	}()
+	return b
+}
+
+func (b *besideHash) Write(p []byte) (int, error) {
+	b.in <- p
+	return len(p), nil
+}
+
+func (b *besideHash) stop() { close(b.in) }
+
+func (b *besideHash) settle(w io.Writer) io.Writer {
+	return writerFunc(func(p []byte) (int, error) {
+		n, err := w.Write(p)
+		<-b.done
+		return n, err
+	})
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

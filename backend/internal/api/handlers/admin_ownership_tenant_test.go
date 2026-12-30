@@ -45,6 +45,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/trash"
 	"github.com/brf-tech/filex/backend/internal/versioning"
 )
@@ -345,6 +346,7 @@ func TestOwnership_TheDamageDidNotHappen(t *testing.T) {
 // also pass against a handler that answered 404 to everybody.
 func TestOwnership_OwnRowsStillWork(t *testing.T) {
 	srv, client, store := ownershipServer(t, true)
+	dbtest.NoProtection(t, store)
 	mine := seedFullTenant(t, store, "globex")
 	seedFullTenant(t, store, "initech")
 	testutil.LoginAs(t, srv, client, mine.adminEmail, mine.adminPass)

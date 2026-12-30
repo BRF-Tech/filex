@@ -186,7 +186,7 @@ try {
     return document.querySelector('#settings')?.innerText ?? '';
   });
   await win.waitForTimeout(400);
-  check('the app chrome follows the OS language', /Ayarlar|Hesaplar|Eşitlenen klasörler/.test(shellText),
+  check('the app chrome follows the OS language', /Uygulama ayarları/.test(shellText),
     shellText.slice(0, 60).replace(/\n/g, ' '));
   await win.evaluate(() => document.querySelector('#close-settings')?.click());
   await win.waitForTimeout(400);
@@ -246,18 +246,17 @@ try {
 
   // ── text + markdown ───────────────────────────────────────────────
   const mdDoc = await openFile(app, win, 'notes.md');
-  // ⚠ The editor half is a <textarea>, whose value is NOT in innerText — an
-  // assertion on the page's text alone reports an empty document for a file
-  // that loaded perfectly. Read both halves: the raw bytes that arrived, and
-  // the rendered preview beside them.
+  // Read both halves: the text in the editor (its box, or the plain text field
+  // it falls back to, whose value is NOT in innerText) and the rendered
+  // preview beside it.
   let md = { raw: '', rendered: '' };
   if (mdDoc) {
-    await mdDoc.waitForFunction(() => (document.querySelector('.fe-preview__md-split-input')?.value ?? '').length > 0, null, { timeout: 15_000 }).catch(() => {});
+    await mdDoc.waitForFunction(() => (document.querySelector('.fe-together .fe-code-editor__plain')?.value ?? document.querySelector('.fe-together .view-lines')?.textContent ?? '').length > 0, null, { timeout: 15_000 }).catch(() => {});
     // The rendered half arrives after the source: the markdown renderer is a
     // chunk of its own, loaded on first use.
     await mdDoc.waitForFunction(() => (document.querySelector('.fe-preview__md-split-output')?.textContent ?? '').trim().length > 0, null, { timeout: 15_000 }).catch(() => {});
     md = await mdDoc.evaluate(() => ({
-      raw: document.querySelector('.fe-preview__md-split-input')?.value ?? '',
+      raw: (document.querySelector('.fe-together .fe-code-editor__plain')?.value ?? document.querySelector('.fe-together .view-lines')?.textContent ?? '').replace(/\u00a0/g, ' '),
       rendered: document.querySelector('.fe-preview__md-split-output')?.innerText ?? '',
     }));
   }

@@ -10,6 +10,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/brf-tech/filex/backend/internal/regfile"
 )
 
 // ── discard: "these held files are not wanted on the server" ─────────────
@@ -213,7 +215,7 @@ func heldSig(rel string, info os.FileInfo) string {
 
 // fileSHA256 is the sha256 of a file's bytes, in lower-case hex.
 func fileSHA256(p string) (string, error) {
-	f, err := os.Open(p)
+	f, err := regfile.OpenShared(p)
 	if err != nil {
 		return "", err
 	}

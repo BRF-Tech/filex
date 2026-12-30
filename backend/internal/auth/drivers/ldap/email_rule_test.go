@@ -28,6 +28,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // uidDirectory answers `(uid=<name>)` for the names it holds and nothing else.
@@ -232,7 +233,7 @@ func TestEmailRule_AdoptionIsAnExistingAccountTheFirstLoginRuleDoesNotJudge(t *t
 // one both reach the same account.
 func TestEmailRule_ALocalPasswordAccountIsAdoptedAndBothWaysIn(t *testing.T) {
 	ctx := context.Background()
-	hash, err := authlocal.HashPassword("local-pw-123")
+	hash, err := dbtest.HashPassword("local-pw-123")
 	require.NoError(t, err)
 	d, store, _ := uidFixture(t, map[string]any{"auto_create": false}, "alex")
 	old := oldAccount(t, store, "alex")

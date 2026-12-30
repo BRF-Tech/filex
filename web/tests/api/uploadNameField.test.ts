@@ -44,5 +44,9 @@ describe('the explorer upload names its files twice', () => {
     expect(sent).not.toBeNull();
     expect(sent!.getAll('name[]').map(String)).toEqual(names);
     expect(sent!.getAll('file[]').map((f) => (f as File).name)).toEqual(names);
+    // One declared digest per file: SHA-256 of "x".
+    expect(sent!.getAll('hash[]')).toEqual(
+      names.map(() => 'sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881'),
+    );
   });
 });

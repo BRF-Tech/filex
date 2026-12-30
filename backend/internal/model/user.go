@@ -59,6 +59,17 @@ const TimezoneUnset = ""
 // (handlers/auth.go adoptSignInLanguage), and follows the device until then.
 const LocaleUnset = ""
 
+// The states of User.TwoFactor.
+const (
+	// TwoFactorOn: set up; every password sign-in asks for a code.
+	TwoFactorOn = "on"
+	// TwoFactorOff: not set up, and nothing asks for it.
+	TwoFactorOff = "off"
+	// TwoFactorRequired: the account's role requires it and it is not set up.
+	// The person can sign in only to set it up.
+	TwoFactorRequired = "required"
+)
+
 // User represents an authenticated principal.
 type User struct {
 	ID    int64  `json:"id"`
@@ -146,6 +157,11 @@ type User struct {
 	// the account's page, a sign-up's link confirms it, and an address the
 	// directory writes is confirmed by being the directory's.
 	EmailUnconfirmed bool `json:"email_unconfirmed,omitempty"`
+	// TwoFactor is what the Users page says of the account's two-factor
+	// authentication, one of the TwoFactor* values. Filled for administrators
+	// (GET /api/admin/users and /{id}); "" elsewhere, and when the roles could
+	// not be read: not known is not "off".
+	TwoFactor string `json:"two_factor,omitempty"`
 	// HasPassword is told to the person alone (GET /api/auth/me): whether a
 	// dialog asks for the account's password, or there is none here (SSO).
 	HasPassword *bool `json:"has_password,omitempty"`

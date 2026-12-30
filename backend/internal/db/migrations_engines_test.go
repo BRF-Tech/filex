@@ -17,6 +17,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 
 	// Register every engine we tell operators they can install on.
 	_ "github.com/brf-tech/filex/backend/internal/db/drivers/mysql"
@@ -62,7 +63,8 @@ func engines() []engine {
 func TestMigrationsApplyOnEveryEngine(t *testing.T) {
 	for _, e := range engines() {
 		t.Run(e.name, func(t *testing.T) {
-			sqlDB, drv := openMigrated(t, e)
+			sqlDB, drv := openEmpty(t, e)
+			require.NoError(t, db.Migrate(context.Background(), drv, sqlDB), "%s: migrate", e.name)
 
 			wanted := migrationCount(t, drv)
 			applied := appliedCount(t, sqlDB)
@@ -132,6 +134,24 @@ func TestPluginStoreRoundTripOnEveryEngine(t *testing.T) {
 // returns a migrated, empty database.
 func openMigrated(t *testing.T, e engine) (*sql.DB, db.Driver) {
 	t.Helper()
+	// The migrations take SQLite about 20 seconds under -race: a copy of the
+	// database they made once in this process, and nothing left to run below.
+	// An empty file is migrated by TestMigrationsApplyOnEveryEngine.
+	if fresh := e.fresh; e.driver == "sqlite" {
+		e.fresh = func(t *testing.T, admin string) string {
+			path := fresh(t, admin)
+			require.NoError(t, dbtest.WriteMigrated(path))
+			return path
+		}
+	}
+	sqlDB, drv := openEmpty(t, e)
+	require.NoError(t, db.Migrate(context.Background(), drv, sqlDB), "%s: migrate", e.name)
+	return sqlDB, drv
+}
+
+// openEmpty is openMigrated before any migration.
+func openEmpty(t *testing.T, e engine) (*sql.DB, db.Driver) {
+	t.Helper()
 
 	admin := ""
 	if e.dsnEnv != "" {
@@ -147,8 +167,6 @@ func openMigrated(t *testing.T, e engine) (*sql.DB, db.Driver) {
 	sqlDB, err := drv.Open(context.Background(), e.fresh(t, admin))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-
-	require.NoError(t, db.Migrate(context.Background(), drv, sqlDB), "%s: migrate", e.name)
 	return sqlDB, drv
 }
 

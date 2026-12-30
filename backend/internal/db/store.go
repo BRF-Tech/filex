@@ -30,6 +30,56 @@ type NodeAgg struct {
 	Mtime *time.Time
 }
 
+// RewindStore is what internal/rewind keeps and asks (RewindSQL,
+// NodesUnderSQL).
+type RewindStore interface {
+	CreateRewind(ctx context.Context, w *model.Rewind) error
+	GetRewind(ctx context.Context, id int64) (*model.Rewind, error)
+	GetRewindByOp(ctx context.Context, opID int64) (*model.Rewind, error)
+	ListRewinds(ctx context.Context, storages []int64, before int64, limit int) ([]*model.Rewind, error)
+	ListRewindsIn(ctx context.Context, storageID int64, states ...string) ([]*model.Rewind, error)
+	ListRewindsBefore(ctx context.Context, ms int64, limit int, states ...string) ([]*model.Rewind, error)
+	MoveRewind(ctx context.Context, w *model.Rewind, from ...string) (bool, error)
+	SetRewindStep(ctx context.Context, id int64, step string, at int64) error
+	DeleteRewind(ctx context.Context, id int64) error
+
+	JournalSpan(ctx context.Context, storageID, sinceMs int64) (from, to int64, err error)
+	LastFileChange(ctx context.Context) (int64, error)
+	ContentChangedAfter(ctx context.Context, nodeID, id int64) (bool, error)
+	AddRewindChanged(ctx context.Context, w *model.Rewind, from, to int64) error
+	AddRewindNodes(ctx context.Context, rewindID int64, nodes []int64) error
+	AddRewindVersioned(ctx context.Context, w *model.Rewind, from, to time.Time) error
+	AddRewindTrashed(ctx context.Context, w *model.Rewind, from, to time.Time) error
+	AddRewindFolders(ctx context.Context, folders []*model.RewindItem) error
+	EachFolderChange(ctx context.Context, storageID, sinceMs, to int64, fn func(*model.FileChange) error) error
+	EachChangeNamed(ctx context.Context, storageID, sinceMs, to int64, name string, fn func(*model.FileChange) error) error
+	EachChangeOf(ctx context.Context, nodes []int64, sinceMs, to int64, fn func(*model.FileChange) error) error
+	EachVersionOf(ctx context.Context, nodes []int64, fn func(*model.NodeVersion) error) error
+	NodesByID(ctx context.Context, ids []int64) ([]*model.Node, error)
+	FileIDsUnder(ctx context.Context, storageID int64, dir string, deleted bool, after int64, limit int) ([]int64, error)
+	UncoveredUnder(ctx context.Context, rewindID, storageID int64, dir string) (bool, error)
+	OfficeNodesOpen(ctx context.Context, nodes []int64, nowUnix int64) (map[int64]bool, error)
+	RewindGaps(ctx context.Context, storageID, sinceMs int64) ([][2]int64, error)
+	ListRewindHours(ctx context.Context, storageID int64, dir string, fromMs, toMs int64) ([]*model.RewindHour, error)
+	ListRewindAccounts(ctx context.Context, storageID int64, dir string, sinceMs int64, limit int) ([]*model.RewindAccount, error)
+	CoEditPathsOpen(ctx context.Context, storageID int64) ([]string, error)
+	HoldNodeVersion(ctx context.Context, versionID, untilUnix int64) error
+	HoldRewindTargets(ctx context.Context, rewindID, untilUnix int64) error
+
+	ListRewindItems(ctx context.Context, rewindID int64, q model.RewindItemQuery) ([]*model.RewindItem, error)
+	NextRewindUnjudged(ctx context.Context, rewindID int64, limit int) ([]*model.RewindItem, error)
+	CountRewindUnjudged(ctx context.Context, rewindID int64) (int64, error)
+	NextRewindWork(ctx context.Context, rewindID int64, turn int, after int64, limit int) ([]*model.RewindItem, error)
+	RewindItemOf(ctx context.Context, rewindID, nodeID int64) (*model.RewindItem, error)
+	SaveRewindItems(ctx context.Context, judged []*model.RewindItem, drop []int64) error
+	TallyRewind(ctx context.Context, rewindID int64) ([]model.RewindTally, error)
+	ChangeRewindItems(ctx context.Context, rewindID int64, q model.RewindItemQuery, selected *bool, newFiles string) (int64, error)
+	BeginRewindItems(ctx context.Context, rewindID int64) error
+	RetryRewindItems(ctx context.Context, rewindID int64, reasons ...string) error
+	SetRewindItemResult(ctx context.Context, id int64, result, reason string) error
+	SetRewindItemGoesTo(ctx context.Context, id int64, to string) error
+}
+
 // Store is the interface implemented by every dialect-specific query
 // adapter. Methods are intentionally tiny domain operations — handlers
 // should never reach into *sql.DB directly.
@@ -66,6 +116,9 @@ type Store interface {
 	UpdateStorage(ctx context.Context, s *model.Storage) error
 	UpdateStorageSyncCursor(ctx context.Context, id int64, at time.Time, token string) error
 	DeleteStorage(ctx context.Context, id int64) error
+	// LockOwnedBytes answers how many bytes each account owns on a storage and
+	// keeps that true until the transaction in ctx ends (NodeGoneSQL).
+	LockOwnedBytes(ctx context.Context, storageID int64) (map[int64]int64, error)
 	// SetStorageOrder places ordered[i] at position i+1 and clears (NULL) the
 	// position of every id in cleared, in one transaction (issue #57;
 	// StorageOrderSQL). It does not check the ids: the caller decides which
@@ -108,6 +161,10 @@ type Store interface {
 	// that are matched the same way: what they cost follows the folder's
 	// rows, not the storage's.
 	ListNodesUnder(ctx context.Context, storageID int64, dir string, includeDeleted bool) ([]*model.Node, error)
+	// EachFileUnder hands f the live files below dir one at a time, in no
+	// order, until f says false; dir "" is the whole storage. ⚠ f must not ask
+	// the database anything: the rows are still being read.
+	EachFileUnder(ctx context.Context, storageID int64, dir string, f func(n *model.Node) bool) error
 	ListNodesByParent(ctx context.Context, storageID int64, parentID *int64) ([]*model.Node, error)
 	// AggNodes returns a lightweight {id, parent_id, is_dir, size} row for every
 	// live node of a storage — the input to folder-size aggregation.
@@ -175,6 +232,11 @@ type Store interface {
 	// one. The common node reads do not carry it (model.Node.LinkState): a
 	// listing asks for its link rows' reasons with this.
 	NodeLinkStates(ctx context.Context, ids []int64) (map[int64]string, error)
+	// SetNodeE2EHead records what the first bytes of a file in an encrypted
+	// folder said (migration 00166). See NodeE2EHeadSQL.
+	SetNodeE2EHead(ctx context.Context, id int64, h E2EHead) error
+	// NodeE2EHeads returns it for every row in ids that was looked at.
+	NodeE2EHeads(ctx context.Context, ids []int64) (map[int64]E2EHead, error)
 	// ListPathsFrom returns the path of every row, live or deleted, whose path
 	// begins with start, byte for byte and with or without the leading slash:
 	// for a trash key's time and random part, the rows of that one delete
@@ -861,6 +923,12 @@ type Store interface {
 	UpdateStagedUploadProgress(ctx context.Context, id string, receivedBytes int64) error
 	UpdateStagedUploadState(ctx context.Context, id, state, errMsg string) error
 	AttachStagedUploadTarget(ctx context.Context, id string, nodeID, opID int64) error
+	// PublishStagedUpload and CancelStagedUpload (quota_breakdown_sql.go) are
+	// the two ends of one race, settled by the row: one of them wins it, on
+	// whichever instance they run.
+	PublishStagedUpload(ctx context.Context, id string, nodeID int64) (bool, error)
+	CancelStagedUpload(ctx context.Context, id string) (bool, error)
+	ListOpenUploads(ctx context.Context, f model.OpenUploadFilter) ([]*model.OpenUpload, int64, error)
 	DeleteStagedUpload(ctx context.Context, id string) error
 	ListStagedUploads(ctx context.Context, state string, limit int) ([]*model.StagedUpload, error)
 	// ListIdleStagedUploads returns rows whose last activity is older than
@@ -994,6 +1062,76 @@ type Store interface {
 	// least one node_versions row — the work list for the daily version
 	// retention job (v0.4 "Koru").
 	ListNodeIDsWithVersions(ctx context.Context) ([]int64, error)
+	// ListNodeIDsWithVersionsOver returns the files with more than n versions.
+	ListNodeIDsWithVersionsOver(ctx context.Context, n int) ([]int64, error)
+
+	// The journal of what happened to the files (internal/history, migration
+	// 00170). See FileChangeSQL.
+	AppendFileChange(ctx context.Context, c *model.FileChange) error
+	ListFileChanges(ctx context.Context, storageID, sinceMs, afterID int64, limit int) ([]*model.FileChange, error)
+	// ListRuleRunChanges returns what one run of a rule changed.
+	ListRuleRunChanges(ctx context.Context, runID int64) ([]*model.FileChange, error)
+	PruneFileChanges(ctx context.Context, beforeMs int64, chunk int) (deleted int64, more bool, err error)
+
+	// Rules on files (migration 00190, internal/rules), written once for
+	// every engine (RuleSQL). Get* answer sql.ErrNoRows when there is no such
+	// row. Times are unix milliseconds.
+	CreateFileRule(ctx context.Context, r *model.FileRule) (*model.FileRule, error)
+	// UpdateFileRule writes what the owner decides of a rule; false when it
+	// is no longer at revision was.
+	UpdateFileRule(ctx context.Context, r *model.FileRule, was int) (bool, error)
+	GetFileRule(ctx context.Context, id int64) (*model.FileRule, error)
+	ListFileRules(ctx context.Context, f model.FileRuleFilter) ([]*model.FileRule, error)
+	DeleteFileRule(ctx context.Context, id int64) error
+	// DecideFileRule answers a rule that waits for approval, at revision was.
+	DecideFileRule(ctx context.Context, r *model.FileRule, was int) (bool, error)
+	// PauseFileRule stops a running rule and reports whether this call did.
+	PauseFileRule(ctx context.Context, id int64, code string, atMs int64) (bool, error)
+	RestartFileRules(ctx context.Context, sinceMs int64) error
+	SetFileRuleFolder(ctx context.Context, id int64, folderPath string) error
+	SetFileRuleOwner(ctx context.Context, id int64, tenantID *int64, name string) error
+	// CountFileRuleRun adds what one run came to and answers how many have
+	// failed one after the other.
+	CountFileRuleRun(ctx context.Context, id int64, run model.FileRuleRun) (streak int, err error)
+	CountFileRulePass(ctx context.Context, id, atMs int64) error
+	// ClaimFileRuleDue takes a due time for one server until untilMs.
+	ClaimFileRuleDue(ctx context.Context, id, dueMs int64, who string, nowMs, untilMs int64) (bool, error)
+	EndFileRuleDue(ctx context.Context, id, dueMs int64, who string, nextMs int64) error
+
+	// AddFileRuleRun opens a run; false when the trigger has one already.
+	AddFileRuleRun(ctx context.Context, run *model.FileRuleRun) (bool, error)
+	ClaimFileRuleRuns(ctx context.Context, who string, nowMs, untilMs int64, limit int) ([]*model.FileRuleRun, error)
+	// SaveFileRuleRun writes a run its server holds, and lets go of it unless
+	// keepMs says until when it is still held; false when somebody else has it.
+	SaveFileRuleRun(ctx context.Context, run *model.FileRuleRun, who string, keepMs int64) (bool, error)
+	// SkipFileRuleRuns ends the runs of a rule that wait for their turn.
+	SkipFileRuleRuns(ctx context.Context, ruleID int64, code string, atMs int64) error
+	ListFileRuleRuns(ctx context.Context, ruleID, beforeID int64, limit int) ([]*model.FileRuleRun, error)
+	CountFileRuleRuns(ctx context.Context, ruleID, sinceMs int64) (int, error)
+	OpenFileRuleRuns(ctx context.Context, ruleID int64) (int, error)
+	// NextFileRuleRun is when the first open run may go on, 0 for none.
+	NextFileRuleRun(ctx context.Context) (int64, error)
+	// ListFileRuleNotices are the runs whose owner is still to be told.
+	ListFileRuleNotices(ctx context.Context, limit int) ([]*model.FileRuleRun, error)
+	// TakeFileRuleNotices marks these as told; how many were still to be.
+	TakeFileRuleNotices(ctx context.Context, runIDs []int64) (int64, error)
+	PruneFileRuleRuns(ctx context.Context, beforeMs int64) (int64, error)
+
+	// The versions of files deleted or renamed on the storage itself, kept for
+	// the protection period (migration 00170, issue #666). KeepNodeVersions
+	// moves a file's versions there; run it in one transaction with the
+	// row's delete. AttachKeptVersions gives them to the file at that path.
+	KeepNodeVersions(ctx context.Context, n *model.Node, droppedAt int64) (int, error)
+	AttachKeptVersions(ctx context.Context, storageID int64, pathHash string, nodeID int64) (int, error)
+	HasKeptVersions(ctx context.Context, storageID int64) (bool, error)
+	ListExpiredKeptVersions(ctx context.Context, droppedBefore, afterID int64, limit int) ([]*model.KeptVersion, error)
+	ListKeptVersionsUnder(ctx context.Context, storageID int64, dir string) ([]*model.KeptVersion, error)
+	// ListKeptVersionsAt returns those of the files that were at one path.
+	ListKeptVersionsAt(ctx context.Context, storageID int64, pathHash string) ([]*model.KeptVersion, error)
+	DeleteKeptVersion(ctx context.Context, id int64) (bool, error)
+
+	// Going back to an earlier moment (internal/rewind, migration 00171).
+	RewindStore
 
 	// Sync conflicts (admin views)
 	ListSyncConflictsByRun(ctx context.Context, runID int64) ([]*model.SyncConflict, error)
@@ -1004,6 +1142,11 @@ type Store interface {
 
 	// Quota
 	TenantUsage(ctx context.Context, userID, storageID int64, includeUnlimited bool) (used, pending, limit int64, err error)
+	// QuotaBreakdown is TenantUsage's figure by what it is made of, and
+	// VersionUsage the version history no quota counts; providerID 0 is the
+	// whole server.
+	QuotaBreakdown(ctx context.Context, providerID int64) (*model.QuotaBreakdown, error)
+	VersionUsage(ctx context.Context, providerID int64) (*model.VersionUsage, error)
 	GetUserUsage(ctx context.Context, userID int64) (used, limit int64, err error)
 	IncrementUserUsage(ctx context.Context, userID int64, delta int64) error
 	SetUserQuota(ctx context.Context, userID int64, bytes int64) error
@@ -1739,6 +1882,8 @@ type CoEditStore interface {
 	DeleteCoEditSession(ctx context.Context, sid string) error
 	// ListIdleCoEditSessions: sessions nobody is in, least recently active first.
 	ListIdleCoEditSessions(ctx context.Context, limit int) ([]*model.CoEditSession, error)
+	// ListCoEditSessionsIn: every session on a storage.
+	ListCoEditSessionsIn(ctx context.Context, storageID int64) ([]*model.CoEditSession, error)
 	ListCoEditMembers(ctx context.Context, sid string) ([]*model.CoEditMember, error)
 	GetCoEditMember(ctx context.Context, sid, client string) (*model.CoEditMember, error)
 	InsertCoEditMember(ctx context.Context, m *model.CoEditMember) error

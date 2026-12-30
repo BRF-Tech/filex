@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"hash"
 	"io"
 	"os"
 	"syscall"
@@ -23,7 +24,7 @@ func sumHex(b []byte) string {
 // put stages and places one part of a 4-byte grid.
 func put(t *testing.T, a *staging.Area, id string, n int, body []byte) *staging.Manifest {
 	t.Helper()
-	p, err := a.StagePart(id, n, bytes.NewReader(body), int64(len(body)), true)
+	p, err := a.StagePart(id, n, bytes.NewReader(body), int64(len(body)), true, nil)
 	require.NoError(t, err)
 	defer p.Discard()
 	m, err := a.PlacePart(p)
@@ -89,9 +90,9 @@ func TestRunningDigest(t *testing.T) {
 		a, id := newUpload(t)
 		put(t, a, id, 1, parts[0])
 		// Part 3 begins while part 2 is still arriving.
-		p2, err := a.StagePart(id, 2, bytes.NewReader(parts[1]), 4, true)
+		p2, err := a.StagePart(id, 2, bytes.NewReader(parts[1]), 4, true, nil)
 		require.NoError(t, err)
-		p3, err := a.StagePart(id, 3, bytes.NewReader(parts[2]), 2, true)
+		p3, err := a.StagePart(id, 3, bytes.NewReader(parts[2]), 2, true, nil)
 		require.NoError(t, err)
 		_, err = a.PlacePart(p2)
 		require.NoError(t, err)
@@ -139,7 +140,7 @@ func TestStagePart_DiscardRemovesTheBytes(t *testing.T) {
 	id := "ffffffff-1111-2222-3333-444444444444"
 	_, err := a.Create(id, 4, 4, "")
 	require.NoError(t, err)
-	p, err := a.StagePart(id, 1, bytes.NewReader([]byte("abcd")), 4, true)
+	p, err := a.StagePart(id, 1, bytes.NewReader([]byte("abcd")), 4, true, nil)
 	require.NoError(t, err)
 	p.Discard()
 	m, err := a.Manifest(id)
@@ -181,7 +182,7 @@ func TestStageNext_AFullDiskIsNotABrokenBody(t *testing.T) {
 	require.ErrorIs(t, err, staging.ErrDiskWrite)
 	require.NotErrorIs(t, err, staging.ErrBodyBroke)
 	require.NotErrorIs(t, err, staging.ErrShortPart)
-	_, err = a.StagePart(id, 1, bytes.NewReader(body), int64(len(body)), true)
+	_, err = a.StagePart(id, 1, bytes.NewReader(body), int64(len(body)), true, nil)
 	require.ErrorIs(t, err, staging.ErrDiskWrite)
 
 	a.SetPartOut(nil)
@@ -191,4 +192,34 @@ func TestStageNext_AFullDiskIsNotABrokenBody(t *testing.T) {
 	at, err := a.ResumeAt(id)
 	require.NoError(t, err)
 	require.EqualValues(t, 1000, at)
+}
+
+// A part whose client declared a SHA-256 is told from another by that digest
+// and not by an MD5: two hashes for a part, as without a declaration.
+func TestStagePart_ADeclaredDigestTakesThePlaceOfTheMD5(t *testing.T) {
+	a := newArea(t)
+	id := "eeeeeeee-1111-2222-3333-444444444444"
+	body := bytes.Repeat([]byte("0123456789abcdef"), 40<<10) // several blocks
+	const part = 256 << 10
+	_, err := a.Create(id, int64(len(body)), part, "")
+	require.NoError(t, err)
+	place := func(n int, data []byte, own hash.Hash) *staging.Manifest {
+		p, err := a.StagePart(id, n, bytes.NewReader(data), int64(len(data)), true, own)
+		require.NoError(t, err)
+		want := sha256.Sum256(data)
+		require.Equal(t, want[:], p.Sum())
+		m, err := a.PlacePart(p)
+		require.NoError(t, err)
+		return m
+	}
+	place(1, body[:part], sha256.New())
+	place(2, body[part:2*part], sha256.New())
+	place(2, body[part:2*part], sha256.New()) // its answer was lost
+	m := place(3, body[2*part:], sha256.New())
+	for _, p := range m.Parts {
+		require.Empty(t, p.MD5)
+		require.Len(t, p.SHA256, 64)
+	}
+	whole := sha256.Sum256(body)
+	require.Equal(t, hex.EncodeToString(whole[:]), m.SHA256(), "the whole file's digest is known without reading it")
 }

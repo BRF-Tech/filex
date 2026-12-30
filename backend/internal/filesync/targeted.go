@@ -42,6 +42,14 @@ func (e *Engine) RunDirs(ctx context.Context, dirs []string) (Result, error) {
 		return Result{}, err
 	}
 	defer release()
+	if err := checkPlace(e.Pair); err != nil {
+		return Result{}, err
+	}
+	letGo, err := e.withWork(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	defer letGo()
 	if e.Pair.File {
 		return e.runFile(ctx)
 	}
@@ -50,16 +58,21 @@ func (e *Engine) RunDirs(ctx context.Context, dirs []string) (Result, error) {
 		return Result{}, err
 	}
 	if !hadBaseline || len(dirs) == 0 {
-		return e.Run(ctx)
+		return e.run(ctx)
 	}
 	if info, err := os.Lstat(e.Pair.Local); err != nil || !info.IsDir() {
-		return e.Run(ctx)
+		return e.run(ctx)
 	}
 	ctx, done := e.beginPass(ctx)
 	defer done()
 	started := e.now()
 	var res Result
 	e.loadNames()
+	sent, err := e.sendMoves(ctx, base)
+	if err != nil {
+		return res, err
+	}
+	dirs = append(append([]string(nil), dirs...), sent...)
 	led := e.newLedger(base)
 
 	var subtrees []string // folders already reconciled recursively this call
@@ -71,9 +84,12 @@ func (e *Engine) RunDirs(ctx context.Context, dirs []string) (Result, error) {
 		if err != nil {
 			// The pass could not even look — a listing failed. Nothing was
 			// applied for this folder; the next full pass covers it.
+			if !answered(err) {
+				e.noteListing(err)
+			}
 			res.Errors = append(res.Errors, fmt.Sprintf("folder %q: %v", d, err))
 			res.Retry = append(res.Retry, d)
-			if e.stopOn(err) {
+			if e.stopOn(err) || e.work == nil {
 				break
 			}
 			continue
@@ -85,6 +101,7 @@ func (e *Engine) RunDirs(ctx context.Context, dirs []string) (Result, error) {
 			break
 		}
 	}
+	e.writeAccess(false)
 	if err := e.finish(ctx, led, &res); err != nil {
 		return res, err
 	}
@@ -130,9 +147,16 @@ func (e *Engine) passFolder(ctx context.Context, led *ledger, dir string, res *R
 		var remote Snapshot
 		var rerr error
 		if lerr == nil {
-			remote, rerr = ListRemoteDir(ctx, e.API, e.Pair.Remote, dir)
+			var moved bool
+			moved, rerr = e.awayFromDisk(ctx, func() (err error) {
+				remote, err = ListRemoteDir(ctx, e.listener(), e.Pair.Remote, dir)
+				return err
+			})
 			if rerr != nil && !errors.Is(rerr, ErrRemoteNotFound) {
 				return nil, rerr
+			}
+			if moved {
+				continue // the listing from here is from before it
 			}
 		}
 		if lerr != nil || rerr != nil {
@@ -146,17 +170,20 @@ func (e *Engine) passFolder(ctx context.Context, led *ledger, dir string, res *R
 		}
 		base := led.flatRows(dir)
 		var named []NameReport
-		local, remote, base, named = e.mapNames(local, remote, base, false)
+		local, remote, base, named = e.mapWaiting(local, remote, base, false)
 		if err := e.saveNames(); err != nil {
 			return nil, err
 		}
-		actions := Plan(local, remote, base, Options{Now: e.now()})
+		actions := e.keepAround(Plan(local, remote, base, Options{Now: e.now()}))
 		if !touchesFolders(actions) {
 			var refused []NameReport
 			actions, refused = e.serverRefused(actions)
 			res.Names = append(append(res.Names, named...), refused...)
 			actions, holding, err := e.holdPass(actions, base, local, remote, false, false, res)
 			if err != nil {
+				return nil, err
+			}
+			if err := checkPlace(e.Pair); err != nil {
 				return nil, err
 			}
 			e.applyPlan(ctx, led, actions, local, remote, base, res, nil, holding)
@@ -176,15 +203,20 @@ func (e *Engine) passSubtree(ctx context.Context, led *ledger, dir string, res *
 		}
 		localRoot = p
 	}
+	// The server first: what is moved here meanwhile is then seen by the walk
+	// of this side.
+	var remote Snapshot
+	if _, err := e.awayFromDisk(ctx, func() (err error) {
+		remote, err = WalkRemote(ctx, e.listener(), joinRemote(e.Pair.Remote, dir), nil)
+		return err
+	}); err != nil {
+		return err
+	}
 	local, skipped, err := WalkLocal(localRoot)
 	if err != nil {
 		return err
 	}
 	res.Skipped = append(res.Skipped, skipped...)
-	remote, err := WalkRemote(ctx, e.API, joinRemote(e.Pair.Remote, dir), nil)
-	if err != nil {
-		return err
-	}
 	return e.passWalked(ctx, led, prefixed(local, dir), prefixed(remote, dir), led.subtreeRows(dir), res)
 }
 
@@ -200,9 +232,14 @@ func (e *Engine) passSubtreeAt(ctx context.Context, led *ledger, sd, ld string, 
 	if info, err := os.Lstat(localRoot); err != nil || !info.IsDir() {
 		return false, nil
 	}
-	remote, err := WalkRemote(ctx, e.API, joinRemote(e.Pair.Remote, sd), nil)
-	if err != nil {
-		// Gone, or not a folder there: the parent's pass (which reports a
+	var remote Snapshot
+	moved, err := e.awayFromDisk(ctx, func() (err error) {
+		remote, err = WalkRemote(ctx, e.listener(), joinRemote(e.Pair.Remote, sd), nil)
+		return err
+	})
+	if err != nil || moved {
+		// Gone, or not a folder there, or its pairing may have changed
+		// meanwhile: the parent's pass (which reports a
 		// listing that fails for another reason).
 		return false, nil
 	}
@@ -218,16 +255,19 @@ func (e *Engine) passSubtreeAt(ctx context.Context, led *ledger, sd, ld string, 
 // (pair-relative, each side in its own names) and its baseline rows.
 func (e *Engine) passWalked(ctx context.Context, led *ledger, local, remote Snapshot, base Baseline, res *Result) error {
 	var named []NameReport
-	local, remote, base, named = e.mapNames(local, remote, base, false)
+	local, remote, base, named = e.mapWaiting(local, remote, base, false)
 	if err := e.saveNames(); err != nil {
 		return err
 	}
 	res.Names = append(res.Names, named...)
 	actions := Plan(local, remote, base, Options{Now: e.now()})
-	actions, named = e.serverRefused(actions)
+	actions, named = e.serverRefused(e.keepAround(actions))
 	res.Names = append(res.Names, named...)
 	actions, holding, err := e.holdPass(actions, base, local, remote, false, false, res)
 	if err != nil {
+		return err
+	}
+	if err := checkPlace(e.Pair); err != nil {
 		return err
 	}
 	e.applyPlan(ctx, led, actions, local, remote, base, res, nil, holding)

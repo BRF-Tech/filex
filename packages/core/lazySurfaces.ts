@@ -59,6 +59,9 @@ export const LAZY_SURFACES = [
   // user settings.
   'modals/ImportModal.vue',
   'components/ImportPanel.vue',
+  // Rules: a folder's menu, and the panel it shares with the user settings.
+  'modals/RulesModal.vue',
+  'components/RulesPanel.vue',
   'modals/BulkRenameModal.vue',
   // Help and preferences.
   'components/OnboardingTour.vue',

@@ -224,20 +224,20 @@ func (r *Recorder) write(batch []Entry) {
 	metrics.FileActivityBatchSeconds.Observe(time.Since(start).Seconds())
 }
 
-const insertCols = `INSERT INTO file_activity (at, tenant_id, storage_id, user_id, user_label, credential, ip, protocol, action, path, dest_path, size_before, size_after, version, result, detail) VALUES `
+const insertCols = `INSERT INTO file_activity (at, tenant_id, storage_id, user_id, user_label, credential, ip, protocol, client, action, path, dest_path, size_before, size_after, version, result, detail) VALUES `
 
 func (r *Recorder) insert(ctx context.Context, batch []Entry) error {
 	// The tenant, when the row does not carry one, is the acting account's
 	// (or a public link maker's) at the moment of writing; the account's
 	// address, when the row was written without it (a queued operation's
 	// worker knows only the id), is read the same way.
-	row := `(?, COALESCE(?, (SELECT provider_id FROM users WHERE id = ?)), ?, ?, COALESCE(NULLIF(?, ''), (SELECT email FROM users WHERE id = ?), ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	row := `(?, COALESCE(?, (SELECT provider_id FROM users WHERE id = ?)), ?, ?, COALESCE(NULLIF(?, ''), (SELECT email FROM users WHERE id = ?), ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if r.dialect == "postgres" {
-		row = `(?, COALESCE(?::bigint, (SELECT provider_id FROM users WHERE id = ?::bigint)), ?, ?, COALESCE(NULLIF(?::text, ''), (SELECT email FROM users WHERE id = ?::bigint), ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		row = `(?, COALESCE(?::bigint, (SELECT provider_id FROM users WHERE id = ?::bigint)), ?, ?, COALESCE(NULLIF(?::text, ''), (SELECT email FROM users WHERE id = ?::bigint), ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	}
 	var b strings.Builder
 	b.WriteString(insertCols)
-	args := make([]any, 0, len(batch)*18)
+	args := make([]any, 0, len(batch)*19)
 	for i, e := range batch {
 		if i > 0 {
 			b.WriteString(", ")
@@ -258,7 +258,7 @@ func (r *Recorder) insert(ctx context.Context, batch []Entry) error {
 		}
 		args = append(args,
 			e.At.UnixMilli(), nullInt(e.TenantID), tenantUser, nullInt(e.StorageID), nullInt(e.UserID),
-			clip(e.User, 320), nullInt(e.UserID), clip(e.Credential, 255), clip(e.IP, 64), clip(e.Protocol, 16), clip(e.Action, 32),
+			clip(e.User, 320), nullInt(e.UserID), clip(e.Credential, 255), clip(e.IP, 64), clip(e.Protocol, 16), clip(e.Client, 16), clip(e.Action, 32),
 			e.Path, nullStr(e.DestPath), nullInt(e.SizeBefore), nullInt(e.SizeAfter), nullStr(clip(e.Version, 64)),
 			clip(e.Result, 16), detail,
 		)

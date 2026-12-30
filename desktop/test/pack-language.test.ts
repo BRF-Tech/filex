@@ -34,18 +34,18 @@ test('only the app’s own texts are kept, and only the ones that are translated
   const { read, asked } = server([{ code: 'AR', rtl: true }], {
     'desktop.tray.quit': 'خروج', 'desktop.tray.open': '  ', 'desktop.window.x': 7, 'mobile.offline': 'x', 'common.save': 'x',
   });
-  assert.deepEqual(await readPackLanguage(read, 'ar', ['en-US']), { code: 'ar', rtl: true, strings: { 'desktop.tray.quit': 'خروج' } });
+  assert.deepEqual((await readPackLanguage(read, 'ar', ['en-US']))?.app, { code: 'ar', rtl: true, strings: { 'desktop.tray.quit': 'خروج' } });
   assert.deepEqual(asked, ['/api/public/branding', '/api/public/ui-locales/ar']);
 });
 
 test('a built-in language asks for no pack; a server that does not answer leaves the app as it is', async () => {
   const { read, asked } = server([{ code: 'de' }]);
-  assert.deepEqual(await readPackLanguage(read, 'tr', []), { code: 'tr', rtl: false, strings: {} });
+  assert.deepEqual((await readPackLanguage(read, 'tr', []))?.app, { code: 'tr', rtl: false, strings: {} });
   assert.deepEqual(asked, ['/api/public/branding']);
   assert.equal(await readPackLanguage(async () => null, 'de', []), null);
   assert.equal(await readPackLanguage(async (p) => (p.endsWith('/de') ? null : { ui_locales: [{ code: 'de' }] }), 'de', []), null);
   // A server older than packs.
-  assert.deepEqual(await readPackLanguage(async () => ({}), 'de', ['en-GB']), { code: 'en', rtl: false, strings: {} });
+  assert.deepEqual((await readPackLanguage(async () => ({}), 'de', ['en-GB']))?.app, { code: 'en', rtl: false, strings: {} });
 });
 
 test('a kept language is read with the same care', () => {
@@ -60,7 +60,7 @@ test('every table of the main process is read with its area, and the windows get
   // ⚠ Red on the code before: the app's own texts were English or Turkish only.
   const areas = [...main.matchAll(/\bbilingual\('(\w+)', (\w+),/g)].map((m) => `${m[1]}=${m[2]}`);
   assert.deepEqual([...new Set(areas)].sort(), [
-    'certificate=TLS_WORDS', 'dialog=SYNC_STRINGS', 'download=DOWNLOAD_STRINGS', 'drag=DRAG_ERROR_WORDS', 'open=OPEN_WITH_STRINGS', 'store=STORE_STRINGS', 'tray=TRAY_STRINGS',
+    'certificate=TLS_WORDS', 'dialog=SYNC_STRINGS', 'download=DOWNLOAD_STRINGS', 'drag=DRAG_ERROR_WORDS', 'drivenote=DRIVE_STRINGS', 'open=OPEN_WITH_STRINGS', 'store=STORE_STRINGS', 'tray=TRAY_STRINGS', 'unlock=UNLOCK_WORDS',
   ]);
   assert.match(main, /packStrings: spoken\(\)\.pack\?\.strings \?\? \{\}/);
   for (const [page, area] of [['app', 'window'], ['index', 'signin']]) {
@@ -83,17 +83,17 @@ test('no pack says what a person agrees to, nor hands over more than the app has
   const own = ['desktop.dialog.httpAllow', 'desktop.dialog.discardButton', 'desktop.certificate.risk', 'desktop.open.cancel', 'desktop.window.sync.held_discard', 'desktop.window.set.signout_one'];
   for (const key of own) assert.equal(isOwnWord(key), true, key);
   const { read } = server([{ code: 'de' }, { code: 'x y' }], { ...Object.fromEntries(own.map((key) => [key, 'OK'])), 'desktop.tray.quit': 'Beenden' });
-  assert.deepEqual((await readPackLanguage(read, 'de', []))?.strings, { 'desktop.tray.quit': 'Beenden' });
+  assert.deepEqual((await readPackLanguage(read, 'de', []))?.app.strings, { 'desktop.tray.quit': 'Beenden' });
   const huge = server([{ code: 'de' }], Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`desktop.tray.k${i}`, 'x'.repeat(1000)])));
-  assert.deepEqual((await readPackLanguage(huge.read, 'de', []))?.strings, {});
+  assert.deepEqual((await readPackLanguage(huge.read, 'de', []))?.app.strings, {});
   assert.equal(asLanguage({ code: 'x y', strings: {} }), null);
 });
 
 test('a new text that asks, deletes or warns is decided on: a pack’s, or the app’s own', () => {
   // Looked at, and a pack may say them: they report, explain, or lose nothing.
-  const reports = ['window.boot.signed_out', 'window.set.signed_out', 'window.drive.err.tls', 'window.set.sync_note', 'window.set.other_copy_sub', 'window.set.other_copy_snap_sub',
+  const reports = ['window.boot.signed_out', 'window.set.signed_out', 'window.drive.err.tls', 'window.drive.note', 'window.drive.folders', 'window.drive.up.locked', 'window.drive.left.locked', 'window.drive.no.mas', 'drivenote.locked', 'drivenote.heldDetail', 'drivenote.syncHere', 'window.set.sync_note', 'window.set.other_copy_sub', 'window.set.other_copy_snap_sub',
     'window.set.portable_sub', 'window.set.portable_stuck', 'signin.wait.url_label', 'signin.wait.code_label',
-    'tray.signedOutSuffix', 'dialog.signedOutTitle', 'dialog.odWhich', 'open.signedOutTitle', 'open.chooseMessage', 'open.draftLeaveMessage', 'open.inVaultDetail'].map((key) => `desktop.${key}`);
+    'tray.signedOutSuffix', 'dialog.signedOutTitle', 'dialog.odWhich', 'open.signedOutTitle', 'open.chooseMessage', 'open.draftLeaveMessage'].map((key) => `desktop.${key}`);
   const { en } = JSON.parse(readFileSync(new URL('../../web/src/locales/desktop.json', import.meta.url), 'utf8')) as { en: Record<string, string> };
   for (const [key, text] of Object.entries(en)) {
     assert.equal(isOwnWord(key), false, key);

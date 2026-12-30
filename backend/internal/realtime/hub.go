@@ -146,6 +146,8 @@ type Hub struct {
 	// watches are the recursive, presence-less subscriptions (watch.go), by
 	// storage id.
 	watches map[int64][]*watch
+	// e2e is the members of each encrypted folder, by room key (e2enote.go).
+	e2e map[string]map[*Client]struct{}
 	// connected is every open socket, for instance-wide notices (apps.go).
 	connected map[*Client]struct{}
 
@@ -269,6 +271,7 @@ func (h *Hub) Unsubscribe(c *Client) {
 	h.mu.Lock()
 	delete(h.connected, c)
 	h.unwatchLocked(c)
+	h.leaveAllE2ELocked(c)
 	oldKey := c.room
 	if oldKey != "" {
 		h.removeLocked(c, oldKey)

@@ -385,8 +385,8 @@ on every account.
   too: the app says so before it opens the browser.
 - It holds for the host, not the address: a second filex on another port of the
   same machine goes unchecked too.
-- It does not reach *Mount as a drive*: that is the operating system's own WebDAV
-  client, which judges the certificate itself ([below](#mounting-the-server-as-a-drive)).
+- A [drive](#mounting-the-server-as-a-drive) follows it from the next time it is
+  attached.
 
 Add more accounts with **+** on the left rail; switch between them by clicking.
 
@@ -788,6 +788,63 @@ opens - a `.psd`, a `.drawio` - pick filex the same way the OS always lets you:
 *Open with → Choose another app → Always* on Windows, *Open With… → Set as
 default* in a Linux file manager, *Get Info → Change All…* in Finder.
 
+### Documents that are never copied to the server
+
+An ordinary document of your computer goes to the server as a working copy while it is
+open. What lies in an end-to-end encrypted folder is readable on the drive or in the
+vault it is open on, so a copy of that would put it on the server unencrypted. filex
+therefore looks first at what a document lies on, whoever attached it, and again before
+every upload:
+
+| The document is on | What happens |
+|---|---|
+| A drive of the app, or of `filex mount` in a terminal | The server's own file opens, no copy |
+| The server's own WebDAV address, attached by the system or by an older filex | The same, when you are signed in to that server here |
+| A drive of a server you are not signed in to here | Not opened, and filex says so |
+| A drive of an older `filex mount`, or one that does not answer | Not opened: attach it again with this version |
+| A vault that `filex vault mount` opened, or any other drive served by a program of this computer | Not opened: use the filex window, or another program of the computer |
+| Something the system does not describe | Not opened: copy it to an ordinary folder if it is not from filex |
+| Any other folder, disk or network share | A working copy, as before |
+
+**Send to filex**, the **Upload** button and files you drag into the window ask the same of
+what you send. Into an encrypted folder you have
+opened, the files are encrypted before they leave the computer; into a locked one nothing
+is sent, and filex says so. Into any other folder, a file that comes from an encrypted
+folder or a vault, or one filex cannot place, is sent only after you confirm that it will
+be readable there. Cancel is the default.
+
+A **synced folder** cannot be on a filex drive or in an open vault, nor have one attached
+inside it: syncing goes on by itself, so filex refuses, when the folder is chosen and every
+time it syncs. The folder's status says why, nothing is changed on either side, and syncing
+continues once the drive is somewhere else. A folder that only may be on one, such as your
+own Samba share of this computer, is synced once you have said that it is not: when you
+choose it, or with **It is neither, sync it** under the refused folder ([Sync](./SYNC.md#where-a-synced-folder-can-be)).
+
+This is about where a file is, and filex goes by what the system says. It does not
+recognize:
+
+- a file you decrypted into an ordinary folder: it is an ordinary file;
+- what another program passes on from a vault or a drive under its own name, such as an
+  `rclone mount` of the vault's address;
+- on Windows, a drive reached through an administrative share of the same computer, such
+  as `\\localhost\C$\...`: that is taken for the disk itself.
+
+`filex client upload` in a terminal uploads what you name, and warns in one line when it
+comes from such a place.
+
+### Other programs for documents outside filex
+
+The systems choose a program by the kind of a file, never by its folder. With filex as
+the default, every `.docx` therefore comes to filex. *App settings → Open documents with
+filex* has a switch, **Open documents that are not in filex with another program**: a
+document on a filex drive or in a synced folder opens in filex, and every other one goes
+to the program you choose, such as Word or LibreOffice. On Linux filex offers the
+program that opened them before.
+
+With the switch on, **Open with filex** on a document outside filex goes to that program
+too: the systems do not tell a double-click from the menu. The snap and the Flatpak
+start no other program and have no switch.
+
 > A run from source (`electron .`) is registered with nothing - only an
 > installed copy is. App settings says so, rather than offering a button that would
 > point your OS at a copy of Electron.
@@ -935,7 +992,9 @@ and a changed account language restarts that account's engines.
 translates the app too (its `desktop.*` texts) draws the window, the tray menu
 and the dialogs in your account's language, or, for an account without one, in
 the first of your computer's languages the server has. The texts are kept on
-the computer, so the app starts in that language without the server as well.
+the computer, so the app starts in that language without the server as well. The
+file list's are kept with them, for each account as its server last said them; they
+are read again when the server is back, and go when you sign out.
 What you agree to (a connection without encryption, a certificate that is not
 checked, deleting from the computer) is always in the app's own words, never the
 server's: in English, Turkish, German, Spanish or French, and in English for any
@@ -1039,10 +1098,9 @@ also when the app starts that way, and says so above the files.
 - If filex itself is that program ([Opening documents from your
   computer](#opening-documents-from-your-computer)), the file needs the server
   after all: open it with another program from its folder.
-- Uploading, renaming, moving, deleting, sharing and searching need the server,
-  so the window does not offer them for these rows. *Open local folder* leads to
-  the files, where your file manager can do all of it, and the sync carries it
-  over.
+- In a kept folder you can **make a folder, add files, rename, move and delete**
+  as well ([below](#working-without-the-server)). Sharing, searching, copying
+  and everything else need the server, so the window does not offer them.
 - A link inside a kept folder that leads out of it is not followed.
 - An end-to-end encrypted folder or file does not open: this computer has it
   encrypted, and the window unlocks it only with the server.
@@ -1051,7 +1109,54 @@ also when the app starts that way, and says so above the files.
 folder you are in and not while something uploads or is open in it.
 
 This is for a server that does not answer. One that answers with a refusal or an
-error is shown as that.
+error is shown as that. A folder the server refused you the last time it was
+asked is not shown from the disk either, and nothing in it is sent. ⚠ The copies
+themselves stay on this computer: taking somebody's access away does not take
+back what was synced to it before.
+
+#### Working without the server
+
+What you do in a kept folder is done on this computer at once and sent when the
+server is back. The strip above the files says how many changes are waiting; a
+click on the number lists them, and a small clock marks them in the folder.
+
+![A kept folder while the server is away: the strip counts the changes that wait](https://filex.sh/shots/offline/offline-folder-1280.fe406ce7c3aa.png)
+
+![The list of what is waiting to be sent](https://filex.sh/shots/offline/offline-waiting-1280.b00ee3f54386.png)
+
+- **Renamed or moved in the window, an item is renamed or moved on the server
+  too.** It is not uploaded again, and keeps its versions, share links, tags and
+  comments. ⚠ Renamed or moved in File Explorer, Finder or a terminal it is a
+  deletion and a new file for the sync, online as well, and those stay with the
+  old one in the server's trash.
+- A move stays inside one kept folder. Into another one it needs the server.
+- Added files are copied. A name that is taken gets a number (`a (2).txt`);
+  nothing is written over.
+- *Delete* puts the item into this computer's trash, and into the server's when
+  it is back.
+- Nothing goes into or out of an encrypted folder this way.
+- In a folder you may only view, nothing of this is offered.
+- Closing filex, or the computer going off, loses none of it and does none of it
+  twice. While sync is paused the changes wait until you resume it.
+
+If somebody changed the same things on the server meanwhile, nothing is
+overwritten in silence. The strip then says how many items need your attention,
+and the list says what happened to each:
+
+| On the server meanwhile | What happens |
+|---|---|
+| The same file was changed | Both are kept, the server's as `… (server copy …)` |
+| The new name is taken | Yours gets the next free name, here and there |
+| What you renamed or moved was deleted or moved | Your copy stays and is sent as a new item |
+| The folder you moved it into was deleted | The folder is made again |
+| You may not move or rename it any more, or something in the folder | It gets its old name and place back |
+| You may not delete it, or something in the folder | What you may not delete comes back |
+| What you deleted was changed | It comes back |
+| What you changed was deleted | Your version is sent again |
+| It is locked, or in use there | It waits and is tried again |
+
+With Files On-Demand a new name that is taken on the server is not numbered: the
+item gets its old name and place back, and the list says so.
 
 ### Reading the badges
 
@@ -1063,6 +1168,7 @@ Every row says where it lives, in the grammar drive clients already taught:
 | ◐ | holding kept items somewhere below - the answer to "is anything in here on my disk?" without opening the folder |
 | ⟳ | being synced right now |
 | ☁ | online-only |
+| ◷ | changed here and [not on the server yet](#working-without-the-server) |
 
 While the engine is working, a strip along the bottom of the window names the
 folder it is on and shows what it is doing - listing, or `12/345` with a
@@ -1455,24 +1561,102 @@ link.
 ## Mounting the server as a drive
 
 *App settings → Mount as a drive* attaches the server - every storage you can see -
-as a drive of the operating system over WebDAV, and **Detach** takes it off
-again. The credential is the account's own token, handed to the system's
-mounter on its input: it never appears on a command line or in the log. The
-drive lasts for the session, and after a restart the app shows none rather than
-claim one a reboot may have dropped.
+as a drive of the operating system, and **Detach** takes it off again. It is the
+same drive as [`filex mount`](CLI.md) makes: the app runs that command, which picks
+the way that works on the computer, and passes it the account's token in its
+environment, never on a command line or in the log.
 
-| Platform | Mounts with | Where it appears | Verified |
-|---|---|---|---|
-| Windows | Windows' WebDAV client (its WebClient service, started for you) | A free drive letter, from Z: down | Yes, end to end |
-| macOS | `mount_webdav`, Finder's client | `~/filex-drives/filex` - a folder of your own. (Not `/Volumes`: a user cannot create a folder there.) | Not yet on a Mac |
-| Linux | `gio mount` (GVfs) | Where GVfs mounts it, listed by your file manager | Not yet |
+| Platform | Where it appears | What it needs |
+|---|---|---|
+| Windows | The drive letter you choose, or a free one from Z: down | Nothing. With [WinFsp](https://winfsp.dev) installed it is used, and the system then keeps no copies of what you open. |
+| macOS | `~/filex-drives/filex`, a folder of your own | Nothing. macOS asks once whether filex may read a network volume: that is this drive. The drive was tried on macOS 15 and 26 with the `filex` command ([what was tried](CLI.md#how-the-drive-is-attached)). From this app it was tried on macOS 15 as it is installed, and on macOS 26 only as it runs from the source tree. |
+| Linux | `~/filex-drives/filex` | `fuse3`, which most desktops have. Where it is missing, App settings shows the command that installs it. |
 
-⚠ It needs HTTPS. Windows refuses to send the credential to a WebDAV drive over
-plain `http://`, and elsewhere it would travel in the clear. The system's client
-checks the certificate itself, and the account's certificate switch does not reach
-it: a self-signed server has to be trusted on the computer for a drive. Very large
-files are better synced than opened through the Windows drive. For mounting by
-hand, [WebDAV](WEBDAV.md) has the same addresses.
+The drive comes back when filex starts, also after an update, until you detach it.
+Quitting filex takes it off, once what you saved on it is on the server. While a
+program has a document open for writing, **Detach**, **Quit** and an update from the
+tray ask first and name it; an update at an idle moment waits. A drive that an older
+filex attached stays as it is until you sign out of the computer or remove it there.
+
+It needs no synced folder. A drive that is down comes back by itself: filex tries
+again after a while, and at once when the computer wakes up or its network returns.
+One that keeps stopping is tried five times, and then a notification says so. When
+the server no longer accepts the account's sign-in, a notification says that; the
+drive comes back once you have signed in again. If a document is open for writing on
+it then, the drive takes the new sign-in after you close it.
+
+### What has reached the server
+
+*App settings → Mount as a drive* lists what is being uploaded and how far it is, and
+under **Latest uploads** what has arrived, what failed, and where both versions were
+kept because somebody else had saved the file too. The list starts anew with the
+drive. The tray icon's tooltip and menu say how many files are on their way and how
+many are not on the server, and the computer does not go to sleep by itself during an
+upload.
+
+A file that did not reach the server, because the server refused it or the computer
+stopped, is listed under **On this computer, not on the server**. Nothing there is
+uploaded by itself. For each file you choose:
+
+- **Upload** puts it where it was written for. It is refused when the server has
+  another version by now.
+- **Upload as a copy** puts it beside that version.
+- **Save here…** writes it to a folder of this computer. A file of an encrypted folder
+  is readable there, and filex asks first.
+- **Delete…** throws it away.
+
+Not every file offers all of these. A file the program had not finished saving may be
+incomplete: it has no **Upload**, but the other three are there. One that belongs to
+another account or server can only be saved here or deleted. A file of an encrypted
+folder that was still being written when filex stopped cannot be read again: only
+**Delete…** is left.
+
+The list needs the drive attached; without it, `filex mount recover` shows the same
+files ([CLI.md](CLI.md#is-everything-on-the-server)). On Windows and Linux with systemd
+the drive holds up a shutdown while files are being uploaded and says why. On macOS
+filex itself does: shutting down quits it, and quitting waits up to 20 seconds for the
+uploads.
+
+The app copies from the snap, the Flatpak and the App Store cannot attach a drive:
+their sandboxes forbid it. The card is there and says so, with what to install instead.
+
+### Encrypted folders on the drive
+
+An end-to-end encrypted folder is listed on the drive, and its files do not open
+until its password is given. A program that tries is refused at once, and filex says
+why in a notification:
+
+1. Click the notification, or **Open…** beside the folder in *App settings → Mount
+   as a drive*. A window asks for the password; the recovery key works too.
+2. Open the file again.
+
+- The folder stays open until you **Lock** it, detach the drive or quit filex. The
+  password is kept nowhere: after a restart the folder is locked again.
+- A folder open in the filex window is not open on the drive, and the other way
+  around. Each is asked for once.
+- **Lock** saves what was written first. It is refused while a document in the folder
+  is open for writing.
+- If the password was changed on another computer, the drive asks for the new one.
+  What you saved in the meantime waits, and *App settings* names it.
+- A vault (hidden contents and structure) does not open on a drive: only one person at
+  a time can write in it. Open it in the filex window.
+- With SMB or WebDAV underneath, the system keeps readable copies of opened files on
+  the disk for a while. The password window says so when it applies.
+- On Linux the file manager's previews and KDE's file search keep readable traces of an
+  open folder's files on this computer
+  ([CLI.md → Encrypted folders on the drive](CLI.md#encrypted-folders-on-the-drive)).
+
+What the drive has to say - somebody else saved a newer version, a document waits for
+its folder, somebody asks to edit a document together - comes as a notification with its buttons. On Linux a
+notification has no buttons: a click on it does what the first one would. *App settings* shows the last
+five, also when notifications are off.
+
+### Documents on the drive
+
+**Open with filex** on a document on the drive opens the server's own file, not a
+working copy: you join whoever is editing it. Programs of your computer, such as Word
+or LibreOffice, open it as an ordinary file: one person writes there at a time. When somebody is editing it in filex, the
+notification offers **Edit together**.
 
 ## Running in the background
 

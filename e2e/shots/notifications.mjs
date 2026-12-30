@@ -260,8 +260,12 @@ async function main() {
     check('1b. a real write went through', w.ok, `HTTP ${w.status}`);
 
     // The row carries the typed target the click routes on.
-    const row = await api(token, '/api/notifications?limit=1').then((r) => r.json());
-    const target = row.items?.[0]?.target;
+    // It is written after the save has answered.
+    let target;
+    for (let i = 0; i < 40 && !target; i++) {
+      if (i) await sleep(250);
+      target = (await api(token, '/api/notifications?limit=1').then((r) => r.json())).items?.[0]?.target;
+    }
     check(
       '1c. the notification row carries a typed target',
       target?.kind === 'file' && target?.storage === 'qldemo' && target?.path === REL,

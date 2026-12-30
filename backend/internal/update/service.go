@@ -52,6 +52,10 @@ type Config struct {
 	StateDir string
 	// CurrentVersion is the running build (version.Version).
 	CurrentVersion string
+	// KeepBackups is how many filex.bak-<version> copies stay beside the binary
+	// after an update, the one it has just made included. Zero or less keeps
+	// them all.
+	KeepBackups int
 	// Install, when its Mode is set, is used instead of DetectInstall — for
 	// tests, which must never describe the machine they run on. The
 	// operator's switch is FILEX_INSTALL_MODE, which DetectInstall reads.

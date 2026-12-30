@@ -101,9 +101,12 @@ func ValidID(id string) bool { return idRe.MatchString(id) }
 // Part is one staged chunk: its number (1-based), its byte length and the md5
 // of its bytes.
 type Part struct {
-	N    int    `json:"n"`
-	Size int64  `json:"size"`
-	MD5  string `json:"md5"`
+	N    int   `json:"n"`
+	Size int64 `json:"size"`
+	// MD5 is of the part's bytes, empty for a part whose client declared a
+	// SHA-256: that one is kept instead (SHA256), and the bytes are hashed once.
+	MD5    string `json:"md5"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Manifest is the on-disk record of what is physically staged. It is the
@@ -127,6 +130,9 @@ type Manifest struct {
 	// GCs. So one area, two modes.
 	Variable bool   `json:"variable,omitempty"`
 	Parts    []Part `json:"parts"`
+	// For is what a variable-part upload is for, in its protocol's own words
+	// (CreateVariable). It is there after a restart, as the parts are.
+	For json.RawMessage `json:"for,omitempty"`
 	// The running digest (digest.go): a SHA-256 over parts 1..Hashed, saved
 	// as the hasher's state; RunBroken once a part did not continue it.
 	Hashed    int    `json:"hashed,omitempty"`
@@ -365,8 +371,8 @@ func (a *Area) Create(id string, totalSize, chunkSize int64, hash string) (*Mani
 
 // CreateVariable starts a staging directory whose parts may be any size —
 // the shape S3 multipart needs. See Manifest.Variable for why both modes live
-// in one area.
-func (a *Area) CreateVariable(id string) (*Manifest, error) {
+// in one area. what goes into Manifest.For; nil is nothing.
+func (a *Area) CreateVariable(id string, what json.RawMessage) (*Manifest, error) {
 	if !a.Enabled() {
 		return nil, errors.New("staging: no staging directory configured")
 	}
@@ -377,6 +383,7 @@ func (a *Area) CreateVariable(id string) (*Manifest, error) {
 		Version:   ManifestVersion,
 		ID:        id,
 		Variable:  true,
+		For:       what,
 		Parts:     []Part{},
 		CreatedAt: time.Now().UTC(),
 	}
@@ -536,7 +543,7 @@ func partPath(dir string, n int) string {
 func (a *Area) WritePart(id string, n int, r io.Reader, want int64) (*Manifest, error) {
 	// Land the bytes outside the lock: a chunk can take a while and a status
 	// poll must not queue behind it.
-	p, err := a.StagePart(id, n, r, want, false)
+	p, err := a.StagePart(id, n, r, want, false, nil)
 	if err != nil {
 		return nil, err
 	}

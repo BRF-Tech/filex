@@ -25,6 +25,10 @@ type FileLockStore interface {
 	// maxPerUser > 0 an account that already holds that many live locks gets
 	// ErrFileLockLimit.
 	TakeFileLock(ctx context.Context, l *model.FileLock, now int64, above []string, maxPerUser int) (*model.FileLock, error)
+	// HandFileLock is TakeFileLock in place of the lock id of the same
+	// storage, in one step: nobody gets in between. The old one is gone
+	// either way.
+	HandFileLock(ctx context.Context, id int64, l *model.FileLock, now int64, above []string) (*model.FileLock, error)
 	// FileLocksAt answers the live locks on exactly the paths of hashes.
 	FileLocksAt(ctx context.Context, storageID int64, hashes []string, now int64) ([]*model.FileLock, error)
 	// FileLocksIn answers every live lock of a storage.
@@ -201,8 +205,22 @@ func (p *FileLockSQL) inTheWay(ctx context.Context, l *model.FileLock, above []s
 }
 
 func (p *FileLockSQL) TakeFileLock(ctx context.Context, l *model.FileLock, now int64, above []string, maxPerUser int) (*model.FileLock, error) {
+	return p.takeFileLock(ctx, 0, l, now, above, maxPerUser)
+}
+
+func (p *FileLockSQL) HandFileLock(ctx context.Context, id int64, l *model.FileLock, now int64, above []string) (*model.FileLock, error) {
+	return p.takeFileLock(ctx, id, l, now, above, 0)
+}
+
+// takeFileLock writes l in place of the lock instead (0: of none).
+func (p *FileLockSQL) takeFileLock(ctx context.Context, instead int64, l *model.FileLock, now int64, above []string, maxPerUser int) (*model.FileLock, error) {
 	var there *model.FileLock
 	err := p.alone(ctx, l.StorageID, func(ctx context.Context) (err error) {
+		if instead != 0 {
+			if err := p.DeleteFileLock(ctx, instead); err != nil {
+				return err
+			}
+		}
 		if there, err = p.inTheWay(ctx, l, above, now); err != nil || there != nil {
 			return err
 		}

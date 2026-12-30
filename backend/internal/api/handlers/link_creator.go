@@ -69,6 +69,11 @@ func linkCreatorAllows(ctx context.Context, resolver *acl.Resolver, store db.Sto
 	need := perm.ShareLinks
 	if sh.IsDrop() {
 		need = perm.ShareUploadLinks
+		// What a file request takes is the creator's file, added there
+		// (files.create, the rule publicLinkRefusal asked at the mint).
+		if !set.AllowsAt(node.Path, perm.FilesCreate) {
+			return false
+		}
 	}
 	// ⚠ The level is read WITHOUT the app-plugin lock cap. A lock limits what
 	// may be done TO the file — a signed document is locked for good — not who
@@ -183,22 +188,19 @@ func linkMemberServed(keep func(string) bool, rel string) bool {
 	return keep == nil || keep(rel)
 }
 
-// linkCreatorBlocksName reports whether the link creator's role blocks a file
-// of this name (blocked_extensions) in the drop folder: a file request lands
-// in the creator's storage as the creator's file, so the creator's limits are
-// the ones that apply (the per-file size limit is already held against the
-// creator through quotastore.WithOwner). Returns the blocked extension, or "".
-func linkCreatorBlocksName(ctx context.Context, resolver *acl.Resolver, store db.Store, sh *model.Share, st *model.Storage, rel string) string {
-	if resolver == nil || store == nil || sh == nil || sh.CreatedBy == nil || *sh.CreatedBy <= 0 || st == nil {
-		return ""
-	}
-	creator, err := store.GetUser(ctx, *sh.CreatedBy)
-	if err != nil || creator == nil {
-		return ""
+// linkCreatorSetOn is the link creator's set on st, for the files a file
+// request takes: they land in the creator's storage as the creator's, so the
+// creator's rights are the ones that apply (the per-file size limit is already
+// held against the creator through quotastore.WithOwner). nil for a link with
+// no creator to ask (linkCreatorAllows says which).
+func linkCreatorSetOn(ctx context.Context, resolver *acl.Resolver, store db.Store, sh *model.Share, st *model.Storage) *acl.Set {
+	creator := ruledLinkCreator(ctx, resolver, store, sh)
+	if creator == nil || st == nil {
+		return nil
 	}
 	set, err := resolver.LoadSet(ctx, creator, st)
-	if err != nil || set == nil {
-		return ""
+	if err != nil {
+		return nil
 	}
-	return set.BlockedExtension(rel)
+	return set
 }

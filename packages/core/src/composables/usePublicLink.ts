@@ -32,6 +32,7 @@ import { captchaAnswerOf, type CaptchaFields, type CaptchaReply } from '../lib/c
 import { shareAppApi } from '../lib/shareAppApi';
 import { networkFailure, requestFailure, wordsIn } from '../lib/errorWords';
 import { putPart, sendParts } from '../lib/uploadParts';
+import { withDigest } from '../lib/partDigest';
 import type { CaptchaOutcome, CaptchaStore } from './useCaptcha';
 
 export type PublicStatus =
@@ -827,9 +828,9 @@ export function usePublicRequest(token: string, opts: PublicLinkOptions) {
           chunkSize: part.chunk_size || chunk,
           acked: 0,
           read: async (start, end) => new Blob([await file.slice(start, end).arrayBuffer()]),
-          put: async (blob, start, end) => {
+          put: async (blob, start, end, digest) => {
             const answer = await putPart({
-              url: link.url(`/upload/${id}`),
+              url: withDigest(link.url(`/upload/${id}`), digest),
               headers: headers({
                 'Content-Type': 'application/octet-stream',
                 'Content-Range': `bytes ${start}-${end - 1}/${file.size}`,

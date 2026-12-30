@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
+	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	_ "github.com/brf-tech/filex/backend/internal/db/drivers/mysql"
 	_ "github.com/brf-tech/filex/backend/internal/db/drivers/postgres"
@@ -879,4 +880,62 @@ func TestClaim_AnUnreadableRowDoesNotHoldTheQueue(t *testing.T) {
 	assert.Equal(t, ops.StatusOK, statusWithin(t, f.svc, good.ID, 4*time.Second).Status)
 	// Claimed again for a moment at every round, and put back.
 	assert.Eventually(t, func() bool { return rawStatus(t, sqlDB, bad.ID) == ops.StatusPending }, opsWait, time.Millisecond)
+}
+
+// The account's permissions are asked of an item before it begins
+// (SetPermissionGuard). One the stopped server had begun is finished: refusing
+// the rest of it would leave its folder in two places.
+func TestStop_WhatHadBegunIsNotAskedAgain(t *testing.T) {
+	for _, kind := range []string{ops.OpCopy, ops.OpMove, ops.OpDelete} {
+		t.Run(kind, func(t *testing.T) {
+			onRestart(t, func(t *testing.T, f *restartFixture) {
+				f.seedFolder(t, "src", abcd)
+				f.seedFolder(t, "to", nil)
+				f.svc.SetDeleteWorkers(1)
+				ctx := context.Background()
+				email, _ := testutil.SeedAdmin(t, f.store)
+				u, err := f.store.GetUserByEmail(ctx, email)
+				require.NoError(t, err)
+				dest := "to/"
+				if kind == ops.OpDelete {
+					dest = ""
+				}
+				op, err := f.svc.Submit(auth.WithUser(ctx, u), kind, f.st.ID, []string{"src", "late.txt"}, dest)
+				require.NoError(t, err)
+				f.drv.arm(2, false)
+				f.stopInside(t)
+				f.seed(t, "late.txt", "late")
+
+				var mu sync.Mutex
+				var asked []string
+				f.setup = func(s *ops.Service) {
+					s.SetPermissionGuard(func(context.Context, *ops.Op) func(src, dst string) error {
+						return func(src, dst string) error {
+							mu.Lock()
+							defer mu.Unlock()
+							asked = append(asked, src+">"+dst)
+							return errors.New("not yours")
+						}
+					})
+				}
+				end := f.restart(t, op.ID)
+				assert.Equal(t, ops.StatusPartial, end.Status, end.Error)
+				want := "late.txt>"
+				if kind != ops.OpDelete {
+					want += "to/late.txt"
+				}
+				assert.Equal(t, []string{want}, asked)
+				got := f.tree(t, false)
+				assert.Equal(t, "late", got["late.txt"])
+				if kind == ops.OpCopy {
+					assert.Equal(t, "aaaa-1", got["src/a.txt"])
+				} else {
+					assert.NotContains(t, got, "src/a.txt")
+				}
+				if kind != ops.OpDelete {
+					assert.Equal(t, "dddd-4", got["to/src/d.txt"])
+				}
+			})
+		})
+	}
 }

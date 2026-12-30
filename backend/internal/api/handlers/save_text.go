@@ -64,6 +64,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/editkind"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/keylock"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -347,7 +348,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 	}
 	// The editor has no key either: its text is not saved into an encrypted
 	// folder, over a file that lies there unencrypted included.
-	if refuseUpload(w, r, uploadRefusal(r.Context(), h.Store, h.askAbout(r.Context(), storageID, stRow), storageID, rel, []byte(*req.Content))) {
+	if refuseUpload(w, r, contentRefusal(r.Context(), h.Store, h.askAbout(r.Context(), storageID, stRow), drv, storageID, rel, strings.NewReader(*req.Content))) {
 		return
 	}
 	// This call predates writehook.BeforeOverwrite and still snapshots
@@ -389,7 +390,8 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if err := wr.Write(r.Context(), rel, bytes.NewReader(body), int64(len(body))); err != nil {
+	wctx, err := filesum.Write(r.Context(), wr, rel, bytes.NewReader(body), int64(len(body)))
+	if err != nil {
 		writeDriverErr(w, r, "write", err)
 		return
 	}
@@ -412,7 +414,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 		// old text searchable (search.ContentFingerprint prefers the etag).
 		size, etag, mtime := storage.Landed(r.Context(), drv, rel, int64(len(body)))
 		next = expectOf(size, mtime)
-		_ = h.Store.UpdateNodeMeta(r.Context(), existing.ID, size, existing.Mime, etag, mtime)
+		_ = h.Store.UpdateNodeMeta(wctx, existing.ID, size, existing.Mime, etag, mtime)
 		existing.Size = size
 		existing.Etag = etag
 		existing.BackendMtime = &mtime
@@ -446,7 +448,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 		}
 		lsize, etag, mtime := storage.Landed(r.Context(), drv, rel, int64(len(body)))
 		next = expectOf(lsize, mtime)
-		created, cerr := h.Store.CreateNode(r.Context(), &model.Node{
+		created, cerr := h.Store.CreateNode(wctx, &model.Node{
 			StorageID:    storageID,
 			ParentID:     parentID,
 			Name:         path.Base(clean),

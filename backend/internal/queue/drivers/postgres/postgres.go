@@ -13,9 +13,7 @@ package postgres
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,31 +87,11 @@ func (d *Driver) Close() error {
 
 // Enqueue inserts an op and returns its id.
 func (d *Driver) Enqueue(ctx context.Context, op queue.Op) (string, error) {
-	if op.Type == "" {
-		return "", errors.New("queue/postgres: op.Type required")
-	}
-	if op.MaxAttempts == 0 {
-		op.MaxAttempts = queue.DefaultMaxAttempts
-	}
-	if op.Status == "" {
-		op.Status = queue.StatusPending
+	body, err := queue.Fill("postgres", &op)
+	if err != nil {
+		return "", err
 	}
 	id := op.ID
-	if id == "" {
-		var err error
-		id, err = newID()
-		if err != nil {
-			return "", err
-		}
-	}
-	payload := op.Payload
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return "", fmt.Errorf("queue/postgres: marshal payload: %w", err)
-	}
 	// payload is JSONB; pass the marshalled bytes as a string and let
 	// the explicit ::jsonb cast on $3 perform the conversion. This
 	// keeps the wire format the same as every other JSONB INSERT in
@@ -541,14 +519,4 @@ func asNullTime(t *time.Time) sql.NullTime {
 		return sql.NullTime{}
 	}
 	return sql.NullTime{Time: *t, Valid: true}
-}
-
-// newID returns a 16-byte hex random string. Same shape as the sqlite
-// driver so an op id round-trips between drivers without re-encoding.
-func newID() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b[:]), nil
 }

@@ -15,8 +15,11 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 	"github.com/brf-tech/filex/backend/internal/versioning"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
@@ -26,6 +29,7 @@ import (
 func fullHistory(t *testing.T) *writeFixture {
 	t.Helper()
 	f := newWriteFixture(t)
+	dbtest.NoProtection(t, f.store)
 	for i := 1; i <= versioning.DefaultRetention; i++ {
 		f.write(t, writer(1, activity.Source{}), fmt.Sprintf("text %d", i))
 	}
@@ -181,4 +185,25 @@ func TestCopyAsVersion(t *testing.T) {
 	}
 	assert.Equal(t, "before", f.liveBody(t))
 	assert.Equal(t, []string{"before"}, f.bodies(t))
+}
+
+// A version from before the folder was encrypted is not brought back into it:
+// the file and the history stay as they were. An encrypted one is.
+func TestRestore_NothingReadableIntoAnEncryptedFolder(t *testing.T) {
+	ctx := context.Background()
+	f := newWriteFixture(t)
+	sealed := sealedtest.File("one", 40)
+	f.write(t, writer(1, activity.Source{}), sealed)
+	f.write(t, writer(1, activity.Source{}), sealedtest.File("two", 40))
+	require.NoError(t, os.WriteFile(filepath.Join(f.root, ".filex-e2e.json"), []byte(`{"v":2}`), 0o644))
+	require.Equal(t, []string{"before", sealed}, f.bodies(t))
+	vs, err := f.svc.List(ctx, f.node.ID)
+	require.NoError(t, err)
+
+	require.True(t, plaindoor.Refused(f.svc.Restore(ctx, f.node.ID, vs[1].ID, true)))
+	assert.Equal(t, sealedtest.File("two", 40), f.liveBody(t))
+	assert.Equal(t, []string{"before", sealed}, f.bodies(t))
+
+	require.NoError(t, f.svc.Restore(ctx, f.node.ID, vs[0].ID, true))
+	assert.Equal(t, sealed, f.liveBody(t))
 }

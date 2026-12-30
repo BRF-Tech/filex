@@ -91,3 +91,77 @@ func TestDAV_MoveKeepsADownloadRuleWhereItWas(t *testing.T) {
 	assert.Less(t, resp.StatusCode, 300, "a rename inside Locked: %s", bodyString(t, resp))
 	assert.FileExists(t, filepath.Join(root, "Locked", "secret-v2.txt"))
 }
+
+// A folder is asked at every file's own place where it lands, for a COPY and a
+// MOVE alike, before anything is written (protoperm.TreeLandingRefused).
+func TestDAV_AFolderIsAskedWhereItsFilesLand(t *testing.T) {
+	ha, root := permHarness(t)
+	ctx := context.Background()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "box", "Closed"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "box", "a.txt"), []byte("a"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "box", "Closed", "in.txt"), []byte("in"), 0o644))
+	st, err := ha.store.GetStorageByName(ctx, "depo")
+	require.NoError(t, err)
+	u, err := ha.store.GetUserByEmail(ctx, permUser)
+	require.NoError(t, err)
+	rule, err := ha.store.CreatePermissionRule(ctx, &model.PermissionRule{
+		Name: "Shut there", Enabled: true,
+		Permissions: perm.Standard.Strings(),
+		Effects:     map[string]string{string(perm.FilesCreate): model.PermDeny, string(perm.FilesRename): model.PermDeny, string(perm.FilesMove): model.PermDeny},
+		Conditions:  model.PermRuleConditions{StorageIDs: []int64{st.ID}, Paths: []string{"crate/Closed"}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, ha.store.SetUserCustomRole(ctx, u.ID, rule.ID))
+	perm.Invalidate()
+	t.Cleanup(perm.Invalidate)
+
+	for _, method := range []string{"COPY", "MOVE"} {
+		resp := ha.req(t, method, "/dav/depo/box", permUser, permPass, "", map[string]string{"Destination": "/dav/depo/crate", "Depth": "infinity"})
+		assert.Equal(t, http.StatusForbidden, resp.StatusCode, "%s: %s", method, bodyString(t, resp))
+		assert.NoDirExists(t, filepath.Join(root, "crate"), method)
+	}
+	resp := ha.req(t, "MOVE", "/dav/depo/box", permUser, permPass, "", map[string]string{"Destination": "/dav/depo/chest"})
+	assert.Less(t, resp.StatusCode, 300, "a name the role leaves alone: %s", bodyString(t, resp))
+}
+
+// DELETE and MOVE take a folder with what is in it, and so does the DELETE a
+// MOVE or a COPY makes of the folder it replaces (protoperm.TreeRefused).
+func TestDAV_AFolderLeavesWithNothingThatMayNot(t *testing.T) {
+	ha, root := permHarness(t)
+	ctx := context.Background()
+	for _, dir := range []string{"box/Closed", "new", "open"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, filepath.FromSlash(dir), "in.txt"), []byte("in"), 0o644))
+	}
+	st, err := ha.store.GetStorageByName(ctx, "depo")
+	require.NoError(t, err)
+	u, err := ha.store.GetUserByEmail(ctx, permUser)
+	require.NoError(t, err)
+	rule, err := ha.store.CreatePermissionRule(ctx, &model.PermissionRule{
+		Name: "Kept there", Enabled: true,
+		Permissions: perm.Standard.Strings(),
+		Effects:     map[string]string{string(perm.FilesDelete): model.PermDeny, string(perm.FilesRename): model.PermDeny, string(perm.FilesMove): model.PermDeny},
+		Conditions:  model.PermRuleConditions{StorageIDs: []int64{st.ID}, Paths: []string{"box/Closed"}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, ha.store.SetUserCustomRole(ctx, u.ID, rule.ID))
+	perm.Invalidate()
+	t.Cleanup(perm.Invalidate)
+
+	for _, c := range []struct{ method, path, dest string }{
+		{"DELETE", "/dav/depo/box", ""},
+		{"MOVE", "/dav/depo/box", "/dav/depo/crate"},
+		{"MOVE", "/dav/depo/new", "/dav/depo/box"},
+		{"COPY", "/dav/depo/new", "/dav/depo/box"},
+	} {
+		h := map[string]string{"Depth": "infinity"}
+		if c.dest != "" {
+			h["Destination"] = c.dest
+		}
+		resp := ha.req(t, c.method, c.path, permUser, permPass, "", h)
+		assert.Equal(t, http.StatusForbidden, resp.StatusCode, "%s %s: %s", c.method, c.path, bodyString(t, resp))
+		assert.FileExists(t, filepath.Join(root, "box", "Closed", "in.txt"), c.method)
+	}
+	resp := ha.req(t, "DELETE", "/dav/depo/open", permUser, permPass, "", nil)
+	assert.Less(t, resp.StatusCode, 300, "a folder the role leaves alone: %s", bodyString(t, resp))
+}

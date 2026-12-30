@@ -46,6 +46,7 @@ import (
 	syncpkg "github.com/brf-tech/filex/backend/internal/sync"
 	"github.com/brf-tech/filex/backend/internal/tenantstore"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/wasmfixture"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
 )
 
@@ -144,7 +145,7 @@ func newAsFixDeps(t *testing.T, mut func(cfg *config.Config), withDeps func(d *a
 		mut(&cfg)
 	}
 	resolver := func(id int64) (storage.Driver, error) { return nil, fmt.Errorf("unknown storage %d", id) }
-	reg, err := wasmplugin.New(wasmplugin.Options{
+	reg, err := wasmplugin.New(wasmplugin.Options{CacheDir: wasmfixture.CacheDir(t),
 		Store: store, Dir: filepath.Join(t.TempDir(), "app-plugins"),
 		SecretKey: "0123456789abcdef0123456789abcdef", StorageResolver: resolver,
 		LoopbackSources: true, GitHubRawBase: gh.srv.URL,

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/assistant"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/queue"
 	"github.com/brf-tech/filex/backend/internal/syspath"
@@ -365,7 +365,7 @@ func (s *Service) Allowed(ctx context.Context, n *model.Node) bool {
 		return false
 	}
 	// A failed lookup is not "not encrypted".
-	_, encrypted, err := e2e.FindRootOrErr(ctx, s.store, n.StorageID, path.Dir("/"+strings.Trim(n.Path, "/")))
+	_, encrypted, err := e2e.FindRootOrErr(ctx, s.store, n.StorageID, leafname.Folder(n.Path))
 	return err == nil && !encrypted
 }
 

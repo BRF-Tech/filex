@@ -145,6 +145,9 @@ const props = withDefaults(
     /** A tick column that selects (issue #26). */
     selectable?: boolean;
     isSelected?: (row: any) => boolean;
+    /** May this row be ticked? A row that may not draws no tick at all, so
+     *  nothing offers what cannot be done. Default: every row. */
+    isSelectable?: (row: any) => boolean;
     /**
      * CONTROLLED sort: pass it (null = "no sort") and handle `sort`; the
      * caller orders the rows (a server, or the explorer's sort store). Leave
@@ -190,6 +193,7 @@ const props = withDefaults(
     empty: undefined,
     ariaLabel: undefined,
     isSelected: undefined,
+    isSelectable: undefined,
     sort: undefined,
     sortClosed: undefined,
     groups: undefined,
@@ -828,6 +832,14 @@ function keyOf(row: any, i: number): string | number {
   if (typeof props.rowKey === 'function') return props.rowKey(row);
   if (props.rowKey) return row?.[props.rowKey] as string | number;
   return i;
+}
+
+function tickable(row: any): boolean {
+  return props.isSelectable ? props.isSelectable(row) : true;
+}
+
+function onCheck(row: any, ev: MouseEvent) {
+  if (tickable(row)) emit('check-click', row, ev);
 }
 
 function selected(row: any): boolean {
@@ -1507,7 +1519,7 @@ defineExpose({ store, layout, pinLead, stacked, revealKey });
             :class="rowClasses(item.row, item.ord)"
             role="row"
             :style="tableStyle"
-            :aria-selected="selectable ? (selected(item.row) ? 'true' : 'false') : undefined"
+            :aria-selected="selectable && tickable(item.row) ? (selected(item.row) ? 'true' : 'false') : undefined"
             :aria-rowindex="virtual ? item.ord + 2 : undefined"
             v-bind="rowAttrs ? rowAttrs(item.row) : {}"
             @click="onRowClick(item.row, $event)"
@@ -1530,10 +1542,10 @@ defineExpose({ store, layout, pinLead, stacked, revealKey });
               class="fe-list__col fe-list__col--check"
               role="gridcell"
               data-fe-control
-              @click.stop="emit('check-click', item.row, $event)"
+              @click.stop="onCheck(item.row, $event)"
               @dblclick.stop
             >
-              <ItemCheck :on="selected(item.row)" :label="cellText(item.row, store.lead)" />
+              <ItemCheck v-if="tickable(item.row)" :on="selected(item.row)" :label="cellText(item.row, store.lead)" />
             </div>
             <div :class="colClass(store.lead)" role="gridcell" :style="colStyle(store.lead)" :title="$slots[`cell-${store.lead}`] ? undefined : cellTitle(item.row, store.lead)">
               <slot :name="`cell-${store.lead}`" :row="item.row" :value="cellValue(item.row, store.lead)">

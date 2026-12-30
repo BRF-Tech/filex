@@ -8,6 +8,7 @@
 
 import { ref, type Ref } from 'vue';
 import { RealtimeClient, type PresenceUser, type PresenceMessage, type AppUpdatedMessage, type VaultMessage } from '../lib/realtime';
+import { E2eLive, type E2eLiveEvents } from '../lib/e2eLive';
 import { burstDebounce } from '../lib/burstDebounce';
 import { announceAppUpdated } from '../lib/appUpdates';
 import { invalidatePluginActions } from './usePluginActions';
@@ -37,7 +38,13 @@ export interface AccessNews {
 
 export function useRealtime(
   api: RealtimeApi,
-  opts: { reload: () => void; onVault?: (msg: VaultMessage) => void; onAccess?: (news: AccessNews) => void },
+  opts: {
+    reload: () => void;
+    onVault?: (msg: VaultMessage) => void;
+    onAccess?: (news: AccessNews) => void;
+    /** #630 - what the other computers in the encrypted folders open here say. */
+    e2e?: E2eLiveEvents;
+  },
 ) {
   const presenceUsers: Ref<PresenceUser[]> = ref([]);
   const connected = ref(false);
@@ -58,6 +65,14 @@ export function useRealtime(
     maxWait: RELOAD_MAX_WAIT_MS,
   });
   let pollTimer: ReturnType<typeof setInterval> | null = null;
+  const e2e = new E2eLive(
+    {
+      joinE2e: (root) => client?.joinE2e(root),
+      leaveE2e: (root) => client?.leaveE2e(root),
+      sendE2eNote: (root, note) => client?.sendE2eNote(root, note) ?? false,
+    },
+    opts.e2e ?? { note: () => undefined, missed: () => undefined, otherKey: () => undefined },
+  );
 
   function onPresence(msg: PresenceMessage): void {
     // Ignore late frames for a folder we've already navigated away from.
@@ -94,9 +109,13 @@ export function useRealtime(
         onAppUpdated,
         onVault: (msg) => opts.onVault?.(msg) /* wiring:e2 vault */,
         onAccessChanged: (ev) => opts.onAccess?.({ all: ev.all, resync: false }) /* #196 */,
+        onE2eJoined: (msg) => e2e.joined(msg),
+        onE2eLeft: (msg) => e2e.left(msg),
+        onE2eNote: (msg) => void e2e.take(msg),
         onFallback,
         onStatus: (c) => {
           connected.value = c;
+          if (!c) e2e.offline();
           if (c && everConnected) opts.onAccess?.({ all: false, resync: true });
           if (c) everConnected = true;
         },
@@ -120,11 +139,12 @@ export function useRealtime(
       clearInterval(pollTimer);
       pollTimer = null;
     }
+    e2e.closeAll();
     client?.close();
     client = null;
     everConnected = false;
     degraded.value = false;
   }
 
-  return { presenceUsers, connected, degraded, start, subscribe, setFocus, stop };
+  return { presenceUsers, connected, degraded, e2e, start, subscribe, setFocus, stop };
 }

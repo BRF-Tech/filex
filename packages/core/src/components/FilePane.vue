@@ -247,7 +247,7 @@ const props = withDefaults(
      *  a resting pointer. Absent: on. The cards follow the listing, which
      *  sends no `preview` while they are off. */
     folderPreviews?: boolean;
-    keepBadgeFor?: (n: FileNode) => 'kept' | 'syncing' | 'cloud' | 'partial' | null;
+    keepBadgeFor?: (n: FileNode) => 'kept' | 'syncing' | 'cloud' | 'partial' | 'waiting' | null;
     starredIds?: Set<number>;
     /** Stars the person just toggled (id -> starred), until the next answer
      *  says it itself. The pane's own rows carry `starred` (task #207). */
@@ -657,16 +657,22 @@ const paneSubfolders = computed(() =>
  * of a habitual double-click lands on whatever the NEW listing put under the
  * pointer (the folder already opened on the first click). Without this guard
  * that click would open a row the user never aimed at — or tick its box — and
- * a file would open twice (two viewer tabs). */
+ * a file would open twice (two viewer tabs).
+ *
+ * ⚠ Measured between the CLICKS (ClickMod.at), not between the runs of this
+ * code: a page busy drawing the new listing handled the second click 600 ms
+ * after the first one, though it had been made 250 ms after it, and opened the
+ * row under the pointer. */
 const OPEN_GUARD_MS = 500;
-let openedAt = 0;
+let openedAt = -Infinity;
 
-function withinOpenGuard(): boolean {
-  return Date.now() - openedAt < OPEN_GUARD_MS;
+function withinOpenGuard(at: number): boolean {
+  return at - openedAt < OPEN_GUARD_MS;
 }
 
 function onViewClick(n: FileNode, mod: ClickMod) {
-  if (withinOpenGuard()) return;
+  const at = mod.at ?? performance.now();
+  if (withinOpenGuard(at)) return;
   /* The checkbox is the one click that always reaches the selection — issue
    * #26's rule, kept on every device and in either open mode. A shift-tick
    * still extends the range; a plain tick toggles (ctrl: true). */
@@ -681,7 +687,7 @@ function onViewClick(n: FileNode, mod: ClickMod) {
    * click SELECT and leaves opening to onViewDbl. issue #26's "any click
    * opens" is `openTrigger: 'single'`. */
   if (mod.touch || props.openTrigger === 'single') {
-    openedAt = Date.now();
+    openedAt = at;
     onRowOpen(n);
     return;
   }
@@ -689,9 +695,9 @@ function onViewClick(n: FileNode, mod: ClickMod) {
   emit('click-row', n, { ctrl: mod.ctrl, shift: mod.shift });
 }
 
-function onViewDbl(n: FileNode) {
-  if (withinOpenGuard()) return;
-  openedAt = Date.now();
+function onViewDbl(n: FileNode, ev: MouseEvent) {
+  if (withinOpenGuard(ev.timeStamp)) return;
+  openedAt = ev.timeStamp;
   onRowOpen(n);
 }
 

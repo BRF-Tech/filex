@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 )
 
@@ -80,6 +81,9 @@ const (
 const (
 	ClientWebDAV = "webdav"
 	ClientMount  = "mount"
+	// ClientCoEdit is an editing session (internal/coedit): one lock for all
+	// of its writers, in the name of one of them.
+	ClientCoEdit = "coedit"
 )
 
 var (
@@ -114,8 +118,7 @@ func At(storage int64, rel string) Place {
 func (p Place) above() []string {
 	var out []string
 	for rel := p.Rel; rel != ""; {
-		i := strings.LastIndexByte(rel, '/')
-		rel = rel[:max(i, 0)]
+		rel = leafname.Folder(rel)
 		out = append(out, model.FileLockHash(rel))
 	}
 	return out
@@ -222,6 +225,34 @@ func (s *Service) Take(ctx context.Context, now time.Time, w Want) (string, *mod
 	s.prune(ctx, now)
 	s.tell(l)
 	return token, l, nil
+}
+
+// Hand gives the live lock l over: to another holder, or to the same file's
+// new name in the same storage. In one step, so that nobody else gets the file
+// in between. *LockedError when another lock is in the new one's way; l is
+// gone then too.
+func (s *Service) Hand(ctx context.Context, now time.Time, l *model.FileLock, w Want) (*model.FileLock, error) {
+	if w.Storage != l.StorageID {
+		return nil, errors.New("a lock is handed over inside one storage")
+	}
+	if len([]rune(w.Rel)) > maxRel {
+		return nil, ErrPathTooLong
+	}
+	token, err := NewToken()
+	if err != nil {
+		return nil, err
+	}
+	next := s.row(w, token, now, CapLease(w.For))
+	there, err := s.store.HandFileLock(ctx, l.ID, next, now.UnixMilli(), w.above())
+	if err != nil {
+		return nil, err
+	}
+	s.tell(l)
+	if there != nil {
+		return nil, &LockedError{Lock: there}
+	}
+	s.tell(next)
+	return next, nil
 }
 
 func (s *Service) take(ctx context.Context, now time.Time, w Want, token string, lease time.Duration, limit int) (*model.FileLock, error) {

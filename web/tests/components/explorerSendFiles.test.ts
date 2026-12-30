@@ -104,7 +104,7 @@ async function explorer(perFolder = false, config: Record<string, unknown> = {})
 }
 /** The explorer's own state: what a click in it would change. */
 const screen = (w: VueWrapper) =>
-  (w.vm.$ as unknown as { setupState: { load(p: string): Promise<void>; uploadDrop(s: unknown[], to: string): Promise<void>; currentPath: string; loading: boolean; toast: { message: string } | null; hostBodyState: string; opsCenter: { active: { value: Array<{ name: string; errorDetail: string | null }> } } } }).setupState;
+  (w.vm.$ as unknown as { setupState: { load(p: string): Promise<void>; uploadDrop(s: unknown[], to: string, dropped?: File[]): Promise<void>; currentPath: string; loading: boolean; toast: { message: string } | null; hostBodyState: string; opsCenter: { active: { value: Array<{ name: string; errorDetail: string | null }> } } } }).setupState;
 const settle = async (ms = 30) => {
   await new Promise((r) => setTimeout(r, ms));
   await flushPromises();
@@ -175,6 +175,20 @@ describe('sendFiles(send)', () => {
     expect(sent).toEqual([{ to: 'docs://Inbox', name: 'a.txt' }]);
   });
 
+  it('tells the host whether the folder encrypts, and sends nothing when the host was told no', async () => {
+    const w = await explorer(true);
+    const load = vi.fn(async (_to: { encrypted: boolean }) => null);
+    const done = w.vm.sendFiles(send({ load }));
+    await settle();
+    pick(w, 'docs://Inbox');
+    expect(await done).toBe('cancelled');
+    expect(load).toHaveBeenCalledWith({ encrypted: false });
+    expect(sent).toEqual([]);
+    expect(unsent(w), 'the person chose this: nothing failed').toEqual([]);
+    await settle();
+    expect(picker(w).props('open')).toBe(false);
+  });
+
   it('puts every file under the chosen folder while the person browses elsewhere', async () => {
     const w = await explorer();
     const reading = gate();
@@ -242,7 +256,7 @@ describe('sendFiles(send)', () => {
   it('asks again what is to be sent when it had to wait for another send', async () => {
     const w = await explorer();
     const reading = gate();
-    const first = w.vm.sendFiles(send({ load: async () => { await reading.shut; return send().load(); } }));
+    const first = w.vm.sendFiles(send({ load: async () => { await reading.shut; return send().load({ encrypted: false }); } }));
     await settle();
     pick(w, 'docs://Inbox');
     await settle();
@@ -354,5 +368,54 @@ describe('a host with an upload of its own (config.startUpload)', () => {
       expect(sent.map((s) => s.name)).toEqual(takes ? [] : ['a.txt', 'b.txt']);
       w.unmount();
     }
+  });
+});
+
+// A drop and the Upload button ask the host first where files would be stored
+// for everybody to read (the desktop app: what an encrypted folder holds).
+describe('config.confirmUpload', () => {
+  const drop = (w: VueWrapper, to: string, name = 'Plan.txt') =>
+    screen(w).uploadDrop([{ kind: 'file', file: file(name) }], to, [file(name)]);
+
+  it('a drop goes up on a yes, and nothing of it on a no or a failure', async () => {
+    for (const [answer, goes] of [[true, true], [false, false], [new Error('gone'), false]] as const) {
+      sent = [];
+      const asked: string[][] = [];
+      const w = await explorer(false, {
+        confirmUpload: async (files: File[]) => {
+          asked.push(files.map((f) => f.name));
+          expect(sent).toEqual([]);
+          if (answer instanceof Error) throw answer;
+          return answer;
+        },
+      });
+      await drop(w, 'docs://Inbox');
+      await settle();
+      expect(asked).toEqual([['Plan.txt']]);
+      expect(sent).toEqual(goes ? [{ to: 'docs://Inbox', name: 'Plan.txt' }] : []);
+      w.unmount();
+    }
+  });
+
+  it('a picked file is asked about too', async () => {
+    const confirmUpload = vi.fn(async () => false);
+    const w = await explorer(false, { confirmUpload });
+    const input = w.find('input[type="file"]');
+    Object.defineProperty(input.element, 'files', { value: [file('a.txt')], configurable: true });
+    await input.trigger('change');
+    await settle();
+    expect(confirmUpload).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
+  });
+
+  it('nobody is asked for an encrypted folder, nor for what the host sends', async () => {
+    folders['docs://Safe'] = { e2e_root: 'docs://Safe' };
+    const confirmUpload = vi.fn(async () => false);
+    const w = await explorer(false, { confirmUpload });
+    await drop(w, 'docs://Safe');
+    expect(await w.vm.uploadFiles([file('b.txt')], 'docs://Inbox')).toBe(true);
+    await settle();
+    expect(confirmUpload).not.toHaveBeenCalled();
+    expect(sent.map((s) => s.to)).toEqual(['docs://Inbox']);
   });
 });

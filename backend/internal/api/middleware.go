@@ -113,7 +113,7 @@ const managerPath = "/api/files/manager"
 // Mutate (POST). A value outside this set is logged as "other", never as
 // itself: it is whatever the caller typed.
 var managerVerbs = map[string]bool{
-	"index": true, "subfolders": true, "changes": true, "search": true, "preview": true, "download": true,
+	"index": true, "subfolders": true, "changes": true, "search": true, "preview": true, "download": true, "file": true,
 	"newfolder": true, "newfile": true, "rename": true, "rename-preview": true, "rename-batch": true, "rename-undo": true, "move": true, "delete": true, "upload": true, "allowed": true,
 }
 

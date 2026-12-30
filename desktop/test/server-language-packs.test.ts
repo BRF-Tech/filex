@@ -14,7 +14,7 @@ test('the desktop initializes the same registry the bundled explorer reads befor
   assert.match(wc, /import \{ loadLocales as sourceLoadLocales \} from '\.\.\/\.\.\/core\/src\/lib\/uiLocales';/);
   assert.match(wc, /export const loadLocales: typeof coreLoadLocales = sourceLoadLocales;/);
   const mount = html.slice(html.indexOf('async function mountExplorer(account)'));
-  assert.match(mount, /await filexWc\.loadLocales\?\.\(\{ base: account\.serverUrl, timeoutMs: 10000 \}\);\s*if \(mountedFor !== account\.id\) return;/);
+  assert.match(mount, /await filexWc\.loadLocales\?\.\(\{ base: account\.serverUrl, timeoutMs: 10000, kept: keptLanguage \? \[keptLanguage\] : \[\] \}\);\s*if \(mountedFor !== account\.id\) return;/);
   assert.ok(mount.indexOf('await filexWc.loadLocales') < mount.indexOf('window.filexApp.storages'));
   assert.doesNotMatch(html, /locale: LANG,/);
 });
@@ -23,20 +23,24 @@ test('the language list cannot hold the window on "connecting": it is asked with
   const mount = html.slice(html.indexOf('async function mountExplorer(account)'));
   const stmt = /await filexWc\.loadLocales\?\.\([^;]*\);/.exec(mount);
   assert.ok(stmt, 'the loadLocales statement');
-  const run = (filexWc: Record<string, unknown>) =>
+  const run = (filexWc: Record<string, unknown>, keptLanguage: unknown = null) =>
     vm.runInContext(`(async () => { ${stmt[0]} return 'mounted'; })()`, vm.createContext({
       filexWc,
+      keptLanguage,
       account: { serverUrl: 'https://files.example' },
     })) as Promise<string>;
   // A development tree whose app/filex.js predates loadLocales: no TypeError.
   assert.equal(await run({}), 'mounted');
   // The limit reaches the loader (core gives up on the list after it and
   // answers with the built-in languages - web/tests/lib/explorerLocale.test.ts).
-  let asked: { base?: string; timeoutMs?: number } | undefined;
-  assert.equal(await run({ loadLocales: async (o: typeof asked) => { asked = o; return []; } }), 'mounted');
+  let asked: { base?: string; timeoutMs?: number; kept?: unknown[] } | undefined;
+  const german = { code: 'de' };
+  assert.equal(await run({ loadLocales: async (o: typeof asked) => { asked = o; return []; } }, german), 'mounted');
   // (Field by field: the object was made in the vm's realm.)
   assert.equal(asked?.base, 'https://files.example');
   assert.equal(asked?.timeoutMs, 10000);
+  // And the account's language as it was last read, for a server that is away.
+  assert.equal(asked?.kept?.[0], german);
 });
 
 test('pack language changes update both components even when native chrome stays English', () => {

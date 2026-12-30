@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // adminTool calls one admin_* tool and unpacks its {status, result}.
@@ -62,6 +63,7 @@ func TestAIAdminGaps_StorageSyncRescansOneFolder(t *testing.T) {
 // tools run as jobs of the operations queue, as the panel's Trash page asks.
 func TestAIAdminGaps_TrashRestoreAndPurgeQueue(t *testing.T) {
 	f := newDoorFix(t)
+	dbtest.NoProtection(t, f.Store)
 	adm := testutil.NewAPIToken(t, f.Store, f.AdminID, "read,write,mcp,admin")
 	f.put(t, f.Tok, "main://docs/geri.txt", "geri")
 	f.put(t, f.Tok, "main://docs/yok.txt", "yok")

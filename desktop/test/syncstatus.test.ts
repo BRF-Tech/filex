@@ -495,3 +495,16 @@ test('the items synced here under another name are the last full pass\'s list', 
   feed(st, { event: 'note', pair: 'pair-1', code: 'pass.skipped', params: { count: 1 }, message: 'x' });
   assert.deepEqual(pairView(st, 'pair-1').renamed, []);
 });
+
+test('an error the person can lift says so, until a pass went through or another error came', () => {
+  const st = newStatus('acc');
+  const say = (params: Record<string, unknown>) => absorbEvent(st, ev({ event: 'error', pair: 'pair-1', message: 'Not synced', params }));
+  say({ path: '/mnt/share', can_allow: true });
+  assert.equal(pairView(st, 'pair-1').canAllow, true);
+  say({ path: '/mnt/share', can_allow: false });
+  assert.equal(pairView(st, 'pair-1').canAllow, undefined);
+  say({ can_allow: true });
+  absorbEvent(st, ev({ event: 'pass', pair: 'pair-1', message: 'already in step', params: { failed: 0 } }));
+  assert.equal(pairView(st, 'pair-1').canAllow, undefined);
+  assert.equal(pairView(st, 'pair-1').error, null);
+});

@@ -49,7 +49,8 @@ async function clickText(re) {
         const r = e.getBoundingClientRect();
         return r.width > 0 && r.height > 0;
       })
-      .find((e) => rx.test((e.textContent || '').trim()));
+      // A toolbar button may be its icon alone: its name is the label then.
+      .find((e) => rx.test((e.textContent || '').trim()) || rx.test(e.getAttribute('aria-label') || e.title || ''));
     el?.click();
     return !!el;
   }, { s: re.source, f: re.flags });

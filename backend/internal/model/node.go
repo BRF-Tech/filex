@@ -30,18 +30,25 @@ const (
 // are: a row that may not tell its dates (handlers/openable_sizes.go) says
 // none rather than year 1.
 type Node struct {
-	ID           int64      `json:"id"`
-	StorageID    int64      `json:"storage_id"`
-	ParentID     *int64     `json:"parent_id,omitempty"`
-	Name         string     `json:"name"`
-	Path         string     `json:"path"`
-	PathHash     string     `json:"path_hash"`
-	StorageKey   string     `json:"storage_key,omitempty"`
-	Type         NodeType   `json:"type"`
-	Size         int64      `json:"size"`
-	Mime         string     `json:"mime,omitempty"`
-	Etag         string     `json:"etag,omitempty"`
-	SHA256       string     `json:"sha256,omitempty"`
+	ID         int64    `json:"id"`
+	StorageID  int64    `json:"storage_id"`
+	ParentID   *int64   `json:"parent_id,omitempty"`
+	Name       string   `json:"name"`
+	Path       string   `json:"path"`
+	PathHash   string   `json:"path_hash"`
+	StorageKey string   `json:"storage_key,omitempty"`
+	Type       NodeType `json:"type"`
+	Size       int64    `json:"size"`
+	Mime       string   `json:"mime,omitempty"`
+	Etag       string   `json:"etag,omitempty"`
+	// SHA256 is the digest of the file's bytes as they are on the storage (of
+	// the ciphertext, for an encrypted file), and only while they are the
+	// content it was recorded for (SettleDigest).
+	SHA256 string `json:"sha256,omitempty"`
+	// SHA256State says why SHA256 is empty on a file: DigestNone or
+	// DigestOutdated. Empty with a digest, and on anything but a file. Set by
+	// the store when it reads the row.
+	SHA256State  string     `json:"sha256_state,omitempty"`
 	BackendMtime *time.Time `json:"backend_mtime,omitempty"`
 	DBMtime      time.Time  `json:"db_mtime,omitzero"`
 	SyncState    SyncState  `json:"sync_state"`
@@ -216,6 +223,14 @@ type NodeVersion struct {
 	Etag       string    `json:"etag,omitempty"`
 	SHA256     string    `json:"sha256,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
+	// HoldUntil (unix seconds) keeps the version until then whatever the
+	// retention says: a run of internal/rewind replaced its content.
+	HoldUntil *int64 `json:"hold_until,omitempty"`
+}
+
+// Held reports whether the version may not be trimmed yet.
+func (v *NodeVersion) Held(now time.Time) bool {
+	return v != nil && v.HoldUntil != nil && *v.HoldUntil > now.Unix()
 }
 
 // NameMatch is what a search without the index asks the database for: the
@@ -237,6 +252,38 @@ type NameMatch struct {
 	// rest — shorter names first within a tier, then by name. Folded like
 	// Words. "" orders by name.
 	Prefer string
+}
+
+const (
+	// DigestNone: no SHA-256 was ever recorded for the file. filex did not
+	// write it, or wrote it before it kept one.
+	DigestNone = "none"
+	// DigestOutdated: the file changed outside filex after its SHA-256 was
+	// recorded, and the new content has not been read.
+	DigestOutdated = "outdated"
+	// DigestOutdatedMark is what nodes.hashed_etag holds for such a row once
+	// its metadata was updated (db.OutdatedDigestSQL). No content fingerprint
+	// looks like it: those are etags or "<size>:<mtime>".
+	DigestOutdatedMark = "outdated"
+)
+
+// SettleDigest keeps the digest just read from the row only when it belongs
+// to the content the row describes now: fingerprint is what it was recorded
+// for (nodes.hashed_etag). Otherwise the digest is dropped and SHA256State
+// says which of the two reasons it is.
+func (n *Node) SettleDigest(fingerprint string) {
+	if n.SHA256 != "" && fingerprint == n.ContentFingerprint() {
+		return
+	}
+	outdated := n.SHA256 != "" || fingerprint == DigestOutdatedMark
+	n.SHA256 = ""
+	switch {
+	case n.Type != NodeTypeFile:
+	case outdated:
+		n.SHA256State = DigestOutdated
+	default:
+		n.SHA256State = DigestNone
+	}
 }
 
 // MatchesContent checks a fresh driver stat before reusing a catalogue digest.

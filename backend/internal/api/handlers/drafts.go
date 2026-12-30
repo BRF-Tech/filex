@@ -46,6 +46,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/drafts"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/perm"
@@ -321,14 +322,15 @@ func (h *Manager) CreateDraft(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	size := int64(len(plan.blob))
-	if err := plan.wr.Write(ctx, rel, bytes.NewReader(plan.blob), size); err != nil {
+	wctx, err := filesum.Write(ctx, plan.wr, rel, bytes.NewReader(plan.blob), size)
+	if err != nil {
 		slog.Warn("draft create failed",
 			slog.Int64("storage", st.ID), slog.String("type", plan.ty.Ext), slog.String("reason", err.Error()))
 		writeDriverErr(w, r, "write", err)
 		return
 	}
 	sy := protocolsync.New(h.Store, h.Index, nil, writehook.OriginManager)
-	node, _, ok := sy.WriteRows(ctx, st, rel, size, plan.ty.MIME)
+	node, _, ok := sy.WriteRows(wctx, st, rel, size, plan.ty.MIME)
 	var d *model.Draft
 	if ok {
 		d, err = h.Store.CreateDraft(ctx, &model.Draft{

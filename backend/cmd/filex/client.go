@@ -110,7 +110,7 @@ func authHint(err error) error {
 
 // clientCmd builds the `filex client` tree:
 //
-//	filex client login|ls|upload|download|mkdir|rm|mv|cp|search|share|trash|versions|tag|actions|run|archive|plugins
+//	filex client login|logout|ls|upload|download|mkdir|rm|mv|cp|search|share|trash|versions|tag|actions|run|archive|plugins
 func clientCmd() *cobra.Command {
 	opts := &clientOpts{}
 	c := &cobra.Command{
@@ -130,6 +130,7 @@ func clientCmd() *cobra.Command {
 
 	c.AddCommand(
 		clientLoginCmd(opts),
+		clientLogoutCmd(opts),
 		clientLsCmd(opts),
 		clientUploadCmd(opts),
 		clientDownloadCmd(opts),
@@ -375,6 +376,7 @@ func clientUploadCmd(opts *clientOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			warnReadable(cmd, api, args[0], args[1], recursive)
 			if recursive {
 				return runUploadTree(cmd, api, opts, args[0], args[1])
 			}

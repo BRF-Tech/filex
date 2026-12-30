@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { loginAs } from '../helpers/auth';
+import { readWebPrefs, restoreWebPrefs } from '../helpers/prefs';
 import { dropStorageByName, seedLocalStorage, storageRoot } from '../helpers/seed';
 
 const STORE = `e2e-fill-${Date.now()}`;
@@ -132,6 +133,10 @@ test('the tour opens in the account’s language, not in the browser’s first',
     localStorage.removeItem('filex.tourDone');
     localStorage.removeItem('filex.embed.locale');
   });
+  // The account may have been offered the tour by a spec before this one: it
+  // depends on which specs share the server (a shard).
+  const { tour: _seen, ...prefs } = await readWebPrefs(page.request);
+  await restoreWebPrefs(page.request, prefs);
   // The account speaks Turkish and answers later than the tour would open.
   await page.route('**/api/auth/me', async (route) => {
     const res = await route.fetch();

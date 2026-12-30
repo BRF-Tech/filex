@@ -58,6 +58,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/onlyoffice"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/plainmark"
 	"github.com/brf-tech/filex/backend/internal/plugin"
 	"github.com/brf-tech/filex/backend/internal/pluginreq"
 	"github.com/brf-tech/filex/backend/internal/printframe"
@@ -69,6 +70,8 @@ import (
 	"github.com/brf-tech/filex/backend/internal/realtime"
 	"github.com/brf-tech/filex/backend/internal/replica"
 	"github.com/brf-tech/filex/backend/internal/returnto"
+	"github.com/brf-tech/filex/backend/internal/rewind"
+	"github.com/brf-tech/filex/backend/internal/rules"
 	"github.com/brf-tech/filex/backend/internal/s3api"
 	"github.com/brf-tech/filex/backend/internal/search"
 	"github.com/brf-tech/filex/backend/internal/secheaders"
@@ -111,9 +114,12 @@ type Deps struct {
 	// ThumbRefresh draws what a listing finds missing or stale. Nil: listings
 	// draw nothing (thumbnails off, or a test router).
 	ThumbRefresh *thumb.Refresher
-	Share        *share.Service
-	OnlyOffice   *onlyoffice.Service
-	Ops          *ops.Service
+	// PlainMarks knows which files of encrypted folders are not encrypted.
+	// Nil: no row says so (a test router).
+	PlainMarks *plainmark.Checker
+	Share      *share.Service
+	OnlyOffice *onlyoffice.Service
+	Ops        *ops.Service
 	// Activity is the file activity log's writer and reader
 	// (internal/activity). Nil: the File activity page reads an empty log.
 	Activity        *activity.Recorder
@@ -256,6 +262,10 @@ type Deps struct {
 	// ImportSwitches are the two settings about importing from another cloud.
 	// Nil: on, and no internal address.
 	ImportSwitches *importer.Switches
+	// RuleSwitches is the setting about people's rules. Nil: on.
+	RuleSwitches *rules.Switches
+	// RuleEngine runs them. Built by BuildRouter, started by internal/server.
+	RuleEngine *rules.Service
 	// FTPSAddr reports the address the FTPS listener actually bound.
 	//
 	// ⚠⚠ A function, not a string, and read at REQUEST time. Config may say
@@ -622,6 +632,9 @@ func BuildRouter(d *Deps) http.Handler {
 	if d.ThumbRefresh != nil {
 		mh.ThumbRefresh = d.ThumbRefresh
 	}
+	if d.PlainMarks != nil {
+		mh.PlainMarks = d.PlainMarks
+	}
 	// The per-user ceiling on the synchronous write paths (vfUpload, and the
 	// IngestFile fallback that drop/ShareX/AI take for small files). The staged
 	// path checks at `begin`; before this, everything below the staging
@@ -946,6 +959,10 @@ func BuildRouter(d *Deps) http.Handler {
 		// …and the encryption boundary the handler asked before it queued a
 		// copy or a move, asked again as each source's turn comes.
 		d.Ops.SetTransferGuard(handlers.TransferGuard(reachStore, d.StorageResolver))
+		// …and what the account may do to the item and to everything in it.
+		if d.ACL != nil {
+			d.Ops.SetPermissionGuard(handlers.JobGuard(d.ACL, reachStore, d.StorageResolver))
+		}
 	}
 	ooh := handlers.NewOnlyOffice(d.OnlyOffice, d.Store, d.StorageResolver)
 	ooh.AttachACL(d.ACL)
@@ -1022,6 +1039,21 @@ func BuildRouter(d *Deps) http.Handler {
 	if d.Ops != nil {
 		d.Ops.SetImporter(importsH)
 		ch.Imports = importsH
+	}
+	// People's rules (handlers/rules.go), and the engine that runs them
+	// through the same handler, as their owners.
+	rulesH := handlers.NewRules(d.Store, d.StorageResolver, d.RuleSwitches)
+	rulesH.AttachACL(d.ACL)
+	rulesH.AttachOps(oh)
+	rulesH.Notify, rulesH.MultiTenant, rulesH.Off = d.Notify, d.Cfg.MultiTenant, d.Cfg.Demo.Mode
+	if d.Ops != nil {
+		d.RuleEngine = rules.New(rules.Options{
+			Store: d.Store, Do: rulesH, Queue: d.Ops, Notify: d.Notify, Switches: d.RuleSwitches, Off: d.Cfg.Demo.Mode,
+		})
+		rulesH.AttachEngine(d.RuleEngine)
+		engine := d.RuleEngine
+		writehook.ObserveWrites("rules", func(context.Context, int64, *model.Node, string, bool) { engine.Wake() })
+		ch.Rules = rulesH
 	}
 	// What the explorer and the admin's Trash page may ask to run on the queue
 	// (queued=1), and only what is wired: the manager renames on it, the trash
@@ -1143,6 +1175,7 @@ func BuildRouter(d *Deps) http.Handler {
 	sxh := handlers.NewSearch(d.Index, d.Store)
 	sxh.AttachACL(d.ACL)
 	sxh.AI = d.AISearch
+	sxh.PlainMarks = mh.PlainMarks
 
 	// New self-service + admin handlers.
 	authSelf := handlers.NewAuthSelf(d.Store)
@@ -1247,6 +1280,7 @@ func BuildRouter(d *Deps) http.Handler {
 	if d.ThumbRefresh != nil {
 		metaH.ThumbRefresh = d.ThumbRefresh
 	}
+	metaH.PlainMarks = mh.PlainMarks
 	sharedH := handlers.NewShared(d.Store)
 	// The vault rule the rows' `encrypted` asks (#189): the resolver it was
 	// attached to above (AttachVaults).
@@ -1255,12 +1289,14 @@ func BuildRouter(d *Deps) http.Handler {
 	if d.ThumbRefresh != nil {
 		sharedH.ThumbRefresh = d.ThumbRefresh
 	}
+	sharedH.PlainMarks = mh.PlainMarks
 	quotaH := handlers.NewQuota(d.Quota, d.Store)
 	quotaH.AttachACL(d.ACL)
 	if d.Worker != nil {
 		// Drive usage says when it counts only part of a storage.
 		quotaH.AttachLazy(d.Worker)
 	}
+	quotaH.AttachUploads(suh, d.Cfg.Upload.SweepInterval)
 	saveTextH := handlers.NewSaveText(d.Store, d.StorageResolver)
 	saveTextH.AttachACL(d.ACL)
 	saveTextH.Manager = mh
@@ -1324,6 +1360,23 @@ func BuildRouter(d *Deps) http.Handler {
 		versionsH.Thumbs = d.Thumbs
 	}
 	versionsH.AttachACL(d.ACL)
+	// Going back to an earlier moment (internal/rewind): the preview and the
+	// run are jobs of the queue, and every byte goes the way the trash's and
+	// the versions' own screens send it.
+	rewindsH := &handlers.Rewinds{Store: d.Store}
+	if d.Ops != nil && d.Trash != nil && d.Versions != nil {
+		rewindSvc := &rewind.Service{
+			Store: d.Store, Resolve: d.StorageResolver, Versions: d.Versions, Queue: d.Ops,
+			ACL: d.ACL, CoEdit: d.CoEdit, Syncer: mh.Syncer, PutBack: trashH.PutBack, Replaced: versionsH.RestoredByRun,
+			Refuses: handlers.RewindRefuses(d.Store, d.Cfg.MultiTenant),
+		}
+		if d.Cfg.FileLocks {
+			rewindSvc.Locks = fileLocks
+		}
+		rewindsH.Service = rewindSvc
+		d.Ops.SetRewinder(rewindSvc)
+		rewindSvc.Fence(context.Background())
+	}
 	// wiring:e2 fxe watch — every rewrite of a single encrypted file (`.fxe`)
 	// is audited by the server itself (e2e.fxe_header_rewritten), whatever
 	// surface wrote it; a changed password or recovery slot deletes the older
@@ -1767,6 +1820,16 @@ func BuildRouter(d *Deps) http.Handler {
 			}
 		})
 	}
+	// A file found unencrypted in an encrypted folder (or encrypted since) is
+	// announced the same way: explorers showing the folder draw the mark.
+	// Installed nil-or-not: the observer list is process-wide.
+	if d.PlainMarks != nil {
+		d.PlainMarks.OnChange(func(n *model.Node) {
+			dir := path.Dir("/" + strings.TrimPrefix(n.Path, "/"))
+			hub.EmitChange(n.StorageID, dir, realtime.ChangeEvent{Action: "modify", Name: n.Name, Derived: true})
+		})
+	}
+	writehook.ObserveWrites("e2e.plain-mark", d.PlainMarks.OnWritten)
 	// A folder's appearance an app wrote (GitHub #157) is announced the same
 	// way, to the folder's parent: every explorer showing the folder reloads
 	// and draws the new colour. Nobody's files changed.
@@ -1839,6 +1902,12 @@ func BuildRouter(d *Deps) http.Handler {
 	// Editing together (handlers/coedit.go): the relay's routes under the
 	// app interfaces' own, and its socket beside the realtime one.
 	coH := handlers.NewCoEdit(apH, d.CoEdit, wsh)
+	// A session follows its file, and while somebody writes in it, it is who
+	// has the file for a mounted drive and WebDAV.
+	protocolsync.ObserveMoves(coH.FileMoved)
+	if d.Cfg.FileLocks && d.CoEdit != nil {
+		d.CoEdit.AttachLocks(fileLocks)
+	}
 	// The shared resolver: its address says whether anybody named one (a value
 	// saved on the panel included), and while nobody did, the socket address
 	// is the one the browser reached filex at (tenanturl.Resolver.ForCaller).
@@ -2214,6 +2283,19 @@ func BuildRouter(d *Deps) http.Handler {
 			r.With(person).Get("/imports/{id}/problems", importsH.Problems)
 			r.With(write, person).Delete("/imports/{id}", importsH.Delete)
 
+			// What happens to files by itself (handlers/rules.go). A rule is a
+			// person's and outlives the key that made it, so an app's key makes
+			// none; one that deletes asks the key's `delete` in the handler.
+			r.With(person).Get("/rules", rulesH.List)
+			r.With(write, person).Post("/rules", rulesH.Create)
+			r.With(person).Post("/rules/preview", rulesH.Preview)
+			r.With(write, person).Put("/rules/{id}", rulesH.Update)
+			r.With(write, person).Delete("/rules/{id}", rulesH.Delete)
+			r.With(write, person).Post("/rules/{id}/enable", rulesH.Enable)
+			r.With(write, person).Post("/rules/{id}/pause", rulesH.Pause)
+			r.With(write, person).Post("/rules/{id}/run", rulesH.Run)
+			r.With(person).Get("/rules/{id}/runs", rulesH.Runs)
+
 			// "Get short link" (handlers/short_links.go): the shortener app
 			// answers; the link must be one the caller may mail.
 			r.Get("/short-links", shortH.Get)
@@ -2434,6 +2516,7 @@ func BuildRouter(d *Deps) http.Handler {
 					ci = d.Index
 				}
 				e2eH.AttachCleanup(cv, ct, cth, ci)
+				e2eH.AttachStorage(d.StorageResolver)
 			}
 			r.Post("/e2e/escrow/challenge", e2eH.EscrowChallenge)
 			r.Post("/e2e/escrow/used", e2eH.EscrowUsed)
@@ -2446,6 +2529,9 @@ func BuildRouter(d *Deps) http.Handler {
 			// `write`; dropping versions or trash entries also asks `delete`
 			// (E2E.Cleanup).
 			r.With(write).Post("/e2e/cleanup", e2eH.Cleanup)
+			// "Delete the original for good" when one file is encrypted; also
+			// asks `delete` (E2E.PurgeOriginal).
+			r.With(write).Post("/e2e/purge-original", e2eH.PurgeOriginal)
 			// Who may encrypt (internal/e2epolicy): under the approval policy a
 			// person leaves a request, which an administrator of their tenant
 			// decides. Leaving one asks `write`: it is the first step of a
@@ -2481,12 +2567,32 @@ func BuildRouter(d *Deps) http.Handler {
 
 			// Who is editing a file (handlers/file_locks.go, docs/API.md → File
 			// locks). `write`, as the file it is about; who has a file is `read`.
-			locksH := &handlers.FileLocks{M: mh, Locks: fileLocks, Enabled: d.Cfg.FileLocks}
+			locksH := &handlers.FileLocks{M: mh, Locks: fileLocks, Enabled: d.Cfg.FileLocks, ReleaseSeconds: d.Cfg.FileLocksReleaseSeconds}
 			r.Get("/locks", locksH.Get)
 			r.With(write).Post("/locks", locksH.Take)
 			r.With(write).Post("/locks/renew", locksH.Renew)
 			r.With(write).Post("/locks/release", locksH.Release)
 			r.With(write).Post("/locks/break", locksH.Break)
+
+			// Editing a text together (handlers/coedit_text.go): what an app's
+			// interface has under …/coedit, for filex's own editor. No lease:
+			// texts merge. ⚠ The fixed names before /{sid}.
+			r.Route("/coedit", func(r chi.Router) {
+				r.Get("/status", coH.Status)
+				r.Get("/rekey", coH.RekeyState)
+				r.With(write).Post("/rekey/ask", coH.RekeyAsk)
+				r.With(write).Post("/rekey/close", coH.RekeyClose)
+				r.With(write).Post("/rekey/end", coH.RekeyEnd)
+				r.With(write).Post("/rekey/{sid}/reseal", coH.RekeyReseal)
+				r.Post("/join", coH.Join)
+				r.With(write).Post("/{sid}/append", coH.Append)
+				r.With(write).Post("/{sid}/key", coH.Key)
+				r.Post("/{sid}/ticket", coH.Ticket)
+				r.Post("/{sid}/leave", coH.Leave)
+				r.With(write).Put("/{sid}/save", coH.SaveText)
+				r.With(write).Put("/{sid}/blob/{name}", coH.PutBlob)
+				r.Get("/{sid}/blob/{name}", coH.GetBlob)
+			})
 			// A client kept two versions of a document: the one who saved it
 			// first is told (handlers/conflict_copy.go).
 			conflictH := &handlers.ConflictCopy{M: mh, MultiTenant: d.Cfg.MultiTenant}
@@ -3002,6 +3108,13 @@ func BuildRouter(d *Deps) http.Handler {
 				r.Patch("/captcha", captchaAdminH.Patch)
 				r.Post("/captcha/test", captchaAdminH.Test)
 
+				// What fills a quota and the uploads still holding space
+				// (handlers/quota_breakdown.go): a tenant's administrator their
+				// own tenant's, the platform operator the server's or a named one's.
+				r.Get("/quota/breakdown", quotaH.Breakdown)
+				r.Get("/quota/uploads", quotaH.UploadsList)
+				r.Delete("/quota/uploads/{id}", quotaH.UploadCancel)
+
 				// A tenant runs itself (docs/TENANT-ADMIN.md): its own OIDC and
 				// LDAP, its own domains. A tenant's administrator acts on their
 				// own tenant; the platform operator names one (?tenant=<id>).
@@ -3075,6 +3188,21 @@ func BuildRouter(d *Deps) http.Handler {
 					r.Post("/requests/{id}/reject", e2eAdmH.RejectRequest)
 				})
 
+				// Everybody's rules (handlers/rules_admin.go): a tenant
+				// administrator's own tenant's (the handler filters). Whether a
+				// rule may delete files is a person's answer; the gate is inside
+				// the handler.
+				r.Route("/rules", func(r chi.Router) {
+					r.Get("/", rulesH.AdminList)
+					r.Get("/{id}/runs", rulesH.AdminRuns)
+					r.Get("/{id}/preview", rulesH.AdminPreview)
+					r.Post("/{id}/pause", rulesH.AdminPause)
+					r.Post("/{id}/resume", rulesH.AdminResume)
+					r.Post("/{id}/approve", rulesH.Approve)
+					r.Post("/{id}/reject", rulesH.Reject)
+					r.Delete("/{id}", rulesH.AdminDelete)
+				})
+
 				// AI / MCP / FilexClient bearer tokens. POST returns the
 				// plaintext token ONCE; only its sha256 hash is stored.
 				aiTokensH := handlers.NewAITokens(d.Store, d.ProtocolAuth)
@@ -3144,6 +3272,23 @@ func BuildRouter(d *Deps) http.Handler {
 
 				r.Route("/versions", func(r chi.Router) {
 					r.Delete("/{id}", versionsH.HardDelete)
+				})
+
+				// A storage or a folder taken back to an earlier moment
+				// (GitHub #213, handlers/rewind.go).
+				r.Route("/rewinds", func(r chi.Router) {
+					r.Get("/", rewindsH.List)
+					r.Post("/", rewindsH.Create)
+					r.Get("/timeline", rewindsH.Timeline)
+					r.Get("/accounts", rewindsH.Accounts)
+					r.Get("/{id}", rewindsH.Get)
+					r.Delete("/{id}", rewindsH.Delete)
+					r.Get("/{id}/items", rewindsH.Items)
+					r.Patch("/{id}/items", rewindsH.Change)
+					r.Get("/{id}/report.csv", rewindsH.Report)
+					r.Post("/{id}/start", rewindsH.Start)
+					r.Post("/{id}/stop", rewindsH.Stop)
+					r.Post("/{id}/resume", rewindsH.Resume)
 				})
 
 				r.Route("/external", func(r chi.Router) {
@@ -3254,6 +3399,7 @@ func BuildRouter(d *Deps) http.Handler {
 	aiH.AttachSearchIndex(d.Index)
 	aiH.AttachACL(d.ACL)
 	aiH.AttachE2EPolicy(d.E2EPolicy)
+	aiH.AttachPlainMarks(mh.PlainMarks)
 	aiH.AttachThumbs(d.Thumbs)
 	aiH.AttachStaged(suh)
 	aiH.AttachBody(d.Body)
@@ -3270,7 +3416,7 @@ func BuildRouter(d *Deps) http.Handler {
 		Ops: oh, Apps: apH, Trash: trashH, Versions: versionsH, Archive: ah,
 		SharesMine: sharesMineH, Share: sh,
 		Notifications: notifH, Meta: metaH, Comments: aiComments, Grants: grantsH,
-		ACL: d.ACL,
+		ACL: d.ACL, Rules: rulesH,
 	}
 	aiH.AttachDoors(aiDoors)
 	// The MCP admin's Test measures the third leg the way the page's does.
@@ -3325,11 +3471,15 @@ func BuildRouter(d *Deps) http.Handler {
 		// The storage page's filex-watch card: the SAME handler as the
 		// panel's routes, so an agent's status is one record.
 		Watch: watchH,
+		// The quota breakdown and open uploads tools: the panel's handler, so
+		// a cancel here empties the figures the page shows.
+		Quota: quotaH,
 	})
 	aiMCP := handlers.NewAIMCP(d.Store, d.StorageResolver, aiAdmin, d.Share, d.Cfg.PublicURL)
 	aiMCP.AttachTenants(tenants)
 	aiMCP.AttachACL(d.ACL)
 	aiMCP.AttachE2EPolicy(d.E2EPolicy)
+	aiMCP.AttachPlainMarks(mh.PlainMarks)
 	aiMCP.AttachThumbs(d.Thumbs)
 	aiMCP.AttachSearchIndex(d.Index)
 	aiMCP.AttachStaged(suh)
@@ -3405,6 +3555,13 @@ func BuildRouter(d *Deps) http.Handler {
 		r.With(auth.RequireScope("write")).Post("/archive/extract", aiH.ArchiveExtract)
 		r.With(auth.RequireScope("read")).Get("/shares", aiH.SharesList)
 		r.With(auth.RequireScope("write")).Post("/share/request", aiH.FileRequest)
+		// What happens to files by itself (handlers/ai_doors_rules.go).
+		r.With(auth.RequireScope("read")).Get("/rules", aiH.RulesList)
+		r.With(auth.RequireScope("write")).Post("/rules", aiH.RuleSave)
+		r.With(auth.RequireScope("read")).Post("/rules/preview", aiH.RulePreview)
+		r.With(auth.RequireScope("read")).Get("/rules/{id}/runs", aiH.RuleRuns)
+		r.With(auth.RequireScope("write")).Post("/rules/{id}/state", aiH.RuleState)
+		r.With(auth.RequireScope("write")).Post("/rules/{id}/delete", aiH.RuleDelete)
 		// The bell (marking read is the caller's bookkeeping, `read` as on
 		// /api/notifications), a star, comments, item permissions. Adding and
 		// deleting a comment ask `read` here and the token's `comments:rw` in

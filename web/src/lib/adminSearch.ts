@@ -86,7 +86,7 @@ export interface AdminSearchSetting {
 const INSTANCE_SETTING_PAGES: Record<string, { route: string; query?: Record<string, string>; keys: string[] }> = {
   general: {
     route: 'settings',
-    keys: ['instance.default_locale', 'sync.default_interval_minutes', 'upload.staging_ttl_hours', 'cache.max_gb', 'thumbs.sweep', 'thumbs.sweep_interval_minutes', 'import.enabled', 'import.allow_private', 'file_locks.enabled', 'file_locks.per_user'],
+    keys: ['instance.default_locale', 'sync.default_interval_minutes', 'upload.staging_ttl_hours', 'cache.max_gb', 'thumbs.sweep', 'thumbs.sweep_interval_minutes', 'import.enabled', 'import.allow_private', 'rules.enabled', 'file_locks.enabled', 'file_locks.per_user', 'file_locks.release_seconds'],
   },
   protection: { route: 'protection', keys: ['versions.on_overwrite'] },
   apps: {
@@ -151,6 +151,7 @@ export const ADMIN_SEARCH_SETTINGS: readonly AdminSearchSetting[] = [
   { id: 'captcha-provider', route: 'bot-protection', label: 'botProtection.provider.title', alias: 'adminSearch.alias.captcha' },
   { id: 'captcha-forms', route: 'bot-protection', label: 'botProtection.forms.title' },
   { id: 'captcha-fallback', route: 'bot-protection', label: 'botProtection.fallback.title' },
+  { id: 'recovery-period', route: 'protection', label: 'protection.recovery.title' },
   { id: 'trash-retention', route: 'protection', label: 'protection.trash.title' },
   { id: 'version-policy', route: 'protection', label: 'protection.versions.title' },
   { id: 'share-links', route: 'protection', label: 'protection.share.title' },

@@ -103,3 +103,17 @@ func TestCallback_AVaultLeavesTheDocumentsOutsideItAlone(t *testing.T) {
 	assert.Equal(t, docxBytes, got)
 	h.sink.wait(t)
 }
+
+// The folder was encrypted while the document was open: the document server's
+// save is readable, so nothing of it is written, over the document or beside
+// it.
+func TestCallback_NothingReadableIntoAnEncryptedFolder(t *testing.T) {
+	h := vaultHarness(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(h.root, "Gizli"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(h.root, "Gizli", ".filex-e2e.json"), []byte(`{"v":2}`), 0o644))
+	h.plant(t, "Gizli/rapor.docx", "filexe2e\x01sealed")
+	resp := h.save(t, docxBytes, "docx")
+	assert.Equal(t, 1, resp["error"], "%v", resp)
+	got, _ := h.onDisk(t, "Gizli/rapor.docx")
+	assert.Equal(t, "filexe2e\x01sealed", got)
+}

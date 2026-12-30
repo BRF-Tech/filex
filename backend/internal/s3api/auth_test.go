@@ -12,7 +12,6 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -20,6 +19,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/s3api"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // End to end for the credential: a key minted through the real issuing path,
@@ -34,7 +34,7 @@ func setup(t *testing.T) (*s3api.Authenticator, *protocolauth.IssuedKey, db.Stor
 	_, raw := testutil.NewTestDB(t)
 	store := identitystore.New(raw)
 
-	hash, err := authlocal.HashPassword("S3Pass!1")
+	hash, err := dbtest.HashPassword("S3Pass!1")
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

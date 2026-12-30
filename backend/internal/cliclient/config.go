@@ -89,6 +89,21 @@ func SaveFileConfig(path string, cfg FileConfig) error {
 	return os.Chmod(path, 0o600)
 }
 
+// ForgetSession removes the session token from the CLI config at path. What
+// belongs to the address and not to the session stays, for the next login.
+// A file that holds another token by now (a login since) is left as it is.
+func ForgetSession(path, token string) error {
+	cfg, err := LoadFileConfig(path)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(cfg.Token) != token {
+		return nil
+	}
+	cfg.Token = ""
+	return SaveFileConfig(path, cfg)
+}
+
 // Conn is the resolved server coordinate a client command runs against.
 type Conn struct {
 	URL   string
@@ -111,7 +126,7 @@ type Conn struct {
 //
 // ⚠ What the config file holds belongs to the address it was saved with - the
 // session token above all: a --url or FILEX_URL that names another address
-// gets neither the saved token nor the saved realm (sameServer). Sending it
+// gets neither the saved token nor the saved realm (SameServer). Sending it
 // there would hand one server's session to another. A token given on purpose
 // (--token, FILEX_TOKEN) goes to whichever address it is given with.
 //
@@ -132,7 +147,7 @@ func Resolve(flagURL, flagToken, cfgPath string, getenv func(string) string) (Co
 	}
 	conn.URL = strings.TrimRight(strings.TrimSpace(conn.URL), "/")
 	conn.Token = strings.TrimSpace(conn.Token)
-	home := sameServer(conn.URL, cfg.URL)
+	home := SameServer(conn.URL, cfg.URL)
 	if saved := strings.TrimSpace(cfg.Token); conn.Token == "" && saved != "" {
 		if home {
 			conn.Token = saved
@@ -152,12 +167,12 @@ func Resolve(flagURL, flagToken, cfgPath string, getenv func(string) string) (Co
 	return conn, nil
 }
 
-// sameServer reports whether two server URLs name the same address: the same
+// SameServer reports whether two server URLs name the same address: the same
 // scheme, the same host (case and a final dot aside), the same port (the
 // scheme's default one written or not) and the same base path (a trailing
 // slash aside). Another name for the same machine - its IP, a short name - is
 // another address: nothing here can prove it is the same server.
-func sameServer(a, b string) bool {
+func SameServer(a, b string) bool {
 	ka, okA := serverKey(a)
 	kb, okB := serverKey(b)
 	return okA && okB && ka == kb

@@ -1,8 +1,10 @@
 package mountfs
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 
@@ -53,6 +55,12 @@ const (
 	// network file system has always said for this; Windows has no such word
 	// and gets an I/O error.
 	ErrStale
+	// ErrEncrypted — an end-to-end encrypted folder is the reason: the file was
+	// not encrypted before it was sent, or it was to be moved into or out of
+	// one. The programs see "permission denied": there is no errno for it, and
+	// "file exists", which its 409 was read as, sends people looking for a file
+	// that is not there. The mount's own window says the rest (keep, renamed).
+	ErrEncrypted
 )
 
 // nameTooLongCode is the code the server's refusal carries for a name the
@@ -81,7 +89,7 @@ func Classify(err error) ErrKind {
 		return ErrNotFound
 	case os.IsExist(err):
 		return ErrExists
-	case os.IsPermission(err):
+	case os.IsPermission(err), errors.Is(err, fs.ErrPermission):
 		return ErrDenied
 	}
 	// The server's own status is the most reliable signal there is — it is the
@@ -91,6 +99,9 @@ func Classify(err error) ErrKind {
 	if errors.As(err, &apiErr) {
 		if strings.EqualFold(apiErr.Code, nameTooLongCode) {
 			return ErrNameTooLong
+		}
+		if code, _ := encryptionRefusal(err); code != "" {
+			return ErrEncrypted
 		}
 		switch apiErr.Status {
 		case 400:
@@ -108,4 +119,32 @@ func Classify(err error) ErrKind {
 		}
 	}
 	return ErrIO
+}
+
+// The codes of the server's refusals about end-to-end encrypted folders
+// (docs/E2E-ENCRYPTION.md).
+const (
+	// refusedPlaintext: the file would lie readable in one.
+	refusedPlaintext = "E2E_PLAINTEXT_REFUSED"
+	// refusedBoundary: a move into one, out of one or between two.
+	refusedBoundary = "E2E_BOUNDARY"
+)
+
+// encryptionRefusal is the server's refusal when an encrypted folder is the
+// reason of it, and which of the two it is; "" for every other error.
+func encryptionRefusal(err error) (code string, refusal *cliclient.APIError) {
+	if !errors.As(err, &refusal) {
+		return "", nil
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(refusal.Body, &body) != nil {
+		return "", nil
+	}
+	switch body.Code {
+	case refusedPlaintext, refusedBoundary:
+		return body.Code, refusal
+	}
+	return "", nil
 }

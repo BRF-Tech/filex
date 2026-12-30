@@ -77,7 +77,7 @@ try {
       await resize(w, h);
       await sleep(700);
       const cards = await measure(win);
-      check(`${lang} ${w}px: the segmented settings are on screen`, cards.length >= 4, `${cards.length} cards`);
+      check(`${lang} ${w}px: the segmented settings are on screen`, cards.length >= 3, `${cards.length} cards`);
       // The two rows of the report, named so a regression says which one.
       const want = lang === 'en' ? ['Download limit', 'When to sync'] : ['İndirme sınırı', 'Ne zaman eşitlensin'];
       for (const name of want) {

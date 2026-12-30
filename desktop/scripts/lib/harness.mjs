@@ -78,6 +78,21 @@ export async function api(pathname, init = {}, token) {
 }
 
 /**
+ * An empty home folder. On a Mac the packaged app keeps its key in the login
+ * keychain, which the system looks for under HOME: without one it asks the
+ * person where to keep it, in a dialog no suite can answer, and the app never
+ * comes up.
+ */
+export function emptyHome(prefix) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  if (process.platform === 'darwin') {
+    fs.mkdirSync(path.join(home, 'Library'));
+    fs.symlinkSync(path.join(os.userInfo().homedir, 'Library', 'Keychains'), path.join(home, 'Library', 'Keychains'));
+  }
+  return home;
+}
+
+/**
  * Launches the app against a throwaway Electron profile and a throwaway HOME.
  *
  * ⚠ Both are mandatory, for two different reasons. The profile keeps the
@@ -94,9 +109,10 @@ export async function api(pathname, init = {}, token) {
  * against a Turkish UI and fail for the wrong reason. Pass `lang` to test the
  * other side of that on purpose.
  */
-export async function launchApp({ env = {}, lang = 'en-US', args = [], packagedOverride } = {}) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-e2e-'));
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-home-'));
+export async function launchApp({ env = {}, lang = 'en-US', args = [], packagedOverride, profile = '', home = '' } = {}) {
+  // Given: the same installation, started again.
+  profile ||= fs.mkdtempSync(path.join(os.tmpdir(), 'filex-e2e-'));
+  home ||= emptyHome('filex-home-');
   // packagedOverride drives a COPY of an install (the update suite rewrites
   // that copy's feed URL and must not touch the operator's own app).
   const packaged = packagedOverride ?? process.env.FILEX_APP_BINARY;
@@ -108,7 +124,9 @@ export async function launchApp({ env = {}, lang = 'en-US', args = [], packagedO
     // ⚠ FILEX_NO_UPDATE: a suite run must not race a real update download —
     // and a packaged run driven by FILEX_APP_BINARY would otherwise fetch and
     // stage an installer in the middle of the assertions.
-    env: { ...process.env, FILEX_NO_BROWSER: '1', FILEX_NO_UPDATE: '1', HOME: home, USERPROFILE: home, ...env },
+    // ⚠ FILEX_SYNC_DIR: on a Mac the app asks the system for the home folder,
+    // which takes no notice of HOME, and the engine goes by HOME.
+    env: { ...process.env, FILEX_NO_BROWSER: '1', FILEX_NO_UPDATE: '1', HOME: home, USERPROFILE: home, FILEX_SYNC_DIR: path.join(home, '.filex', 'sync'), ...env },
   });
   if (packaged) console.log(`(driving the PACKAGED app: ${packaged})`);
   return { app, profile, home };

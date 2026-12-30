@@ -239,6 +239,23 @@ describe('switching desktop servers', () => {
     expect(localeTable('es')['ctx.download']).toBe(localeTable('en')['ctx.download']);
   });
 
+  it('without an answer the language the host kept is offered, with its words, until the server says otherwise', async () => {
+    const kept = [{ code: 'es', label: 'Español', source: 'plugin' as const, strings: { 'ctx.download': 'Bajar' } }];
+    const away = vi.fn(async () => { throw new Error('offline'); });
+    await loadLocales({ base: 'https://first.test', fetchImpl: away, kept });
+    expect(localeTable('es')['ctx.download']).toBe('Bajar');
+    expect(localeTable('es')['ctx.delete']).toBe(localeTable('en')['ctx.delete']);
+    expect(away).toHaveBeenCalledTimes(1);
+    // Lost between the list and the strings: the kept words again.
+    const half = vi.fn(async (url: string) => { if (url.includes('ui-locales')) throw new Error('offline'); return answer('es'); });
+    await loadLocales({ base: 'https://first.test', fetchImpl: half as unknown as typeof fetch, kept });
+    expect(await ensureLocaleStrings('es')).toBe(true);
+    expect(localeTable('es')['ctx.download']).toBe('Bajar');
+    // The server answers: what it offers, and nothing kept.
+    await loadLocales({ base: 'https://first.test', fetchImpl: vi.fn(async () => answer('ja')), kept });
+    expect(availableLocales().map((l) => l.code)).toEqual(['en', 'tr', 'ja']);
+  });
+
   it('an older branding body cannot replace the active server registry', async () => {
     let finish!: (value: unknown) => void;
     const body = new Promise((resolve) => { finish = resolve; });

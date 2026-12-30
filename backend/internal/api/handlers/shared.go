@@ -39,6 +39,8 @@ type Shared struct {
 	// ThumbRefresh draws in the background what a projected row found missing
 	// or stale (hydrateThumbs).
 	ThumbRefresh ThumbRefresher
+	// PlainMarks: as Manager.PlainMarks.
+	PlainMarks PlainMarker
 	// ACL carries the vault rule (acl.Resolver.VaultRoot): a row inside a
 	// vault says `encrypted: "vault"`, not "folder". Nil = no vault is known.
 	ACL *acl.Resolver
@@ -190,7 +192,7 @@ func (h *Shared) SharedWithMe(w http.ResponseWriter, r *http.Request) {
 			if confined && !root.Within(st.Name, rel) {
 				continue
 			}
-			entry := h.project(r.Context(), st, g, rel)
+			entry := h.project(r.Context(), roots, st, g, rel)
 			roots.stampRow(r.Context(), st.ID, st.Name, rel, entry)
 			rows = append(rows, row{entry: entry, at: g.CreatedAt.UnixMilli()})
 		}
@@ -264,7 +266,7 @@ func (h *Shared) hydrateOwnerName(ctx context.Context, n *model.Node) {
 	}
 }
 
-func (h *Shared) project(ctx context.Context, st *model.Storage, g *model.FileGrant, rel string) map[string]any {
+func (h *Shared) project(ctx context.Context, roots *e2eRoots, st *model.Storage, g *model.FileGrant, rel string) map[string]any {
 	var entry map[string]any
 	hash := pathkey.Hash(st.ID, normalizeDBPath(rel))
 	if node, err := h.Store.GetNodeByPath(ctx, st.ID, hash); err == nil && node != nil {
@@ -283,6 +285,7 @@ func (h *Shared) project(ctx context.Context, st *model.Storage, g *model.FileGr
 		h.hydrateOwnerName(ctx, node)
 		if projected := projectFileNodes(st.Name, []*model.Node{node}, false, nil, h.ThumbSigner, viewer); len(projected) == 1 {
 			entry = projected[0]
+			stampPlaintext(projected, roots.plaintextAmong(ctx, h.PlainMarks, []*model.Node{node}))
 		}
 	}
 	if entry == nil {

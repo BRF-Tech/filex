@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"path"
 	"strings"
+
+	"github.com/brf-tech/filex/backend/internal/leafname"
 )
 
 // ── The encryption boundary, and why a move may not cross it ─────────
@@ -134,8 +136,5 @@ func GuardTransferAsking(ctx context.Context, lk NodeByPathLookup, ask func(stor
 }
 
 func parentOf(rel string) string {
-	if idx := strings.LastIndex(rel, "/"); idx != -1 {
-		return rel[:idx]
-	}
-	return ""
+	return leafname.Folder(rel)
 }

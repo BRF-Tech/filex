@@ -43,9 +43,11 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/editkind"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/memcache"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/officesave"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/syspath"
@@ -793,6 +795,19 @@ func (s *Service) HandleCallback(r *http.Request, nodeID int64) (map[string]any,
 		return answer, nil
 	}
 
+	// The document server saves in the clear, and the folder may have been
+	// encrypted while the document was open: nothing of it is written then,
+	// not beside the document either (internal/plaindoor).
+	door := plaindoor.Door{Store: s.Store, Resolve: plaindoor.Resolver(s.StorageResolver)}
+	if err := door.Upload(r.Context(), node.StorageID, node.Path, []byte("PK\x03\x04")); plaindoor.Refused(err) {
+		s.refuseSave(r.Context(), node, s.sessionEditors(keyOf(p), p.Users), strings.ToLower(strings.TrimSpace(p.FileType)), notWritten(refusedEncrypted, nil))
+		return map[string]any{"error": 1, "message": "the folder is end-to-end encrypted"}, nil
+	} else if err != nil {
+		slog.Warn("onlyoffice callback: encrypted folder lookup failed",
+			slog.Int64("storage", node.StorageID), slog.String("path", node.Path), slog.Any("err", err))
+		return map[string]any{"error": 1, "message": "could not tell whether the folder is encrypted"}, nil
+	}
+
 	req, err := http.NewRequestWithContext(r.Context(), "GET", savedURL, nil)
 	if err != nil {
 		return map[string]any{"error": 1, "message": "fetch saved doc: bad url"}, nil
@@ -913,7 +928,8 @@ func (s *Service) HandleCallback(r *http.Request, nodeID int64) (map[string]any,
 			slog.String("err", err.Error()))
 		return map[string]any{"error": 1, "message": "could not preserve the existing file"}, nil
 	}
-	if err := writer.Write(r.Context(), node.Path, saved, savedSize); err != nil {
+	wctx, err := filesum.Write(r.Context(), writer, node.Path, saved, savedSize)
+	if err != nil {
 		var over *http.MaxBytesError
 		if errors.As(err, &over) {
 			s.refuseSave(r.Context(), node, s.sessionEditors(keyOf(p), p.Users), got, savedTooLarge())
@@ -930,14 +946,14 @@ func (s *Service) HandleCallback(r *http.Request, nodeID int64) (map[string]any,
 	// backend's own mtime is available.
 	size, mime := node.Size, node.Mime
 	if obj, err := drv.Stat(r.Context(), node.Path); err == nil {
-		_ = s.Store.UpdateNodeMeta(r.Context(), node.ID, obj.Size, obj.Mime, obj.Etag, obj.Mtime)
+		_ = s.Store.UpdateNodeMeta(wctx, node.ID, obj.Size, obj.Mime, obj.Etag, obj.Mtime)
 		size, mime = obj.Size, obj.Mime
 		// The session's own save is the version it stands on now: a second
 		// save of it (a force save, then the last) is not "stale".
 		s.advanceBase(r.Context(), keyOf(p), node, obj)
 	}
 
-	s.announceSave(r.Context(), node, size, mime, p.Status)
+	s.announceSave(wctx, node, size, mime, p.Status)
 
 	answer := map[string]any{"error": 0}
 	s.sessionOver(r.Context(), p, answer)

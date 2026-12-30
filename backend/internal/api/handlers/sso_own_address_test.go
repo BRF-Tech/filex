@@ -22,7 +22,6 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/auth"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/oidc"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -88,7 +87,7 @@ func (f ownAddressFix) setOwnAddress(t *testing.T, id int64, email string) *http
 
 func (f ownAddressFix) person(t *testing.T, email string) *model.User {
 	t.Helper()
-	hash, err := authlocal.HashPassword(personPassword)
+	hash, err := dbtest.HashPassword(personPassword)
 	require.NoError(t, err)
 	u, err := f.store.CreateUser(context.Background(), email, hash, model.RoleUser, "en", model.TimezoneUnset)
 	require.NoError(t, err)
@@ -419,7 +418,7 @@ func TestConfirmEmail_AnAdministratorsAddressNeedsASession(t *testing.T) {
 func TestOwnAddress_AnAdministratorsNeedsASessionAndThePassword(t *testing.T) {
 	f := newTokenGateFixture(t)
 	ctx := context.Background()
-	hash, err := authlocal.HashPassword(personPassword)
+	hash, err := dbtest.HashPassword(personPassword)
 	require.NoError(t, err)
 	require.NoError(t, f.store.UpdateUserPassword(ctx, f.adminID, hash))
 	before, err := f.store.GetUser(ctx, f.adminID)

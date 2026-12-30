@@ -15,6 +15,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/share"
+	"github.com/brf-tech/filex/backend/internal/testutil/wasmfixture"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
 )
 
@@ -32,7 +33,7 @@ func TestPublicApp_ExposedCopiesNeverRunAsFilexPages(t *testing.T) {
 	ctx := context.Background()
 
 	appsDir := t.TempDir()
-	reg, err := wasmplugin.New(wasmplugin.Options{Store: store, Dir: appsDir, SecretKey: "0123456789abcdef0123456789abcdef"})
+	reg, err := wasmplugin.New(wasmplugin.Options{CacheDir: wasmfixture.CacheDir(t), Store: store, Dir: appsDir, SecretKey: "0123456789abcdef0123456789abcdef"})
 	require.NoError(t, err)
 	t.Cleanup(func() { reg.Close(context.Background()) })
 

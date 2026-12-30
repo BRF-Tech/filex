@@ -3,7 +3,10 @@ package model
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path"
 	"strings"
+
+	"github.com/brf-tech/filex/backend/internal/leafname"
 )
 
 // FileLock is one row of file_locks (migration 00155, internal/filelock): who
@@ -45,10 +48,18 @@ type FileLock struct {
 	EndedBy     string
 }
 
-// FileLockHash is how a path is asked for in file_locks.
+// FileLockHash is how a path is asked for in file_locks: `a\b` and `a/b` may be
+// one file on the storage, and are one place to a lock.
 func FileLockHash(rel string) string {
-	sum := sha256.Sum256([]byte(rel))
+	sum := sha256.Sum256([]byte(lockPlace(rel)))
 	return hex.EncodeToString(sum[:])
+}
+
+func lockPlace(rel string) string {
+	if other, two := leafname.OtherReading(rel); two {
+		return strings.Trim(path.Clean("/"+other), "/")
+	}
+	return rel
 }
 
 // PathBelow reports whether rel is strictly below dir ("" = the storage).
@@ -64,5 +75,6 @@ func PathBelow(rel, dir string) bool {
 // folder's lock above it, or - when the new one is to cover what is below rel
 // - any lock below it.
 func FileLockInTheWay(root string, rootInfinite bool, rel string, infinite bool) bool {
+	root, rel = lockPlace(root), lockPlace(rel)
 	return root == rel || (rootInfinite && PathBelow(rel, root)) || (infinite && PathBelow(root, rel))
 }

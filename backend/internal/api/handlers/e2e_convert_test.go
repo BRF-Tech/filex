@@ -13,6 +13,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/brf-tech/filex/backend/internal/recovery"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 const (
@@ -20,7 +23,7 @@ const (
 	kfConvDone    = `{"v":2,"salt":"c2FsdA==","iter":600000,"verify":"dmVy","fmk":"wrapped","fmk_pw":"cHc="}`
 )
 
-func cipherBody(s string) []byte { return append([]byte("filexe2e\x01"), []byte(s)...) }
+func cipherBody(s string) []byte { return []byte(sealedtest.File(s, 9)) }
 
 // stagedAt is uploadStaged into a folder, optionally as a conversion write.
 func (f *stagedFixture) stagedAt(t *testing.T, dir, name string, body []byte, convert bool) {
@@ -98,7 +101,9 @@ func TestE2EConvert_TheFlagDoesNothingOutsideAnEncryptedFolder(t *testing.T) {
 func TestE2ECleanup_DropsVersionsWhenAsked(t *testing.T) {
 	f := newStagedFixtureWith(t, withVersions)
 	f.stagedAt(t, "Kasa", "a.txt", []byte("one"), false)
-	f.stagedAt(t, "Kasa", "a.txt", []byte("two"), false)
+	f.stagedAt(t, "Kasa", "a.txt", cipherBody("a"), false)
+	f.stagedAt(t, "Kasa", "open.txt", []byte("one"), false)
+	f.stagedAt(t, "Kasa", "open.txt", []byte("two"), false)
 	f.stagedAt(t, "Kasa", ".filex-e2e.json", []byte(kfConvDone), false)
 	require.Len(t, versionsOf(t, f, "Kasa/a.txt"), 1)
 
@@ -120,10 +125,17 @@ func TestE2ECleanup_DropsVersionsWhenAsked(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, "%v", out)
 	require.EqualValues(t, 1, out["versions_deleted"])
 	require.Empty(t, versionsOf(t, f, "Kasa/a.txt"))
+	require.EqualValues(t, 1, out["versions_held"])
+	require.Len(t, versionsOf(t, f, "Kasa/open.txt"), 1, "a file that is still readable keeps what the protection period holds")
 
 	rows, _, err := f.store.ListAuditFiltered(context.Background(), nil, "e2e.folder_cleanup", nil, nil, 10, 0)
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
+
+	require.NoError(t, recovery.Set(context.Background(), f.store, 0))
+	code, out = post(map[string]any{"path": "main://Kasa", "versions": true})
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	require.Empty(t, versionsOf(t, f, "Kasa/open.txt"), "with the period off it goes as before")
 
 	code, _ = post(map[string]any{"path": "main://", "versions": true})
 	require.Equal(t, http.StatusBadRequest, code, "not an encrypted folder")

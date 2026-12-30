@@ -1,0 +1,101 @@
+{
+ "folder_key": "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=",
+ "sid": "abababababababababababababababab",
+ "doc": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+ "sealed_key": "xQLH277JIdRmuf5fYLzHrFrumlGSXGTTSYKTCnmhrsxvAMPv95+vOeEwr+QJhokwVzwf5L2ENUPS2+b0",
+ "base": "5WZL9XeyxM1NyMW3bzqCQmpaCj0Td+HaDZ8hvcotzylyfx869jJWGB2bHw==",
+ "base_text": "﻿café \u003c\u0026\u003e\r\n",
+ "entries": [
+  {
+   "seq": 1,
+   "kind": "join",
+   "client": "c101",
+   "at": 1798366686264,
+   "ctr": 0,
+   "ct": null,
+   "member": {
+    "client": "c101",
+    "user": "u",
+    "name": "Alice",
+    "can_edit": true
+   },
+   "through": 0
+  },
+  {
+   "seq": 2,
+   "kind": "text",
+   "client": "c101",
+   "at": 1798366686264,
+   "ctr": 1,
+   "ct": "lCeLnrqz8ssrCNHur/SXXZe8HV8fC5FgbyaZzq9Q695KmZIggxOPq4/IQOr4PAqXuRNO+a4zTf1ohA4tTYs=",
+   "member": null,
+   "through": 0
+  },
+  {
+   "seq": 3,
+   "kind": "saved",
+   "client": "c101",
+   "at": 1798366686266,
+   "ctr": 0,
+   "ct": null,
+   "member": null,
+   "through": 2
+  },
+  {
+   "seq": 4,
+   "kind": "join",
+   "client": "c102",
+   "at": 1798366686266,
+   "ctr": 0,
+   "ct": null,
+   "member": {
+    "client": "c102",
+    "user": "u",
+    "name": "Alice",
+    "can_edit": true
+   },
+   "through": 0
+  },
+  {
+   "seq": 5,
+   "kind": "text",
+   "client": "c102",
+   "at": 1798366686267,
+   "ctr": 1,
+   "ct": "IFmfzzZycqbbI/8NRKR8hUKOK0YvDr625uC6i7kZZ+gz508necgWhE6at6okn7AdhFdqfivCrXjtJG0WloFe4f92a7ZoNQhuaAJGNmUCVPKW+Bd9nnRMVvl2otkxrqIyCC1bGq7jTbrqyAlPeUp99w==",
+   "member": null,
+   "through": 0
+  },
+  {
+   "seq": 6,
+   "kind": "saved",
+   "client": "c102",
+   "at": 1798366686268,
+   "ctr": 0,
+   "ct": null,
+   "member": null,
+   "through": 5
+  },
+  {
+   "seq": 7,
+   "kind": "text",
+   "client": "c101",
+   "at": 1798366686270,
+   "ctr": 3,
+   "ct": "q7YpIXYKUdYD3z01oHyLyfX8a3rMji1G/aM9/jG76dVzZdKuNF/Qi5nuYUwVB4n8i4uFvv5CTO3FswKcQFoggnVZz7rD85VmeLbNhT/c7Kz+djCjtR/0nKU0A5W3uHNyxsHI2QHOFluZTjavizu7DC+mBMLKUfOXC/ztZmTUtw==",
+   "member": null,
+   "through": 0
+  },
+  {
+   "seq": 8,
+   "kind": "saved",
+   "client": "c101",
+   "at": 1798366686271,
+   "ctr": 0,
+   "ct": null,
+   "member": null,
+   "through": 7
+  }
+ ],
+ "text": "👩‍👧\"\\\u2028café \u003c\u0026\u003e\r\n"
+}

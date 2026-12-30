@@ -70,7 +70,9 @@ export type Method =
   | 'coedit.cursor'
   | 'coedit.blob.put'
   | 'coedit.blob.get'
-  | 'coedit.leave';
+  | 'coedit.leave'
+  /** 0.76.0: what this browser keeps of changes the session does not hold (`CoEditUnsentParams`). */
+  | 'coedit.unsent';
 
 export const METHODS: readonly Method[] = [
   'session.get',
@@ -99,6 +101,7 @@ export const METHODS: readonly Method[] = [
   'coedit.blob.put',
   'coedit.blob.get',
   'coedit.leave',
+  'coedit.unsent',
 ];
 
 /** What the host tells the app, unasked. */
@@ -123,7 +126,13 @@ export type HostEvent =
    * entry did not check out (stop editing together). A connection that drops
    * for a moment is the host's own: it reconnects and says nothing.
    */
-  | 'coedit.dropped';
+  | 'coedit.dropped'
+  /** 0.76.0: the connection to the session is there (`data: {up: true}`), or lost for now. */
+  | 'coedit.line'
+  /** 0.76.0: the key of the file's encrypted folder is about to change: save before then. `data: {untilMs}`. */
+  | 'coedit.rekey'
+  /** 0.76.0: the `save` asked next is for a document the person is closing. */
+  | 'save.closing';
 
 /** What the host may ask the app (and wait for). */
 export type HostRequest =
@@ -522,6 +531,34 @@ export interface CoEditMember {
 /** `coedit.join` params: join (or start) the session of an opened file. */
 export interface CoEditJoinParams {
   index?: number;
+  /**
+   * 0.76.0: the interface lost its membership (`coedit.dropped`, `gone`) and
+   * its editor goes on from it: it sends the changes that were not placed
+   * itself, so filex neither sends them nor asks the person about them.
+   */
+  resume?: boolean;
+  /**
+   * 0.76.0: refuse the join while another program has the file open
+   * (`failed`, `coedit_locked`). Without it the member gets in and its saves
+   * are refused.
+   */
+  lock?: boolean;
+  /**
+   * 0.76.0: only follow, although the person may change the file (a phone's
+   * reading view): the member is a watcher (`canEdit: false`), starts no
+   * session (`nothing_to_watch`) and never counts as a writer. An older filex
+   * passes over it and answers a writer's membership: look at `me.canEdit`.
+   */
+  watch?: boolean;
+}
+
+/**
+ * `coedit.unsent` params: `flush` answers once every change appended so far is
+ * kept in this browser (for a page that closes without a connection);
+ * `drop` throws away what the membership a `resume` went on from left.
+ */
+export interface CoEditUnsentParams {
+  op: 'flush' | 'drop';
 }
 
 /**
@@ -568,6 +605,10 @@ export interface CoEditDropped {
    *  too long) - join again. `broken`: an entry did not check out (missing,
    *  moved, altered, replayed) - stop editing together. */
   reason: 'gone' | 'broken';
+  /** 0.76.0: why, where the server said it: `rekeyed` (the folder has a new
+   *  key), `revoked` (the person may not open or change the file any more),
+   *  `signed_out`, `timeout`… */
+  why?: string;
 }
 
 /** `coedit.subscribe` params: entries after `from` arrive as `coedit.entry`. */

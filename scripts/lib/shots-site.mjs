@@ -196,7 +196,7 @@ export function referenceFiles(repo) {
   walk('docs', (n) => n.endsWith('.md'), (r) => r === 'docs/handovers' || r === 'docs/screenshots');
   if (exists('site/index.html')) out.push('site/index.html');
   walk('deploy', (n) => /\.(ya?ml|md|json)$/.test(n));
-  for (const rel of ['desktop/README.md', 'e2e/README.md', 'e2e/shots/README.md']) if (exists(rel)) out.push(rel);
+  for (const rel of ['desktop/README.md', 'e2e/README.md', 'e2e/shots/README.md', 'publiccode.yml']) if (exists(rel)) out.push(rel);
   if (exists('packages')) {
     for (const p of fs.readdirSync(path.join(repo, 'packages')).sort()) {
       if (exists(`packages/${p}/README.md`)) out.push(`packages/${p}/README.md`);

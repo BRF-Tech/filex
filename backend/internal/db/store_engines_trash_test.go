@@ -12,6 +12,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/trash"
 )
 
@@ -131,6 +132,7 @@ func TestTrashEmptyOpOnEveryEngine(t *testing.T) {
 		t.Run(e.name, func(t *testing.T) {
 			sqlDB, drv := openMigrated(t, e)
 			store := drv.NewStore(sqlDB)
+			dbtest.NoProtection(t, store)
 			ctx := context.Background()
 			st := createEngineStorage(t, store)
 			mk := func(name string) int64 {

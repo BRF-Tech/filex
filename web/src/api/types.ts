@@ -34,6 +34,10 @@ export interface User {
    *  it (browser session, desktop app, any API key minted under it). */
   avatar_url?: string;
   totp_enabled?: boolean;
+  /** Two-factor authentication as the Users page says it (administrators
+   *  only): `required` = the account's role requires it and it is not set up.
+   *  Absent when the server could not read the roles. */
+  two_factor?: 'on' | 'off' | 'required';
   has_password?: boolean;
   created_at: string;
   updated_at: string;

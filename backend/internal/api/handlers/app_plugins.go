@@ -36,10 +36,12 @@ import (
 	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/search"
@@ -564,6 +566,13 @@ func (h *AppPlugins) authorise(w http.ResponseWriter, r *http.Request, pluginNam
 			writeErrorSaid(w, r, http.StatusForbidden, "permission_denied", "app_input_denied", apierr.Params{"name": rel})
 			return nil, false
 		}
+		// A new version of the input is a change to it. (A new file's name is
+		// the app's to choose: the sink asks files.create where it lands,
+		// CommitSibling.)
+		if mode == "version" && !h.actorMay(r.Context(), auth.UserFrom(r.Context()), st, rel, perm.FilesModify) {
+			writeErrorSaid(w, r, http.StatusForbidden, "permission_denied", "app_input_denied", apierr.Params{"name": rel})
+			return nil, false
+		}
 		// A result that lands as a NEW file (beside the input, or in the
 		// folder the person chose) carries what the input holds: an input
 		// the person may not download yields no file where they could
@@ -1082,7 +1091,10 @@ func (h *AppPlugins) viewEvent(w http.ResponseWriter, r *http.Request, req *view
 // ── OutputSink ─────────────────────────────────────────────────────────
 
 func (h *AppPlugins) syncer() *protocolsync.Syncer {
-	return protocolsync.New(h.Store, h.Index, h.Thumbs, writehook.OriginPlugin)
+	// ⚠ With the resolver: without it the row gets this moment for a date, a
+	// little after the storage's own, and a page that moves the file's editing
+	// session to a new folder key names a version the session does not know.
+	return protocolsync.New(h.Store, h.Index, h.Thumbs, writehook.OriginPlugin).WithResolver(h.StorageResolver)
 }
 
 // Catalogue records a file the storage has and the catalogue has not seen yet
@@ -1112,6 +1124,17 @@ func (h *AppPlugins) actorReaches(ctx context.Context, actor *int64, storageID i
 	return db.AccountReaches(ctx, h.Store, u, storageID)
 }
 
+// actorMay asks whether u may take action p on rel for an app writing there.
+// App locks are writegate's to ask (the app that froze a file writes it), and
+// a draft of u's own is theirs.
+func (h *AppPlugins) actorMay(ctx context.Context, u *model.User, st *model.Storage, rel string, p perm.Perm) bool {
+	if h.ACL == nil || (u != nil && syspath.IsDraftOf(rel, u.ID)) {
+		return true
+	}
+	set, err := h.ACL.LoadSet(ctx, u, st)
+	return err == nil && set.CanIgnoringLocks(rel, p)
+}
+
 // appBytesFor hands back what an app writes at rel. In an encrypted folder that
 // is only what the person's browser encrypted: the folder may have become one
 // after the job was queued or the app was opened.
@@ -1120,14 +1143,11 @@ func (h *AppPlugins) appBytesFor(ctx context.Context, storageID int64, rel strin
 	if !errors.Is(refusal, errPlaintextIntoEncrypted) {
 		return r, refusal
 	}
-	head, whole, err := peekHead(io.NopCloser(r))
-	if err != nil {
-		return nil, err
-	}
-	if !e2e.HasEncryptedPrefix(head) {
+	whole, err := plaindoor.Door{Store: h.Store, Resolve: h.StorageResolver}.Take(ctx, storageID, rel, r)
+	if errors.Is(err, errUploadNotEncrypted) {
 		return nil, refusal
 	}
-	return whole, nil
+	return whole, err
 }
 
 // CommitSibling writes a new file into dir, picking a free name, and runs
@@ -1177,6 +1197,12 @@ func (h *AppPlugins) CommitSibling(ctx context.Context, storageID int64, dir, na
 	if err := storage.EnsureFileTarget(ctx, drv, rel); err != nil {
 		return "", err
 	}
+	// The app chose the name, after the submit asked about the folder: the
+	// person it writes for must be let add this very file (files.create here,
+	// a file type their role blocks included).
+	if err := h.mayCommit(ctx, actor, st, rel, perm.FilesCreate); err != nil {
+		return "", err
+	}
 	// The name is free (UniqueDest), so this CREATES rel: an output named like
 	// an encrypted folder's key file or a `.fxe` is a new encryption, judged
 	// for the person the app writes for (e2e_policy_gate.go) — an interface's
@@ -1193,7 +1219,8 @@ func (h *AppPlugins) CommitSibling(ctx context.Context, storageID int64, dir, na
 	if r, err = h.appBytesFor(ctx, storageID, rel, r); err != nil {
 		return "", err
 	}
-	if err := wr.Write(ctx, rel, r, size); err != nil {
+	ctx, err = filesum.Write(ctx, wr, rel, r, size)
+	if err != nil {
 		return "", err
 	}
 	mime := ""
@@ -1202,6 +1229,22 @@ func (h *AppPlugins) CommitSibling(ctx context.Context, storageID int64, dir, na
 	}
 	h.syncer().Write(ctx, st, rel, size, mime)
 	return rel, nil
+}
+
+// mayCommit asks p on rel for the account an app's result is written for, as
+// the result is written.
+func (h *AppPlugins) mayCommit(ctx context.Context, actor *int64, st *model.Storage, rel string, p perm.Perm) error {
+	if actor == nil || *actor <= 0 {
+		return nil
+	}
+	u, err := h.Store.GetUser(ctx, *actor)
+	if err != nil {
+		return err
+	}
+	if !h.actorMay(ctx, u, st, rel, p) {
+		return apierr.New("app_output_denied", apierr.Params{"name": path.Base(rel)}, nil)
+	}
+	return nil
 }
 
 // CommitVersion overwrites rel in place; the previous bytes become a version
@@ -1251,6 +1294,9 @@ func (h *AppPlugins) commitVersion(ctx context.Context, storageID int64, rel str
 		writegate.Writes(rel).As(syspath.SaveVerb(rel)).By(person)); err != nil {
 		return err
 	}
+	if err := h.mayCommit(ctx, actor, st, rel, perm.FilesModify); err != nil {
+		return err
+	}
 	if err := storage.EnsureFileTarget(ctx, drv, rel); err != nil {
 		return err
 	}
@@ -1266,7 +1312,8 @@ func (h *AppPlugins) commitVersion(ctx context.Context, storageID int64, rel str
 		return err
 	}
 	defer done()
-	if err := wr.Write(ctx, rel, r, size); err != nil {
+	ctx, err = filesum.Write(ctx, wr, rel, r, size)
+	if err != nil {
 		return err
 	}
 	mime := ""

@@ -17,9 +17,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
-const sealedBytes = "filexe2e\x01ciphertext"
+var sealedBytes, otherSealed = sealedtest.File("one", 40), sealedtest.File("two", 40)
 
 // encryptedDrive is depo with an encrypted folder the catalogue has not met,
 // holding a sealed file and one written there in the clear before.
@@ -28,7 +29,7 @@ func encryptedDrive(t *testing.T) (*winDrive, func(rel string) string) {
 	d := newWinDrive(t)
 	for rel, body := range map[string]string{
 		"Gizli/.filex-e2e.json": `{"v":2}`, "Gizli/alt/sealed.docx": sealedBytes, "Gizli/left.docx": oldReport,
-		"Baska/.filex-e2e.json": `{"v":2}`, "plain/a.txt": "a", "plain/b.txt": "b", "sealed/a.bin": sealedBytes, "sealed/sub/b.bin": sealedBytes, "one.fxe": "filexfxe\x01",
+		"Baska/.filex-e2e.json": `{"v":2}`, "plain/a.txt": "a", "plain/b.txt": "b", "sealed/a.bin": sealedBytes, "sealed/sub/b.bin": sealedBytes, "one.fxe": sealedtest.Fxe("one", 5),
 	} {
 		p := filepath.Join(d.root, filepath.FromSlash(rel))
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
@@ -111,9 +112,9 @@ func TestWhatIsEncryptedStillGoesIn(t *testing.T) {
 		hdr               map[string]string
 	}{
 		{http.MethodPut, "Gizli/new.docx", sealedBytes, nil},
-		{http.MethodPut, "Gizli/alt/sealed.docx", sealedBytes + "2", nil},
+		{http.MethodPut, "Gizli/alt/sealed.docx", otherSealed, nil},
 		{http.MethodPut, "Gizli/x.fxe", "", nil},
-		{http.MethodPut, "Gizli/x.fxe", "filexfxe\x01x", nil},
+		{http.MethodPut, "Gizli/x.fxe", sealedtest.Fxe("x", 9), nil},
 		{http.MethodPut, "Gizli/" + long, "a long name", nil},
 		{http.MethodPut, "Gizli/" + name, "", nil},
 		{http.MethodPut, "Gizli/" + name, sealedBytes, nil},
@@ -130,15 +131,15 @@ func TestWhatIsEncryptedStillGoesIn(t *testing.T) {
 		{"MKCOL", "Yedek/v", "", nil},
 		{"MKCOL", "Yedek/v/idx", "", nil},
 		{http.MethodPut, "Yedek/" + e2e.VaultIndexPath(1), "", nil},
-		{http.MethodPut, "Yedek/" + e2e.VaultIndexPath(1), "filexvlt\x01", nil},
+		{http.MethodPut, "Yedek/" + e2e.VaultIndexPath(1), sealedtest.VaultIndex(1), nil},
 		{http.MethodPut, "outside.txt", newReport, nil},
 	} {
 		status, text := d.ask(c.method, c.rel, c.body, c.hdr)
 		assert.Less(t, status, 300, "%s %s %v: %s", c.method, c.rel, c.hdr, text)
 	}
 	assert.Equal(t, sealedBytes, at("Gizli/sealed/sub/b.bin"))
-	assert.Equal(t, sealedBytes+"2", at("Gizli/alt/sealed.docx"))
-	assert.Equal(t, "filexvlt\x01", at("Yedek/"+e2e.VaultIndexPath(1)))
+	assert.Equal(t, otherSealed, at("Gizli/alt/sealed.docx"))
+	assert.Equal(t, sealedtest.VaultIndex(1), at("Yedek/"+e2e.VaultIndexPath(1)))
 }
 
 // An encrypted folder with a readable file in it does not go into another one,
@@ -172,4 +173,54 @@ func TestAFolderInsideAnEncryptedFolderMayBeLocked(t *testing.T) {
 	d.unlock("Gizli/alt", held)
 	status, _ = d.lock("Gizli/yeni")
 	assert.Equal(t, http.StatusForbidden, status)
+}
+
+// Where the names are encrypted too, a readable new name is refused, folders
+// included; a file that has one keeps it.
+func TestAReadableNameWhereNamesAreEncryptedIsRefused(t *testing.T) {
+	d, at := encryptedDrive(t)
+	hidden := strings.Repeat("Ab3_", 10)
+	for rel, body := range map[string]string{"Adlar/.filex-e2e.json": `{"v":3,"req":["names"],"names":{"alg":"x"}}`, "Adlar/eski.docx": sealedBytes} {
+		p := filepath.Join(d.root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(body), 0o644))
+	}
+	to := map[string]string{"Destination": "/dav/depo/Adlar/one.bin", "Overwrite": "T"}
+	for _, c := range [][3]string{{http.MethodPut, "Adlar/yeni.docx", sealedBytes}, {"MKCOL", "Adlar/yeni", ""}, {"COPY", "sealed/a.bin", ""}, {"MOVE", "Adlar/eski.docx", ""}} {
+		status, text := d.ask(c[0], c[1], c[2], to)
+		assert.Equal(t, http.StatusForbidden, status, "%v %s", c, text)
+		assert.Contains(t, text, "names", "%v", c)
+	}
+	assert.Equal(t, http.StatusCreated, d.do(http.MethodPut, "Adlar/"+hidden, sealedBytes, nil))
+	assert.Equal(t, http.StatusCreated, d.do("MKCOL", "Adlar/"+hidden+"x", "", nil))
+	assert.Less(t, d.do(http.MethodPut, "Adlar/eski.docx", otherSealed, nil), 300)
+	assert.Equal(t, otherSealed, at("Adlar/eski.docx"))
+}
+
+// WebDAV writes whole files; a PUT with a Content-Range, which some clients
+// send for a part, is one too here. A file a program changed that knows nothing
+// of the encryption is refused, and the encrypted one stays as it was.
+func TestAnEncryptedFileThatWasChangedIsRefused(t *testing.T) {
+	d, at := encryptedDrive(t)
+	const p = "Gizli/alt/sealed.docx"
+	all, fresh := sealedtest.Changed(sealedBytes)
+	for what, body := range all {
+		assert.Equal(t, http.StatusForbidden, d.do(http.MethodPut, p, body, nil), what)
+		assert.Equal(t, sealedBytes, at(p), what)
+	}
+	for what, body := range fresh {
+		assert.Equal(t, http.StatusForbidden, d.do(http.MethodPut, "Gizli/new.bin", body, nil), what)
+		assert.Less(t, d.do(http.MethodPut, "new.bin", body, nil), 300, "outside, %s", what)
+		for _, method := range []string{"COPY", "MOVE"} {
+			assert.Equal(t, http.StatusForbidden, d.do(method, "new.bin", "", map[string]string{"Destination": "/dav/depo/" + p, "Overwrite": "T"}), "%s, %s", method, what)
+		}
+		assert.Equal(t, sealedBytes, at(p), what)
+	}
+	assert.Equal(t, "missing", at("Gizli/new.bin"))
+	for _, part := range []string{"bytes 153-303/304", "bytes 100-250/251"} {
+		assert.Equal(t, http.StatusForbidden, d.do(http.MethodPut, p, sealedtest.Text, map[string]string{"Content-Range": part}), part)
+		assert.Equal(t, sealedBytes, at(p), part)
+	}
+	assert.Less(t, d.do(http.MethodPut, p, otherSealed, nil), 300, "encrypted anew")
+	assert.Equal(t, otherSealed, at(p))
 }

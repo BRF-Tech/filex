@@ -40,38 +40,47 @@ func (r *Relay) Sweep(ctx context.Context) []string {
 		if !r.forgettable(s, now) {
 			continue
 		}
-		forgot := false
-		err := r.change(ctx, s.SID, func(ctx context.Context, cur *model.CoEditSession) (bool, error) {
-			// Judged again on the row as it is now: somebody may have joined.
-			if cur.Members > 0 || !r.forgettable(cur, now) {
-				return false, nil
-			}
-			// Claimed by compare-and-set before it goes: a process joining
-			// it at this moment either wins (and this sweep reads it again)
-			// or loses (and starts a new session).
-			ok, err := r.store.UpdateCoEditSession(ctx, cur, cur.Rev)
-			if err != nil {
-				return false, err
-			}
-			if !ok {
-				return false, errLost
-			}
-			forgot = true
-			return false, r.store.DeleteCoEditSession(ctx, s.SID)
-		})
+		forgot, err := r.forget(ctx, s.SID, func(cur *model.CoEditSession) bool { return r.forgettable(cur, now) })
 		if err != nil && !errors.Is(err, ErrNoSession) {
 			slog.Warn("coedit: an idle session was not forgotten", slog.String("sid", s.SID), slog.String("err", err.Error()))
 			continue
 		}
 		if forgot {
-			r.dropBlobs(s.SID)
-			r.hub.end(s.SID, "", "closed")
-			r.cursors.forget(s.SID, "")
 			out = append(out, s.SID)
 		}
 	}
 	r.cursors.prune(r.opts.Now())
 	return out
+}
+
+// forget removes a session nobody is in, with all that is kept for it, when
+// may says so of its row as it is now; it reports whether it did.
+func (r *Relay) forget(ctx context.Context, sid string, may func(s *model.CoEditSession) bool) (bool, error) {
+	forgot := false
+	err := r.change(ctx, sid, func(ctx context.Context, cur *model.CoEditSession) (bool, error) {
+		// Judged on the row as it is now: somebody may have joined.
+		if forgot = cur.Members == 0 && may(cur); !forgot {
+			return false, nil
+		}
+		// Claimed by compare-and-set before it goes: a process joining it at
+		// this moment either wins (and this reads it again) or loses (and
+		// starts a new session).
+		ok, err := r.store.UpdateCoEditSession(ctx, cur, cur.Rev)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			return false, errLost
+		}
+		return false, r.store.DeleteCoEditSession(ctx, sid)
+	})
+	if err != nil || !forgot {
+		return false, err
+	}
+	r.dropBlobs(sid)
+	r.hub.end(sid, "", "closed")
+	r.cursors.forget(sid, "")
+	return true, nil
 }
 
 func (r *Relay) forgettable(s *model.CoEditSession, now int64) bool {

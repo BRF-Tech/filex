@@ -96,6 +96,8 @@ export function hitToNode(h: GlobalSearchHit, storageName: string): FileNode {
        (`folder` / `vault` / `file`); an app's interface opened from a
        search result is handed it as is (FileInfo.encrypted). */
     ...(isEncryptedKind(h.encrypted) ? { encrypted: h.encrypted } : {}),
+    /* #630 - in an encrypted folder, and not encrypted (lib/plaintextRow). */
+    ...(h.plaintext === true ? { plaintext: true } : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 import { api } from './client';
 import { langParam } from './screenLang';
+import { saveResponse } from '@/lib/saveResponse';
 
 /**
  * The file activity log (GitHub #191): one row per file operation on every
@@ -28,6 +29,10 @@ export interface FileActivityRow {
   storage_name?: string;
   action_label: string;
   protocol_label: string;
+  /** The program it came from (browser, desktop, mobile, mount, sync, cli);
+   *  absent when it is none of filex's own, or the row is older than this. */
+  client?: string;
+  client_label?: string;
   result_label: string;
 }
 
@@ -48,6 +53,7 @@ export interface FileActivityPage {
   page_size: number;
   actions: FileActivityOption[];
   protocols: FileActivityOption[];
+  clients?: FileActivityOption[];
   results: FileActivityOption[];
   storages: FileActivityIdOption[];
   /** Only for the platform operator: the tenants the page can narrow to. */
@@ -64,6 +70,7 @@ export interface FileActivityFilter {
   path?: string;
   action?: string;
   protocol?: string;
+  client?: string;
   result?: string;
   tenant_id?: number;
 }
@@ -97,13 +104,6 @@ export const FileActivityApi = {
       params: toServer(f),
       responseType: 'blob',
     });
-    const cd = String(res.headers['content-disposition'] ?? '');
-    const name = /filename="([^"]+)"/.exec(cd)?.[1] ?? 'file-activity.csv';
-    const url = URL.createObjectURL(res.data);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveResponse(res, 'file-activity.csv');
   },
 };

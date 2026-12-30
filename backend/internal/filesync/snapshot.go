@@ -27,6 +27,8 @@ type RemoteLister interface {
 // reduced to what sync actually reads.
 type Listing struct {
 	Files []ListedFile
+	// ReadOnly: this account may not write into the folder.
+	ReadOnly bool
 }
 
 // ListedFile is one row of a remote listing.
@@ -35,6 +37,9 @@ type ListedFile struct {
 	IsDir        bool
 	Size         int64
 	LastModified int64 // Unix millis; 0 = the storage does not report one
+	// ID is the server's record of the item, the same whatever it is called;
+	// 0 = it has none (yet).
+	ID int64
 	// Err: the file may be there, but nobody could say what it is now. The
 	// path is left alone on both sides (Node.Err).
 	Err error

@@ -202,7 +202,7 @@ one order, decided in three layers - the most personal wins:
 
 ![A storage row's order menu in the navigation panel](https://filex.sh/shots/sidenav/storage-order-menu-1440.e7435ec4f1df.png)
 
-![The admin Storages table while a row is dragged by its handle: the row in hand is faded, the line shows where it lands](https://filex.sh/shots/sidenav/admin-storages-order-1440.c1a00a08f627.png)
+![The admin Storages table while a row is dragged by its handle: the row in hand is faded, the line shows where it lands](https://filex.sh/shots/sidenav/admin-storages-order-1440.8b948886f90d.png)
 
 A storage the person's own order does not name - one added after they
 arranged theirs, or one they could not see then - keeps the position the
@@ -397,7 +397,7 @@ storage:
 |---|---|---|---|
 | `name` | string | - | Display name + top-level folder label. Required. |
 | `driver` | string | - | `local` · `s3` · `sftp` · `webdav` · `ftp` · `smb`, or the name of an installed [plugin](PLUGINS.md). Required. |
-| `config` | object | `{}` | Per-adapter settings (see [Adapters](#adapters)), plus `scan_exclude`, which every storage has - see [Scan exclusions](#scan-exclusions) - and, for a `lazy` storage, `lazy_fill` · `lazy_max_watches` · `lazy_watch_ttl` ([Lazy catalogue](#lazy-catalogue)), and, for a public storage, `public_active_content` ([Public storages](#public-storages); off by default). |
+| `config` | object | `{}` | Per-adapter settings (see [Adapters](#adapters)), plus `scan_exclude`, which every storage has - see [Scan exclusions](#scan-exclusions) - and, for a `lazy` storage, `lazy_fill` · `lazy_max_watches` · `lazy_watch_ttl` ([Lazy catalogue](#lazy-catalogue)), and, for a public storage, `public_active_content` ([Public storages](#public-storages); off by default). `protocol_versions`: `true` keeps a version of a file before it is overwritten over SFTP, FTPS or NFS (off by default; versions use additional disk space - [TRASH-VERSIONING.md](TRASH-VERSIONING.md#what-triggers-a-snapshot)). |
 | `mount_path` | string | `/` | Logical mount point inside filex. |
 | `sync_mode` | string | the driver's: `lazy` for `local`, `poll` for the rest | `poll` · `fsnotify` (the local driver, **or a [plugin](PLUGINS.md) that streams its own changes**) · `ondemand` · `lazy` (local storages only - [Live watching](#lazy-catalogue)). Anything else is **rejected on write** - see [Modes](#sync) and [Which mode a new storage gets](#which-mode-a-new-storage-gets). |
 | `sync_interval_s` | int (seconds) | `900` | Poll cadence - **Scan every (minutes)** on the storage form. On a `lazy` storage: how old an unwatched folder's listing may get before it is checked again. **Values < 5 s are clamped to 15 min.** |

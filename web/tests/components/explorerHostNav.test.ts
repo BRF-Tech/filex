@@ -90,7 +90,7 @@ describe('a host’s Back', () => {
     const pm = read('packages/core/src/modals/PreviewModal.vue');
     expect(pm).toMatch(/<Modal\s[^>]*@close="requestClose"/);
     const ask = between(pm, 'async function requestClose()', '\n}\n');
-    for (const s of ['draftActive.value', 'appFrameRef.value.confirmClose()']) {
+    for (const s of ['draftActive.value', 'appFrameRef.value.confirmClose()', 'togetherRef.value.confirmClose()']) {
       expect(ask.indexOf(s)).toBeGreaterThan(-1);
       expect(ask.indexOf(s)).toBeLessThan(ask.indexOf("emit('close')"));
     }

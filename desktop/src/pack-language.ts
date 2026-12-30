@@ -62,7 +62,7 @@ function ownTexts(all: unknown): Record<string, string> {
 }
 
 /** The tag in small letters, '' when it is none: Intl throws on such a one. */
-function languageTag(code: unknown): string {
+export function languageTag(code: unknown): string {
   if (typeof code !== 'string') return '';
   try {
     return Intl.getCanonicalLocales(code.trim().replaceAll('_', '-'))[0]?.toLowerCase() ?? '';
@@ -90,6 +90,12 @@ export function asLanguage(kept: unknown): PackLanguage | null {
   return { code, rtl: one.rtl === true, strings: ownTexts(one.strings) };
 }
 
+/** A server's answer: what the app says itself, and the pack's row and whole table for the explorer (null: it has the language). */
+export interface ServerLanguage {
+  app: PackLanguage;
+  pack: { code: string; label: unknown; rtl: boolean; strings: unknown } | null;
+}
+
 /**
  * The language to speak with an account, with the pack's texts for the app.
  * `read` answers a path's JSON, null when the server did not: the answer is
@@ -99,15 +105,16 @@ export async function readPackLanguage(
   read: (path: string) => Promise<unknown>,
   account: string,
   system: readonly string[],
-): Promise<PackLanguage | null> {
+): Promise<ServerLanguage | null> {
   const branding = (await read('/api/public/branding')) as { ui_locales?: unknown } | null;
   if (!branding) return null;
-  const packs = (Array.isArray(branding.ui_locales) ? (branding.ui_locales as { code?: unknown; rtl?: unknown }[]) : [])
-    .map((row) => ({ code: languageTag(row?.code), rtl: row?.rtl === true }))
+  const packs = (Array.isArray(branding.ui_locales) ? (branding.ui_locales as { code?: unknown; label?: unknown; rtl?: unknown }[]) : [])
+    .map((row) => ({ code: languageTag(row?.code), label: row?.label, rtl: row?.rtl === true }))
     .filter((row) => row.code);
   const code = chooseLanguage(account, system, packs.map((p) => p.code));
   const pack = packs.find((p) => p.code === code);
-  if (!pack) return { code, rtl: false, strings: {} };
+  if (!pack) return { app: { code, rtl: false, strings: {} }, pack: null };
   const answer = (await read(`/api/public/ui-locales/${encodeURIComponent(code)}`)) as { strings?: unknown } | null;
-  return answer ? { code, rtl: pack.rtl, strings: ownTexts(answer.strings) } : null;
+  if (!answer) return null;
+  return { app: { code, rtl: pack.rtl, strings: ownTexts(answer.strings) }, pack: { ...pack, strings: answer.strings } };
 }

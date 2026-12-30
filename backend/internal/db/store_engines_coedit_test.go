@@ -70,6 +70,34 @@ func TestCoEditOnEveryEngine(t *testing.T) {
 			require.True(t, ms[0].CanEdit)
 			require.Equal(t, "Ayşe", ms[0].Name)
 
+			// Migration 00165: the file a member joined, and a session that
+			// follows its file.
+			require.NoError(t, store.InsertCoEditMember(ctx, &model.CoEditMember{SID: "elsewhere", Client: "c1", StorageID: 3, Path: "Raporlar/Çeyrek.docx"}))
+			joined, err := store.GetCoEditMember(ctx, "elsewhere", "c1")
+			require.NoError(t, err)
+			require.Equal(t, "Raporlar/Çeyrek.docx", joined.Path)
+			require.Equal(t, int64(3), joined.StorageID)
+			_, err = store.DeleteCoEditMember(ctx, "elsewhere", "c1")
+			require.NoError(t, err)
+			moved := a
+			moved.ScopeDoc, moved.DocKey = doc, "bb"+doc[2:]
+			moved.StorageID, moved.Path = 4, "raporlar/ÇEYREK.docx"
+			moved.SavedMs, moved.SavedBy, moved.RekeyUntilMs = 5, "Ayşe", 6
+			ok, err = store.UpdateCoEditSession(ctx, &moved, a.Rev)
+			require.NoError(t, err)
+			require.True(t, ok)
+			back, err := store.GetCoEditSessionByDoc(ctx, moved.DocKey)
+			require.NoError(t, err)
+			require.Equal(t, moved, *back)
+			atOldName, err := store.GetCoEditSessionByDoc(ctx, doc)
+			require.NoError(t, err)
+			require.Nil(t, atOldName)
+			for storage, n := range map[int64]int{3: 0, 4: 1} {
+				in, err := store.ListCoEditSessionsIn(ctx, storage)
+				require.NoError(t, err)
+				require.Len(t, in, n)
+			}
+
 			require.NoError(t, store.SetCoEditMemberCounter(ctx, sid, "c1", 5))
 			m, err := store.GetCoEditMember(ctx, sid, "c1")
 			require.NoError(t, err)

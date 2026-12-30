@@ -19,6 +19,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 func (hz *harness) deny(t *testing.T, u *model.User, ps ...perm.Perm) {
@@ -289,7 +290,7 @@ func (hz *harness) layRenames(t *testing.T, st *model.Storage) string {
 	t.Helper()
 	for rel, body := range map[string]string{
 		"Acik/izinli.bin": "plain", "Acik/notlar.txt": "plain", "Acik/rapor.bin": "plain", "Acik/m.json": "{}",
-		"Acik/a.fxe": "cipher", "Acik/c.fxe": "cipher", "Acik/Dosyalar/not.txt": "plain", "Acik/ek.bin": "plain",
+		"Acik/a.fxe": "cipher", "Acik/c.fxe": "cipher", "Acik/Dosyalar/not.txt": "plain", "Acik/ek.bin": sealedtest.File("ek", 5),
 		"Acik/yedek.bin": "plain", "Acik/eski.fxe": "cipher", "Kasa/.filex-e2e.json": `{"v":2}`,
 	} {
 		hz.writeFile(t, st, rel, []byte(body))

@@ -41,7 +41,7 @@ func TestAppThumbs_TheAppDrawsWhatTheAdministratorLeftItOn(t *testing.T) {
 		ConfigJSON: []byte(`{"path":"` + filepath.ToSlash(root) + `"}`)})
 	require.NoError(t, err)
 
-	reg, err := wasmplugin.New(wasmplugin.Options{
+	reg, err := wasmplugin.New(wasmplugin.Options{CacheDir: wasmfixture.CacheDir(t),
 		Store: store, Dir: filepath.Join(t.TempDir(), "app-plugins"), SecretKey: "0123456789abcdef0123456789abcdef",
 		StorageResolver: func(int64) (storage.Driver, error) { return drv, nil },
 	})

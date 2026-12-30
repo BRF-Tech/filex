@@ -522,6 +522,8 @@ var readLevelMutations = map[string]bool{
 	"POST /api/files/onlyoffice/session": true,
 	// Personal tags; changing a TEAM tag needs write (the handler asks).
 	"POST /api/files/manager/tags/": true,
+	// What a rule would take now (#101): a question; it keeps and moves nothing.
+	"POST /api/files/rules/preview": true,
 	// Tags that would fit a file: a question; it writes none.
 	"POST /api/files/manager/tags/suggest": true,
 	"POST /api/files/manager/star/":        true,
@@ -549,6 +551,9 @@ var readLevelMutations = map[string]bool{
 	"POST /api/files/plugins/ui/{plugin}/{view}/coedit/join":         true,
 	"POST /api/files/plugins/ui/{plugin}/{view}/coedit/{sid}/ticket": true,
 	"POST /api/files/plugins/ui/{plugin}/{view}/coedit/{sid}/leave":  true,
+	"POST /api/files/coedit/join":                                    true,
+	"POST /api/files/coedit/{sid}/ticket":                            true,
+	"POST /api/files/coedit/{sid}/leave":                             true,
 	"POST /api/files/e2e/escrow/challenge":                           true,
 	"POST /api/files/e2e/escrow/used":                                true,
 	// The explorer's "may I encrypt here" — a question, like ?action=allowed.

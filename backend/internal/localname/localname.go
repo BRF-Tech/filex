@@ -30,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -182,7 +183,7 @@ func Folds(goos string) bool { return goos == "windows" || goos == "darwin" }
 func Key(name, goos string) string {
 	switch goos {
 	case "windows":
-		return strings.ToLower(name)
+		return Lower(name)
 	case "darwin":
 		return Fold(name)
 	}
@@ -192,7 +193,22 @@ func Key(name, goos string) string {
 // Fold compares names the way the strictest target does (case-insensitive and
 // Unicode-normalised): a key for output that may land on any computer.
 func Fold(name string) string {
-	return strings.ToLower(norm.NFC.String(name))
+	return Lower(norm.NFC.String(name))
+}
+
+// Lower is name without its case, the way NTFS and APFS compare names: letter by
+// letter, and only between a small and a capital letter that are each other's.
+//
+// ⚠ strings.ToLower makes the Turkish İ an i, and strings.ToUpper ı an I. "iş"
+// then found "İŞ", which is another file, and a save under the one name went
+// over the other. Both file systems keep all four letters apart but for i and I.
+func Lower(name string) string {
+	return strings.Map(func(r rune) rune {
+		if small := unicode.ToLower(r); unicode.ToUpper(small) == r {
+			return small
+		}
+		return r
+	}, name)
 }
 
 // Image is the name goos actually writes when a program asks for name and

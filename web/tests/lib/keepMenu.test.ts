@@ -97,7 +97,7 @@ describe('lib/keepMenu', () => {
     expect(handler).toMatch(/if \(kind === 'file'\) \{/);
     expect(handler).toMatch(/const local = path\.join\(dir, fsSegment\(name\)\);/);
     expect(handler).toMatch(/if \(!\(await snapReaches\(local\)\)\) return publicState\(\);/);
-    expect(handler).toMatch(/await addPair\(local, file, acc\.id, true\);/);
+    expect(handler).toMatch(/await addPair\(local, file, acc\.id, true, effectiveLocale\(\), picked\.notFilex\);/);
     // Every sync folder picked goes past the same snap check.
     const pick = main.slice(main.indexOf('async function pickSyncFolder('), main.indexOf('async function explainRemovableMedia('));
     expect(pick).toMatch(/if \(!\(await snapReaches\(dir\)\)\) return null;/);

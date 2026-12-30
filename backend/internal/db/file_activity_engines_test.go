@@ -62,7 +62,7 @@ func TestFileActivityOnEveryEngine(t *testing.T) {
 				SizeBefore: activity.Int64(5), SizeAfter: activity.Int64(7), Version: "v3",
 				Detail: map[string]any{"note": "çğış"},
 			})
-			activity.Record(as(carol, activity.Source{Protocol: activity.ProtocolWeb}), activity.Entry{
+			activity.Record(as(carol, activity.Source{Protocol: activity.ProtocolWeb, Client: activity.ClientMount}), activity.Entry{
 				StorageID: activity.Int64(1), Action: activity.ActionMove, Path: "/a", DestPath: "/b_c/",
 			})
 			activity.Record(as(carol, activity.Source{Protocol: activity.ProtocolWeb}), activity.Entry{
@@ -132,6 +132,10 @@ func TestFileActivityOnEveryEngine(t *testing.T) {
 			require.EqualValues(t, 2, total, e.name)
 			_, total = list(activity.Query{Protocols: []string{"webdav", "s3"}})
 			require.EqualValues(t, 2, total, e.name)
+			got, _ := list(activity.Query{Clients: []string{activity.ClientMount, activity.ClientCLI}})
+			require.Equal(t, []string{"move /a"}, paths(got), e.name)
+			require.Equal(t, activity.ClientMount, got[0].Client, e.name)
+			require.Empty(t, all[0].Client, e.name)
 			_, total = list(activity.Query{Result: activity.ResultError})
 			require.EqualValues(t, 1, total, e.name)
 			_, total = list(activity.Query{UserID: &carol})
@@ -140,7 +144,7 @@ func TestFileActivityOnEveryEngine(t *testing.T) {
 			require.EqualValues(t, 2, total, "%s: part of the address, any case", e.name)
 			_, total = list(activity.Query{StorageID: activity.Int64(1)})
 			require.EqualValues(t, 5, total, e.name)
-			got, _ := list(activity.Query{Path: "b_c"})
+			got, _ = list(activity.Query{Path: "b_c"})
 			require.Equal(t, []string{"move /a"}, paths(got), "%s: _ is a character, not a wildcard; the destination counts", e.name)
 			got, _ = list(activity.Query{Path: "_100%"})
 			require.Equal(t, []string{"modify /Plans/x_100%.txt"}, paths(got), "%s: %% is a character", e.name)

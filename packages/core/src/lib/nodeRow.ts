@@ -86,6 +86,7 @@ export function nodeRowToFileNode(
   return {
     type: isDir ? 'dir' : 'file',
     sha256: typeof row.sha256 === 'string' ? row.sha256 : undefined,
+    sha256_state: row.sha256_state === 'none' || row.sha256_state === 'outdated' ? row.sha256_state : undefined,
     id,
     /* tablo:t1 — ⚠⚠ THE DATE. A node row carries `backend_mtime` (what the
        storage says) and `db_mtime` (what our last scan recorded) as RFC3339
@@ -157,6 +158,8 @@ export function nodeRowToFileNode(
        view or Home is handed it as is (FileInfo.encrypted); dropped here, it
        was told an encrypted file is not. */
     ...(isEncryptedKind(row.encrypted) ? { encrypted: row.encrypted } : {}),
+    /* #630 - in an encrypted folder, and not encrypted (lib/plaintextRow). */
+    ...(row.plaintext === true ? { plaintext: true } : {}),
     extra_metadata: {},
   } as unknown as FileNode;
 }

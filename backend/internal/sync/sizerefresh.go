@@ -35,6 +35,11 @@ type ChangeEmitter interface {
 // old sizes until its very end. `quiet` is the gap that ends a burst, `maxWait`
 // the longest a burst may postpone a recompute.
 //
+// ⚠ A recompute reads every row of the storage, over the one connection SQLite
+// has. On a large storage it takes longer than maxWait, and a job that writes
+// for a while had one running all the time, itself waiting behind it. So a
+// recompute is followed by a rest of restTimes what it took.
+//
 // ⚠ The listing refresh the refresher sends goes to the INNER emitter, never
 // through Wrap: otherwise every recompute would schedule the next one.
 type SizeRefresher struct {
@@ -48,7 +53,13 @@ type SizeRefresher struct {
 	pending map[int64]*sizeBurst
 	running map[int64]bool
 	rerun   map[int64]map[string]struct{}
+	rested  map[int64]time.Time // when a storage may be recomputed again
 }
+
+const (
+	restTimes = 10
+	restMost  = time.Minute
+)
 
 type sizeBurst struct {
 	first time.Time
@@ -69,6 +80,7 @@ func NewSizeRefresher(recompute func(ctx context.Context, storageID int64) error
 		pending:   map[int64]*sizeBurst{},
 		running:   map[int64]bool{},
 		rerun:     map[int64]map[string]struct{}{},
+		rested:    map[int64]time.Time{},
 	}
 }
 
@@ -96,9 +108,7 @@ func (r *SizeRefresher) Touch(storageID int64, dir string) {
 	now := time.Now()
 	b := r.pending[storageID]
 	if b == nil {
-		b = &sizeBurst{first: now, dirs: map[string]struct{}{dir: {}}}
-		b.timer = time.AfterFunc(r.quiet, func() { r.fire(storageID) })
-		r.pending[storageID] = b
+		r.begin(storageID, now, map[string]struct{}{dir: {}})
 		return
 	}
 	b.dirs[dir] = struct{}{}
@@ -106,10 +116,13 @@ func (r *SizeRefresher) Touch(storageID int64, dir string) {
 	if left := b.first.Add(r.maxWait).Sub(now); left < wait {
 		wait = left
 	}
-	if wait < 0 {
-		wait = 0
-	}
-	b.timer.Reset(wait)
+	b.timer.Reset(max(wait, r.rested[storageID].Sub(now), 0))
+}
+
+// begin starts a burst. r.mu is held.
+func (r *SizeRefresher) begin(storageID int64, now time.Time, dirs map[string]struct{}) {
+	r.pending[storageID] = &sizeBurst{first: now, dirs: dirs,
+		timer: time.AfterFunc(max(r.quiet, r.rested[storageID].Sub(now)), func() { r.fire(storageID) })}
 }
 
 func (r *SizeRefresher) fire(storageID int64) {
@@ -123,27 +136,24 @@ func (r *SizeRefresher) fire(storageID int64) {
 	r.running[storageID] = true
 	r.mu.Unlock()
 
-	dirs := b.dirs
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
-		err := r.recompute(ctx, storageID)
-		cancel()
-		if err != nil {
-			slog.Warn("folder size refresh failed", "storage_id", storageID, "err", err)
-		} else {
-			r.announce(storageID, dirs)
-		}
+	began := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
+	err := r.recompute(ctx, storageID)
+	cancel()
+	if err != nil {
+		slog.Warn("folder size refresh failed", "storage_id", storageID, "err", err)
+	} else {
+		r.announce(storageID, b.dirs)
+	}
 
-		r.mu.Lock()
-		more := r.rerun[storageID]
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	r.rested[storageID] = now.Add(min(restTimes*now.Sub(began), restMost))
+	delete(r.running, storageID)
+	if more := r.rerun[storageID]; len(more) > 0 {
 		delete(r.rerun, storageID)
-		if len(more) == 0 {
-			delete(r.running, storageID)
-			r.mu.Unlock()
-			return
-		}
-		r.mu.Unlock()
-		dirs = more
+		r.begin(storageID, now, more)
 	}
 }
 

@@ -75,7 +75,7 @@ func newStreamServer(t *testing.T) *streamServer {
 				}
 				ack, _ := json.Marshal(map[string]any{"type": "watching", "roots": m.Paths, "errors": []any{}})
 				_ = c.Write(ctx, websocket.MessageText, ack)
-				frame := []byte(`{"type":"tree_change","root":"docs://proj","dirs":["a/b"],"action":"upload","name":"x.txt"}`)
+				frame := []byte(`{"type":"tree_change","root":"docs://proj","dirs":["a/b"],"action":"rename","name":"x.txt","new_name":"y.txt"}`)
 				_ = c.Write(ctx, websocket.MessageText, frame)
 				_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"access.changed","scope":"all"}`))
 				if s.dropAfter > 0 {
@@ -165,6 +165,7 @@ func TestChangeStreamSubscribesAndDelivers(t *testing.T) {
 	require.Equal(t, 1, connected)
 	require.Equal(t, "docs://proj", changes[0].Root)
 	require.Equal(t, []string{"a/b"}, changes[0].Dirs)
+	require.Equal(t, "y.txt", changes[0].NewName)
 	// access.changed (#196) reaches its own callback, with its scope.
 	eventually(t, "an access.changed frame", func() bool { rec.mu.Lock(); defer rec.mu.Unlock(); return len(rec.access) == 1 })
 	rec.mu.Lock()

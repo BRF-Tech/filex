@@ -123,7 +123,8 @@ describe('a tap', () => {
     start(item, name);
     vi.advanceTimersByTime(80);
     expect(lift(item).defaultPrevented).toBe(true);
-    expect(onTap).toHaveBeenCalledWith('a.txt');
+    expect(onTap).toHaveBeenCalledTimes(1);
+    expect(onTap.mock.calls[0], 'with the time of the lift').toEqual(['a.txt', expect.any(Number)]);
     expect(onLongPress).not.toHaveBeenCalled();
     w.unmount();
   });

@@ -153,6 +153,9 @@ func newBareHarness(t *testing.T, opts func(*Options)) *harness {
 	if opts != nil {
 		opts(&o)
 	}
+	if o.CacheDir == "" {
+		o.CacheDir = wasmfixture.CacheDir(t)
+	}
 	reg, err := New(o)
 	require.NoError(t, err)
 	t.Cleanup(func() { reg.Close(context.Background()) })

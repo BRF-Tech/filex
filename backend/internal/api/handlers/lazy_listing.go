@@ -121,7 +121,7 @@ func (h *Manager) vfIndexMerged(w http.ResponseWriter, r *http.Request, s *model
 		bj, _ := files[j]["basename"].(string)
 		return bi < bj
 	})
-	h.respondIndex(w, r, s, rel, dirname, storageNames, dirsOnly, set, files, objs)
+	h.respondIndex(w, r, s, rel, dirname, storageNames, dirsOnly, set, files, rows, objs)
 	return true
 }
 

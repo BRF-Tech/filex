@@ -22,6 +22,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/archivecli"
 	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/ops"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/testutil/archivetest"
 	"github.com/brf-tech/filex/backend/internal/testutil/opswait"
 )
@@ -164,6 +165,11 @@ func TestArchiveCreateAndFirstClassExtract(t *testing.T) {
 	code, body := aiDownload(t, client, srv.URL, tok, "main://restored/bundle/one.txt")
 	assert.Equal(t, http.StatusOK, code)
 	assert.Equal(t, "ONE", string(body))
+
+	// An extracted file is written like an upload: with its checksum.
+	row, err := store.GetNodeByPath(context.Background(), 1, pathkey.Hash(1, "restored/bundle/one.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, sha256Hex([]byte("ONE")), row.SHA256)
 }
 
 func TestArchiveCreateAndExtractRunThroughOperationsWorker(t *testing.T) {

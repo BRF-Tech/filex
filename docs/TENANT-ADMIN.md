@@ -630,7 +630,7 @@ The server decides it, in one place for every way in (`emailProblem` in
 > globex.com is not one of the email domains this tenant accepts. Accepted:
 > acme.com, acme.co.uk.
 
-![Add user as the tenant's own administrator: an address outside the list, refused under the box with the domains it accepts](https://filex.sh/shots/tenants/add-user-refused-1440.dc7426313565.png)
+![Add user as the tenant's own administrator: an address outside the list, refused under the box with the domains it accepts](https://filex.sh/shots/tenants/add-user-refused-1440.c93bd76fa561.png)
 
 - **Any spelling is one domain.** `Acme.COM`, `@acme.com` and `acme.com.` are
   kept as `acme.com`, and an internationalized name is the same domain written
@@ -675,6 +675,12 @@ their own tenant from the same pages, with no help from the operator:
   storage points (its driver, path, host, bucket, user and the like) is shown
   but not theirs to change
   ([MULTI-TENANCY.md](MULTI-TENANCY.md#where-a-storage-points)).
+- **Storage space** (since 0.76): what their tenant's storage quota is filled
+  with - files, trash, uploads in progress - with the version history beside
+  it, which does not count, and their people's open uploads, which they can
+  cancel ([QUOTAS.md](QUOTAS.md#what-fills-a-quota-and-the-open-uploads)).
+  An upload to a storage that is no longer linked to their tenant is listed
+  without its name and folder.
 - **Apps** (Admin → My tenant → Apps): the apps the operator installed. They
   switch one off for their tenant, give their own value of the settings an app
   lets a tenant have, and answer the app's setup questions for their tenant
@@ -689,7 +695,11 @@ email domains it accepts, or change the instance's settings
 
 ### MCP tools
 
-`admin_tenants_list`, `admin_tenants_get`, `admin_tenants_suggest_realm`,
+A tenant's administrator has `admin_quota_breakdown`, `admin_uploads_list` and
+`admin_upload_cancel` for their own tenant (since 0.76); the platform operator
+names one with `tenant`, or gets the whole server.
+
+The tenants themselves are the platform operator's: `admin_tenants_list`, `admin_tenants_get`, `admin_tenants_suggest_realm`,
 `admin_tenants_create`, `admin_tenants_update`, `admin_tenants_delete` (`force`
 deletes the tenant's accounts too), `admin_tenants_link_storage`,
 `admin_tenants_unlink_storage`. They run the same handler as the screen

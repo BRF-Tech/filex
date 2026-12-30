@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -210,8 +211,26 @@ func newTransferFixture(t *testing.T) *transferFixture {
 		for _, op := range tf.ops {
 			tf.waitForOp(t, op)
 		}
+		waitForThumbs(t)
 	})
 	return tf
+}
+
+// waitForThumbs waits for the thumbnails being drawn in the background: every
+// stored file starts one, in a goroutine nothing waits for, and it writes into
+// the thumbnail directory after the upload's job has ended. A goroutine that
+// has not run yet is on the list too, by the function it is about to run.
+func waitForThumbs(t *testing.T) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		stacks := make([]byte, 1<<20)
+		n := runtime.Stack(stacks, true)
+		for n == len(stacks) {
+			stacks = make([]byte, 2*len(stacks))
+			n = runtime.Stack(stacks, true)
+		}
+		return !strings.Contains(strings.ToLower(string(stacks[:n])), "dispatchthumb.func")
+	}, 30*time.Second, 5*time.Millisecond, "a thumbnail is still being drawn")
 }
 
 // stageAndCommit pushes body through the staged protocol into main://<dir>/<name>

@@ -5,7 +5,9 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,20 +17,36 @@ import (
 
 // The server must never decrypt anything. docs/E2E-ENCRYPTION.md promises
 // "no encryption or decryption anywhere in the server", and this package is
-// the one place in the repository that can decrypt: it exists for
-// `filex decrypt`, which runs on a user's machine, offline.
+// the one place in the repository that can decrypt: it exists for what runs on
+// a user's machine - `filex decrypt`, a drive of an unlocked folder.
 //
 // The CLI and the server are the same binary, so the promise cannot be kept
-// at the binary level; it is kept at the import level instead. Only the CLI
-// command (backend/cmd/filex) may import this package — not a handler, not a
-// queue worker, not a plugin. A future change that reaches for it from the
-// server side fails here, before review has to notice.
-func TestNothingButTheCLIImportsTheDecryptor(t *testing.T) {
+// at the binary level; it is kept at the import level instead: no package may
+// reach this one, directly or through any other, unless it is one of
+// clientOnly. A server package that imports one of those reaches it too, and
+// fails here, before review has to notice.
+
+// clientOnly is the packages that run on a user's machine and never in the
+// server. ⚠ A package the server also uses does not belong here, whatever it
+// needs the decryptor for.
+var clientOnly = []string{
+	"cmd/filex", // the CLI's commands; nothing can import a main package
+	"internal/coeditclient",
+	"internal/e2edecrypt",
+	"internal/e2eview",
+	"internal/mountctl",
+	"internal/mountunlock",
+	"internal/mountfs/e2etest", // for tests
+	"internal/mountfs/mountrig",
+	"internal/mountfs/mounttest",
+}
+
+func TestTheServerCannotReachTheDecryptor(t *testing.T) {
 	backend, err := filepath.Abs(filepath.Join("..", ".."))
 	require.NoError(t, err)
 	require.FileExists(t, filepath.Join(backend, "go.mod"))
 
-	var offenders []string
+	imports := map[string][]string{} // by the package's folder
 	scanned := 0
 	fset := token.NewFileSet()
 	err = filepath.WalkDir(backend, func(p string, d fs.DirEntry, err error) error {
@@ -38,11 +56,7 @@ func TestNothingButTheCLIImportsTheDecryptor(t *testing.T) {
 		rel, _ := filepath.Rel(backend, p)
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			switch rel {
-			case "cmd/filex", "internal/e2edecrypt", "embed":
-				return filepath.SkipDir
-			}
-			if strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || d.Name() == "node_modules" {
+			if rel != "." && (rel == "embed" || strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || d.Name() == "node_modules") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -60,19 +74,70 @@ func TestNothingButTheCLIImportsTheDecryptor(t *testing.T) {
 		}
 		scanned++
 		for _, imp := range f.Imports {
-			if path, _ := strconv.Unquote(imp.Path.Value); importsDecryptor(path) {
-				offenders = append(offenders, rel)
+			name, _ := strconv.Unquote(imp.Path.Value)
+			if in, ours := strings.CutPrefix(name, modulePath+"/"); ours {
+				imports[path.Dir(rel)] = append(imports[path.Dir(rel)], in)
 			}
 		}
 		return nil
 	})
 	require.NoError(t, err)
 	require.Greater(t, scanned, 200, "the scan must actually cover the server code")
-	require.Empty(t, offenders, "server code imports the offline decryptor")
+	require.Contains(t, imports, "internal/api/handlers")
+	require.Empty(t, reachDecryptor(imports), "packages that are not clientOnly reach the offline decryptor")
 }
 
+// reachDecryptor is the packages, clientOnly aside, that import the decryptor
+// directly or through others, each with the way it gets there.
+func reachDecryptor(imports map[string][]string) []string {
+	var way func(pkg string, seen map[string]bool) string
+	way = func(pkg string, seen map[string]bool) string {
+		if importsDecryptor(modulePath + "/" + pkg) {
+			return pkg
+		}
+		if seen[pkg] {
+			return ""
+		}
+		seen[pkg] = true
+		for _, next := range imports[pkg] {
+			if w := way(next, seen); w != "" {
+				return pkg + " -> " + w
+			}
+		}
+		return ""
+	}
+	var out []string
+	for pkg := range imports {
+		if slices.Contains(clientOnly, pkg) || importsDecryptor(modulePath+"/"+pkg) {
+			continue
+		}
+		if w := way(pkg, map[string]bool{}); w != "" {
+			out = append(out, w)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestReachDecryptor_ThroughAClientPackageToo(t *testing.T) {
+	require.Equal(t, []string{
+		"internal/api -> internal/api/handlers -> internal/e2eview -> internal/e2edecrypt",
+		"internal/api/handlers -> internal/e2eview -> internal/e2edecrypt",
+		"internal/queue -> internal/e2edecrypt",
+	}, reachDecryptor(map[string][]string{
+		"cmd/filex":             {"internal/api", "internal/e2eview", "internal/e2edecrypt"},
+		"internal/e2eview":      {"internal/cliclient", "internal/e2edecrypt"},
+		"internal/api":          {"internal/api/handlers"},
+		"internal/api/handlers": {"internal/e2e", "internal/e2eview", "internal/api"},
+		"internal/queue":        {"internal/e2edecrypt"},
+		"internal/e2e":          {"internal/model"},
+	}))
+}
+
+const modulePath = "github.com/brf-tech/filex/backend"
+
 // decryptorPkg is this package's import path.
-const decryptorPkg = "github.com/brf-tech/filex/backend/internal/e2edecrypt"
+const decryptorPkg = modulePath + "/internal/e2edecrypt"
 
 // importsDecryptor reports whether an import path is the decryptor or one of
 // its subpackages. An exact match alone let a subpackage (a vault WebDAV

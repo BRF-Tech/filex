@@ -40,7 +40,6 @@ import { agentCredential, prepareTree, removeTree } from '../../../scripts/langp
 import {
   AGENT_TOOLS,
   DEFAULT_ROOT,
-  DEFAULT_TRAILER,
   NIGHTLY_ROOT,
   accountEnv,
   accountLimit,
@@ -268,7 +267,7 @@ describe('the settings', () => {
     expect(cfg.agent.model).toBe('opus');
     expect(cfg.agent.fixRounds).toBe(1);
     expect(cfg.agent.home).toBe(path.join(cfg.root, 'agent-home'));
-    expect(cfg.trailer).toBe(DEFAULT_TRAILER);
+    expect(cfg.trailer).toBe('');
     expect(cfg.notify).toBe('changes');
     expect(translateSettings({ LANGPACKS_FETCH: '0', LANGPACKS_NIGHT_FILE: '' })).toMatchObject({ fetch: false, nightFile: '' });
   });

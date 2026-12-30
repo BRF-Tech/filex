@@ -41,18 +41,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/brf-tech/filex/backend/internal/cliclient"
+	"github.com/brf-tech/filex/backend/internal/oslitter"
 	"github.com/brf-tech/filex/backend/internal/space"
+	"github.com/brf-tech/filex/backend/internal/srvtext"
+	"github.com/brf-tech/filex/backend/internal/unsaved"
 )
 
 // ErrUnsupported is what Mount returns where there is no FUSE driver.
@@ -78,6 +86,8 @@ var (
 	// in use, or a drive letter that is taken.
 	ErrMountFailed = errors.New(
 		"the filesystem driver refused to mount (is the drive letter or folder already in use?)")
+	// ErrNoDriver — WinFsp is not there, or is not one this program can use.
+	ErrNoDriver = errors.New("WinFsp is not installed on this computer, or does not work")
 	// ErrMountTimeout — it neither failed nor came up. On Windows this is
 	// usually WinFsp missing: the DLL loads, the mount never registers.
 	ErrMountTimeout = errors.New(
@@ -88,8 +98,9 @@ var (
 
 // Config wires the filesystem to a remote server.
 type Config struct {
-	// Client talks to the remote filex. Required.
-	Client *cliclient.Client
+	// Client talks to the remote filex, and shows it the way programs are to see
+	// it (locked.go). Required.
+	Client cliclient.Server
 	// Remote is what to mount: "" for every storage the account can see,
 	// "docs://" for one storage, "docs://projects/acme" for a subtree.
 	Remote string
@@ -100,8 +111,12 @@ type Config struct {
 	BlockSize int64
 	// CacheBlocks bounds the read cache, in blocks. 0 uses the default.
 	CacheBlocks int
-	// SpoolDir is where writes are spooled. Empty uses the OS temp dir.
+	// SpoolDir is where writes are spooled. Empty uses UnsavedDir.
 	SpoolDir string
+	// Server and Account are whose files these are, for what a crash leaves
+	// (recover.go): the server's address and the account's id on it.
+	// AccountName is what a person calls the account.
+	Server, Account, AccountName string
 	// MaxSpool caps one write. 0 uses the default.
 	MaxSpool int64
 	// UnsavedDir is where a written file goes that could not be uploaded.
@@ -117,7 +132,24 @@ type Config struct {
 	// Notice is told, in a sentence, what the person at this computer should
 	// know and no program will say: a file kept in two versions, a save that
 	// failed. nil logs it only.
-	Notice func(string)
+	Notice func(Notice)
+	// Lang is the language of the notices that have their sentence in srvtext.
+	// Empty is English.
+	Lang string
+	// Sealed answers the end-to-end encrypted folder the remote path is in, when
+	// this process has its key, and nil for every other path. Such a folder's
+	// files are never on this computer's disk in the clear (sealed.go).
+	//
+	// ⚠ Client has to hand such a folder's files out decrypted, and tell their
+	// size as the content's.
+	Sealed func(remote string) Sealed
+	// ReadKept is Sealed.ReadKept with the password, or the recovery key, the
+	// folder had when dir was written. nil when there is no such thing here.
+	ReadKept func(dir, password, recoveryKey string, w io.Writer) error
+	// Did is told what was done on the server through this mount, once it is
+	// done. It is called while the program waits, and must return at once. nil
+	// for nobody.
+	Did func(Deed)
 	// AttrTTL is how long a listing or a stat is trusted. Opening a file never
 	// trusts it.
 	//
@@ -157,13 +189,40 @@ type FS struct {
 	current map[string]*content
 	open    map[*content]struct{}
 	nonce   atomic.Int64
+	// litter is the files the system writes for itself (litter.go).
+	litter *oslitter.Store
 	// ledger is which version each program here has of a document (replace.go).
 	ledger *ledger
 	// locks are the documents being edited here (lock.go).
 	locks *locks
 
+	// events is what other people do meanwhile (events.go).
+	events *events
+	// lockedSaid is when the person was last told that a folder is locked, by
+	// its path on the server (locked.go).
+	lockedSaid map[string]time.Time
+	// homeDir has the spools and what is written down of them (journal.go), nil
+	// before the first one.
+	homeMu  sync.Mutex
+	homeDir *unsaved.Dir
+	// owes is Owes's. openMu guards it.
+	owes func() []string
+	// transfers are the uploads that are over, the oldest first (transfers.go).
+	overMu    sync.Mutex
+	transfers []Transfer
+	ended     int
+
 	mu    sync.Mutex
 	attrs map[string]attrEntry
+	// attrsFull is when attrs is swept next.
+	attrsFull int
+	// ids is the server's record of each file and folder that was listed: it
+	// keeps it under another name.
+	ids map[string]int64
+	// rev counts what was said to have changed, marks says where, the newest
+	// last: an answer that was asked for before that is an old one.
+	rev   uint64
+	marks []mark
 	// spaces is the server's last answer about the drive's size, per remote
 	// path (spaceTTL).
 	spaces map[string]spaceEntry
@@ -179,7 +238,37 @@ type attrEntry struct {
 	// dir is the listing when this entry is a directory and it was fetched.
 	dir []*cliclient.Stat
 	at  time.Time
+	// stale: something changed there since. It is what the mount last showed,
+	// and no answer any more.
+	stale bool
+	// was is the last listing, of wasAt, when the folder has been answered for
+	// without one since: a listing of the folder it is in says nothing of what
+	// is in it. It is what a change is held against, and no answer.
+	was   []*cliclient.Stat
+	wasAt time.Time
 }
+
+// listing is what the mount last showed of a folder, nil when it never did.
+func (e attrEntry) listing() ([]*cliclient.Stat, time.Time) {
+	if e.dir != nil {
+		return e.dir, e.at
+	}
+	return e.was, e.wasAt
+}
+
+// mark is a folder that changed when FS.rev became rev.
+type mark struct {
+	rev uint64
+	dir string
+	// own: it was this mount that changed dir, which may be a file (Forget).
+	own bool
+}
+
+// marksMax bounds FS.marks, idsMax FS.ids.
+const (
+	marksMax = 256
+	idsMax   = 32768
+)
 
 // New builds a filesystem.
 func New(cfg Config) (*FS, error) {
@@ -200,17 +289,14 @@ func New(cfg Config) (*FS, error) {
 	}
 
 	if cfg.UnsavedDir == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			cfg.UnsavedDir = filepath.Join(home, ".filex", "unsaved")
-		} else {
-			cfg.UnsavedDir = filepath.Join(os.TempDir(), "filex-unsaved")
-		}
+		cfg.UnsavedDir = UnsavedDir()
 	}
 
 	f := &FS{
 		cfg: cfg, attrs: map[string]attrEntry{}, spaces: map[string]spaceEntry{},
 		current: map[string]*content{}, open: map[*content]struct{}{},
-		ledger: newLedger(),
+		ledger: newLedger(), litter: oslitter.New(nil), events: newEvents(), ids: map[string]int64{},
+		lockedSaid: map[string]time.Time{},
 	}
 	f.blocks = newBlockCache(cfg.CacheBlocks)
 	f.locks = newLocks(f)
@@ -267,6 +353,12 @@ func (f *FS) Space(ctx context.Context, p string) space.Figures {
 	return fig
 }
 
+// Remote is the mount's path p on the server, "" for the list of storages.
+func (f *FS) Remote(p string) string {
+	remote, _ := f.remoteOf(p)
+	return remote
+}
+
 // remoteOf maps a mount-relative path onto a remote path.
 //
 // ⚠ The mount root is NOT always a storage. With no --remote the root is the
@@ -305,6 +397,9 @@ func (f *FS) Stat(ctx context.Context, p string) (*cliclient.Stat, error) {
 	if f.isRoot(p) {
 		return &cliclient.Stat{Name: "/", IsDir: true}, nil
 	}
+	if st := f.littered(p); st != nil {
+		return st, nil
+	}
 	if st := f.unsaved(p); st != nil {
 		return st, nil
 	}
@@ -312,6 +407,7 @@ func (f *FS) Stat(ctx context.Context, p string) (*cliclient.Stat, error) {
 		return e.stat, nil
 	}
 	remote, _ := f.remoteOf(p)
+	rev := f.revision()
 
 	// A storage root has no parent listing to look in, so it is stat'ed by
 	// listing it: a storage that lists is a storage that exists.
@@ -320,24 +416,114 @@ func (f *FS) Stat(ctx context.Context, p string) (*cliclient.Stat, error) {
 			return nil, err
 		}
 		st := &cliclient.Stat{Name: rp.Adapter, IsDir: true}
-		f.putAttr(p, st, nil)
+		f.putAttr(rev, p, st, nil)
 		return st, nil
 	}
 
+	// The server has no question for one entry: it lists the folder.
+	if at := normalize(p); at != "/" {
+		all, err := f.listFor(ctx, at)
+		if err != nil {
+			return nil, err
+		}
+		name, one := path.Base(at), norm.NFC.String(path.Base(at))
+		alike := false
+		for _, st := range all {
+			if st.Name == name {
+				f.putAttr(rev, p, st, nil)
+				return st, nil
+			}
+			alike = alike || norm.NFC.String(st.Name) == one
+		}
+		if !alike {
+			return nil, &cliclient.APIError{Status: http.StatusNotFound, Message: "no such path"}
+		}
+		// Whether the two spellings are one file, the folder has to say.
+	}
 	st, err := f.cfg.Client.StatPath(ctx, remote)
 	if err != nil {
 		return nil, err
 	}
-	f.putAttr(p, st, nil)
+	f.putAttr(rev, p, st, nil)
 	return st, nil
+}
+
+// large is the number of entries from which on a folder's listing is kept when
+// one file in it was asked for. Asked for each file by itself, a folder of 5000
+// was listed once for every file a program opened in it. A small one is asked
+// each time: that costs little, and is news.
+const large = 500
+
+// listFor lists the folder p is in, for p alone.
+func (f *FS) listFor(ctx context.Context, p string) ([]*cliclient.Stat, error) {
+	dir := path.Dir(p)
+	if e, ok := f.cachedAttr(dir); ok && len(e.dir) >= large &&
+		slices.ContainsFunc(e.dir, func(st *cliclient.Stat) bool { return st.Name == path.Base(p) }) {
+		return e.dir, nil
+	}
+	was := f.outdatedListing(dir)
+	rev := f.revision()
+	all, err := f.ask(ctx, dir)
+	if err == nil && len(all) >= large {
+		f.remember(rev, dir, all, was)
+	}
+	return all, err
+}
+
+// remember keeps the listing of the folder p that was asked for at rev, and
+// tells what is new in it since was.
+//
+// This program has seen what is new before Follow got to it; the others have
+// not.
+func (f *FS) remember(rev uint64, p string, all []*cliclient.Stat, was *stale) {
+	f.keep(rev, p, all)
+	if was != nil {
+		f.tell(f.differences(normalize(p), was, byName(all))...)
+		signal(f.events.wake)
+	}
 }
 
 // ReadDir lists a directory.
 func (f *FS) ReadDir(ctx context.Context, p string) ([]*cliclient.Stat, error) {
+	out, err := f.readDir(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return f.withLitter(p, f.withUnsaved(p, out)), nil
+}
+
+func (f *FS) readDir(ctx context.Context, p string) ([]*cliclient.Stat, error) {
 	if e, ok := f.cachedAttr(p); ok && e.dir != nil {
 		return e.dir, nil
 	}
+	was := f.outdatedListing(normalize(p))
+	rev := f.revision()
+	out, err := f.ask(ctx, p)
+	if err == nil {
+		f.remember(rev, p, out, was)
+	}
+	if Classify(err) == ErrNotFound {
+		// It may be the mounted folder itself that is gone.
+		f.events.mu.Lock()
+		f.events.rootAsk = true
+		f.events.mu.Unlock()
+		signal(f.events.wake)
+	}
+	return out, err
+}
 
+// list is ReadDir, asking the server.
+func (f *FS) list(ctx context.Context, p string) ([]*cliclient.Stat, error) {
+	rev := f.revision()
+	out, err := f.ask(ctx, p)
+	if err == nil {
+		f.keep(rev, p, out)
+	}
+	return out, err
+}
+
+// ask is list, without remembering anything.
+func (f *FS) ask(ctx context.Context, p string) ([]*cliclient.Stat, error) {
 	var (
 		out []*cliclient.Stat
 		err error
@@ -358,19 +544,31 @@ func (f *FS) ReadDir(ctx context.Context, p string) ([]*cliclient.Stat, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-
-	self := &cliclient.Stat{Name: path.Base("/" + strings.Trim(p, "/")), IsDir: true}
-	f.putAttr(p, self, out)
-	// Children come free with the listing: a shell that stats every entry after
-	// an `ls` would otherwise make one request per file.
-	for _, c := range out {
-		f.putAttr(path.Join(p, c.Name), c, nil)
+	if out == nil {
+		out = []*cliclient.Stat{} // an empty folder is an answer too
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
+// keep remembers the listing of the folder p that was asked for at rev.
+func (f *FS) keep(rev uint64, p string, out []*cliclient.Stat) {
+	self := &cliclient.Stat{Name: path.Base("/" + strings.Trim(p, "/")), IsDir: true}
+	f.putAttr(rev, p, self, out)
+	// Children come free with the listing: a shell that stats every entry after
+	// an `ls` would otherwise make one request per file.
+	for _, c := range out {
+		f.putAttr(rev, path.Join(p, c.Name), c, nil)
+	}
+}
+
 func (f *FS) cachedAttr(p string) (attrEntry, bool) {
+	e, ok := f.lastAttr(p)
+	return e, ok && !e.stale
+}
+
+// lastAttr is what the mount last said of p, whatever has happened since.
+func (f *FS) lastAttr(p string) (attrEntry, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e, ok := f.attrs[normalize(p)]
@@ -380,18 +578,100 @@ func (f *FS) cachedAttr(p string) (attrEntry, bool) {
 	return e, true
 }
 
-func (f *FS) putAttr(p string, st *cliclient.Stat, dir []*cliclient.Stat) {
+func (f *FS) revision() uint64 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.attrs) > 8192 {
-		// A crude bound: the entries are small and the working set is whatever
-		// the user is looking at, so dropping everything beats tracking an LRU.
-		f.attrs = map[string]attrEntry{}
-	}
-	f.attrs[normalize(p)] = attrEntry{stat: st, dir: dir, at: time.Now()}
+	return f.rev
 }
 
-// Forget drops cached metadata for a path and its parent.
+// outdate marks what covers holds stale: something changed in dirs, or under
+// them. The caller holds mu.
+func (f *FS) outdate(covers func(string) bool, dirs map[string]*stale) {
+	f.rev++
+	for d := range dirs {
+		f.marks = append(f.marks, mark{rev: f.rev, dir: d})
+	}
+	f.trimMarks()
+	for p, e := range f.attrs {
+		if !e.stale && covers(p) {
+			e.stale = true
+			f.attrs[p] = e
+		}
+	}
+}
+
+func (f *FS) trimMarks() {
+	if n := len(f.marks) - marksMax; n > 0 {
+		f.marks = append([]mark{}, f.marks[n:]...)
+	}
+}
+
+// ownSince reports whether this mount has itself changed p, or something right
+// in the folder p, since rev. The caller holds mu.
+func (f *FS) ownSince(rev uint64, p string) (self, inside bool) {
+	for _, m := range f.marks {
+		if m.own && m.rev > rev {
+			self = self || within(p, m.dir)
+			inside = inside || path.Dir(m.dir) == p
+		}
+	}
+	return self, inside
+}
+
+// outdated reports whether p may have changed since rev. The caller holds mu.
+func (f *FS) outdated(rev uint64, p string) bool {
+	if len(f.marks) > 0 && f.marks[0].rev > rev+1 {
+		return true // more has changed than is remembered
+	}
+	return slices.ContainsFunc(f.marks, func(m mark) bool { return m.rev > rev && within(p, m.dir) })
+}
+
+// putAttr remembers an answer of the server that was asked for at rev.
+//
+// ⚠ What this mount did to p meanwhile is known better than the answer knows
+// it. A file that was renamed away here and is said to be there once more has
+// the kernel open it where a program wants to make a new one: ENOENT. So rev is
+// taken before the server is asked, never when its answer is there.
+func (f *FS) putAttr(rev uint64, p string, st *cliclient.Stat, dir []*cliclient.Stat) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.keepAttr(rev, p, st, dir)
+}
+
+// keepAttr is putAttr. The caller holds mu.
+func (f *FS) keepAttr(rev uint64, p string, st *cliclient.Stat, dir []*cliclient.Stat) {
+	if len(f.attrs) >= max(f.attrsFull, 8192) {
+		// What is not trusted any more goes. What stays is what was listed in the
+		// last seconds, however large the folder is.
+		for q, e := range f.attrs {
+			if time.Since(e.at) > f.cfg.AttrTTL && !e.stat.IsDir {
+				delete(f.attrs, q)
+			}
+		}
+		f.attrsFull = 2 * len(f.attrs)
+	}
+	p = normalize(p)
+	self, inside := f.ownSince(rev, p)
+	if self {
+		return
+	}
+	e := attrEntry{stat: st, dir: dir, at: time.Now(), stale: f.outdated(rev, p)}
+	if inside && dir != nil {
+		dir, e.dir, e.stale = nil, nil, true
+	}
+	if dir == nil && st.IsDir {
+		e.was, e.wasAt = f.attrs[p].listing()
+	}
+	f.attrs[p] = e
+	if st.ID != 0 {
+		if len(f.ids) >= idsMax {
+			clear(f.ids)
+		}
+		f.ids[p] = st.ID
+	}
+}
+
+// Forget drops cached metadata for a path and stops trusting its parent's.
 //
 // ⚠ The PARENT too, and that is the half people forget: after a create or a
 // delete the parent's LISTING is what is wrong, and a stale listing is how a
@@ -399,8 +679,38 @@ func (f *FS) putAttr(p string, st *cliclient.Stat, dir []*cliclient.Stat) {
 func (f *FS) Forget(p string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.forget(p)
+}
+
+// wrote is Forget for a file that was uploaded as st, which had the name p at
+// rev. It may have been renamed or deleted since.
+func (f *FS) wrote(rev uint64, p string, st *cliclient.Stat) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	gone, _ := f.ownSince(rev, normalize(p))
+	f.forget(p)
+	if !gone {
+		f.keepAttr(f.rev, p, st, nil)
+	}
+}
+
+// forget is Forget. The caller holds mu.
+func (f *FS) forget(p string) {
 	delete(f.attrs, normalize(p))
-	delete(f.attrs, normalize(path.Dir(strings.TrimSuffix(normalize(p), "/"))))
+	f.rev++
+	f.marks = append(f.marks, mark{rev: f.rev, dir: normalize(p), own: true})
+	f.trimMarks()
+	parent, name := path.Dir(normalize(p)), path.Base(normalize(p))
+	if e, ok := f.attrs[parent]; ok {
+		e.stale = true
+		// What is done here is no news here (Changed).
+		for _, all := range []*[]*cliclient.Stat{&e.dir, &e.was} {
+			if i := slices.IndexFunc(*all, func(st *cliclient.Stat) bool { return st.Name == name }); i >= 0 {
+				*all = slices.Delete(slices.Clone(*all), i, i+1)
+			}
+		}
+		f.attrs[parent] = e
+	}
 }
 
 func normalize(p string) string {
@@ -416,7 +726,8 @@ func normalize(p string) string {
 var errReadOnly = errors.New("mountfs: this mount is read-only")
 
 // Mkdir creates a directory.
-func (f *FS) Mkdir(ctx context.Context, p string) error {
+func (f *FS) Mkdir(ctx context.Context, p string) (err error) {
+	defer func() { f.sayLocked(err) }()
 	if f.cfg.ReadOnly {
 		return errReadOnly
 	}
@@ -436,20 +747,59 @@ func (f *FS) Mkdir(ctx context.Context, p string) error {
 // ⚠ It goes to the filex TRASH, like every other surface — the server decides
 // that, not this client. Worth knowing when a user "deletes" from a mount and
 // expects the space back immediately.
-func (f *FS) Remove(ctx context.Context, p string) error {
+func (f *FS) Remove(ctx context.Context, p string) (err error) {
+	defer func() { f.sayLocked(err) }()
 	if f.cfg.ReadOnly {
 		return errReadOnly
 	}
 	if f.isRoot(p) {
 		return os.ErrPermission
 	}
+	if f.littered(p) != nil {
+		f.litter.Remove(p)
+		return nil
+	}
 	if err := f.locks.guard(ctx, normalize(p), "deleted"); err != nil {
 		return err
 	}
 	f.moving.Lock()
 	defer f.moving.Unlock()
-	return f.remove(ctx, p)
+	if err := f.remove(ctx, p); err != nil {
+		return err
+	}
+	f.litter.Remove(p) // what was in the folder
+	return nil
 }
+
+// RemoveOnClose is Remove for a system that deletes a file when it is closed.
+// ⚠ The program has been told by then that the file is gone, and nothing takes
+// that back (a server that went away: 20 of 20 deletions on Windows looked done,
+// filex-windows-lab run 52388701113). So the person is told.
+func (f *FS) RemoveOnClose(ctx context.Context, p string) error {
+	err := f.Remove(ctx, p)
+	if _, locked := lockedFolder(err); locked { // Remove has said so
+		return err
+	}
+	switch Classify(err) {
+	case ErrNone, ErrNotFound:
+		return err
+	}
+	// A folder may go with everything in it, one file at a time
+	const key = "\x00deleted"
+	f.mu.Lock()
+	again := time.Since(f.lockedSaid[key]) > notDeletedAgain
+	if again {
+		f.lockedSaid[key] = time.Now()
+	}
+	f.mu.Unlock()
+	if again {
+		f.notice(srvtext.Text(f.cfg.Lang, "server.mount.not_deleted", srvtext.Vars{"path": normalize(p), "error": err.Error()}))
+	}
+	return err
+}
+
+// notDeletedAgain is how long the person is not told of another file.
+const notDeletedAgain = 30 * time.Second
 
 // remove is Remove for a caller that holds moving.
 func (f *FS) remove(ctx context.Context, p string) error {
@@ -460,8 +810,14 @@ func (f *FS) remove(ctx context.Context, p string) error {
 		// Made here and never uploaded: the server has nothing to delete.
 		local = local || (c.path == normalize(p) && !c.there)
 	}
+	id := int64(0)
 	if !local {
 		remote, _ := f.remoteOf(p)
+		if f.ledger.madeBeside(normalize(p)) {
+			if st, err := f.cfg.Client.StatPath(ctx, remote); err == nil && !st.IsDir {
+				id = st.ID
+			}
+		}
 		_, err := f.cfg.Client.Remove(ctx, remote)
 		// Deleted there already, and open here: it must not be saved again.
 		if err != nil && (len(held) == 0 || Classify(err) != ErrNotFound) {
@@ -469,8 +825,15 @@ func (f *FS) remove(ctx context.Context, p string) error {
 		}
 	}
 	f.ledger.removed(normalize(p))
+	if id != 0 {
+		f.ledger.bins(normalize(p), id)
+	}
+	f.moveIDs(normalize(p), "")
 	f.forgetOpen(held)
 	f.Forget(p)
+	if !local {
+		f.did(Deed{Kind: Removed, Path: normalize(p)})
+	}
 	return nil
 }
 
@@ -517,6 +880,9 @@ func (f *FS) renamed(ctx context.Context, oldPath, newPath string, may replaces)
 	// that.
 	asked := time.Now()
 	from, to := normalize(oldPath), normalize(newPath)
+	if done, err := f.renameLitter(ctx, from, to, may); done {
+		return err
+	}
 	// ⚠ replaceShown: before anything is asked, while the mount's answer is the
 	// one the caller acts on.
 	replace := from != to && (may == replaceAny || (may == replaceShown && f.shows(to) && f.shows(from)))
@@ -526,22 +892,40 @@ func (f *FS) renamed(ctx context.Context, oldPath, newPath string, may replaces)
 	if err := f.locks.guard(ctx, to, "replaced"); err != nil {
 		return err
 	}
-	f.finish(from)
+	_ = f.finish(context.WithoutCancel(ctx), from, false)
 	f.moving.Lock()
 	defer f.moving.Unlock()
-	err := f.rename(ctx, from, to, asked)
+	var err error
+	if f.unbin(ctx, from, to, asked) {
+		err = f.over(ctx, from, to)
+	} else {
+		err = f.rename(ctx, from, to, asked)
+	}
 	if replace && Classify(err) == ErrExists && f.isFile(ctx, from) && f.isFile(ctx, to) {
-		return f.over(ctx, from, to)
+		err = f.over(ctx, from, to)
+	}
+	f.sayLocked(err)
+	if acrossBoundary(err) {
+		f.notice(srvtext.Text(f.cfg.Lang, "server.mount.not_moved", srvtext.Vars{"path": from, "to": to}))
+	}
+	if err == nil && from != to {
+		if f.littered(to) != nil {
+			f.litter.Remove(to)
+		}
+		f.litter.Rename(from, to) // what is in the folder
 	}
 	return err
 }
 
 // shows reports whether the mount has p as a file, by what it last said of it.
 func (f *FS) shows(p string) bool {
+	if f.littered(p) != nil {
+		return true
+	}
 	if st := f.unsaved(p); st != nil {
 		return true
 	}
-	e, ok := f.cachedAttr(p)
+	e, ok := f.lastAttr(p)
 	return ok && !e.stat.IsDir
 }
 
@@ -598,16 +982,46 @@ func (f *FS) rename(ctx context.Context, from, to string, asked time.Time) error
 	if back {
 		f.ledger.cameBack(to, gone, was)
 	}
+	f.did(Deed{Kind: Renamed, Path: from, To: to})
 	if fresh == nil || back {
 		return nil
 	}
 	if arrives {
 		f.ledger.arrived(from, to)
 	}
-	if now := f.landed(ctx, dst, mine, was); now != nil {
+	now := f.landed(ctx, dst, mine, was)
+	if now != nil {
 		f.ledger.saved(to, fresh.by, now)
 	}
+	// Programs save this way: what has the name now is a new version of it.
+	d := Deed{Kind: Modified, Path: to}
+	if now != nil {
+		d.Version = now.ver
+	}
+	if passing(from) {
+		f.transferred(to, TransferUploaded, max(d.Version.Size, 0))
+	}
+	f.did(d)
 	return nil
+}
+
+// unbin puts the document to back that was deleted a moment ago to make room for
+// from, so that from replaces it (over). Where it cannot be put back, from only
+// takes the name.
+func (f *FS) unbin(ctx context.Context, from, to string, asked time.Time) bool {
+	id := f.ledger.replacedInTwo(from, to, asked)
+	if id == 0 {
+		return false
+	}
+	if _, err := f.cfg.Client.RestoreTrash(ctx, id); err != nil {
+		return false
+	}
+	f.Forget(to)
+	// ⚠ Not when what was deleted was the document's own backup, made by renaming
+	// it: the server has given the record back to the document, which is from.
+	remote, _ := f.remoteOf(to)
+	st, err := f.cfg.Client.StatPath(ctx, remote)
+	return err == nil && st.ID == id
 }
 
 // over renames from onto the file at to, which ReplaceFile and most editors do
@@ -667,4 +1081,13 @@ func (f *FS) Describe() string {
 		mode = "read-only"
 	}
 	return fmt.Sprintf("%s (%s)", target, mode)
+}
+
+// UnsavedDir is where what could not be uploaded is kept on this computer.
+func UnsavedDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "filex-unsaved")
+	}
+	return filepath.Join(home, ".filex", "unsaved")
 }

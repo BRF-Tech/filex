@@ -19,14 +19,60 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.75.2, 28 December 2026
-A small patch, mostly for the desktop app. After the network was away for a while, the page kept saying there was no live connection until it was opened again, and a sync failure stayed counted in red after syncing worked again. Both now clear by themselves. The web app gets the first of the two as well. There is no migration and nothing to configure. Thanks to @monster1991 for the report (GitHub #211).
+::: tip Latest - v0.75.3, 29 December 2026
+A small patch that everyone who edits documents in an app should take. With the focus on filex's own bar, Escape closed a document that was open in the office editor, draw.io or filextext without asking, and unsaved changes were lost; on a phone, Back did the same. It now asks first. On Windows, LibreOffice no longer leaves a conflict copy beside the document at every save on a filex mount drive, and a mounted drive tells the program when a rename failed because the server went away in the middle of it. The desktop app on Windows can stop syncing a Files On-Demand folder again, thanks to @monster1991 (GitHub #214). There is no migration and nothing to configure.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.75.2
-docker pull ghcr.io/brf-tech/filex:full-v0.75.2
+docker pull ghcr.io/brf-tech/filex:slim-v0.75.3
+docker pull ghcr.io/brf-tech/filex:full-v0.75.3
 ```
+
+## v0.75.3
+
+<span class="filex-release-date">29 December 2026</span>
+
+A small patch that everyone who edits documents in an app should take. With the focus on filex's own bar, Escape closed a document that was open in the office editor, draw.io or filextext without asking, and unsaved changes were lost; on a phone, Back did the same. It now asks first. On Windows, LibreOffice no longer leaves a conflict copy beside the document at every save on a filex mount drive, and a mounted drive tells the program when a rename failed because the server went away in the middle of it. The desktop app on Windows can stop syncing a Files On-Demand folder again, thanks to @monster1991 (GitHub #214). There is no migration and nothing to configure.
+
+## What changed
+
+### Fixed
+
+- **Escape no longer closes a document with unsaved changes without asking.**
+  With the focus on filex's own bar, Escape closed a document that was open in an
+  app (the office editor, draw.io, filextext), and what was not saved yet was
+  lost. It now asks, as × does. On a phone, Back did the same.
+- **LibreOffice leaves no conflict copy at every save on a Windows drive.** On a
+  drive made with `filex mount` (WinFsp), each save put a copy named as a
+  conflict beside the document. The document itself was always the latest save, so
+  copies left by earlier saves of your own can be deleted.
+- **A mounted drive reports a dropped connection as an error.** When the server
+  went away in the middle of a request, for example while it restarted, a rename
+  or a delete that did not happen was reported to the program as done. A program
+  that saves by renaming a temporary file could say *saved* while the document
+  kept its old content. One case stays on a WinFsp drive: Windows does not pass
+  the error of a delete on, so the file can look deleted until the folder is
+  listed again. It is still on the server.
+- **The desktop app can stop syncing a Files On-Demand folder again.** On
+  Windows, *Stop syncing* answered that the folder was in use by filex itself,
+  also after *Pause sync*. The app now lets go of the folder first, also while a
+  file in it is being downloaded (#214).
+- **Turning a Files On-Demand folder on no longer fails now and then.** With
+  another folder already syncing, Windows could answer *Access to the cloud file
+  is denied*.
+- **A Files On-Demand folder that is turned on again makes no needless conflict
+  copies.** A file left in the folder that is the same as the one on the server
+  was uploaded a second time under a conflict name. Files that differ are both
+  kept, as before.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0753---2026-12-29)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.75.3) · `ghcr.io/brf-tech/filex:slim-v0.75.3`
 
 ## v0.75.2
 
@@ -53,7 +99,7 @@ A small patch, mostly for the desktop app. After the network was away for a whil
 - **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
 - **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
 
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.75.2) · `ghcr.io/brf-tech/filex:slim-v0.75.2`
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.75.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.75.2`
 
 ## v0.75.1
 
@@ -1790,40 +1836,13 @@ A patch for synced folders, the browser's Back button and SFTP storages, with th
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.68.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.68.2`
 
-## v0.68.1
-
-<span class="filex-release-date">11 December 2026</span>
-
-A patch for the share dialog, by @amr8t (pull request #165). The dialog now says what it used to do without a word: the PIN it prints after a link is made is shown there only once, so save it then (My shares → Copy PIN reads it back on a server with a secret key); turning Link sharing off revokes the link at once, and turning it on makes a new one; and under Request files, revoking an upload link stops it but leaves the files already received in the folder. Nothing else changes, and there is no migration.
-
-## What changed
-
-### Fixed
-
-- **The share dialog says the PIN is shown once, and that turning the link
-  switch off revokes the link immediately** (by @amr8t in
-  [PR #165](https://github.com/BRF-Tech/filex/pull/165); task #475). The PIN is
-  minted with the link and the dialog does not show it again (**My shares** →
-  **Copy PIN** reads it back on a server with a secret key), and the switch
-  revokes the current link at once; neither was stated, so closing the dialog
-  looked like the PIN had been lost. The upload-link list also says that
-  revoking a link leaves the files already received in the folder.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0681---2026-12-11)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.68.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.68.1`
-
 ## Earlier releases
 
-The 170 releases before v0.68.1, in brief. Full notes are on GitHub.
+The 171 releases before v0.68.2, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.68.1](https://github.com/BRF-Tech/filex/releases/tag/v0.68.1) | 11 December 2026 | A patch for the share dialog, by @amr8t (pull request #165). The dialog now says what it used to do without a word: the PIN it prints after a link is made is shown there only once, so save it then (My shares → Copy PIN reads it… |
 | [v0.68.0](https://github.com/BRF-Tech/filex/releases/tag/v0.68.0) | 11 December 2026 | Files On-Demand comes to File Explorer on Windows, and this release fixes two reported security holes. |
 | [v0.67.0](https://github.com/BRF-Tech/filex/releases/tag/v0.67.0) | 9 December 2026 | Folders open under a drag, a shared file drags straight to the desktop, and an S3 key can answer to a bucket name of its own. |
 | [v0.66.0](https://github.com/BRF-Tech/filex/releases/tag/v0.66.0) | 8 December 2026 | Folders get colours, new accounts get a quota, and the Helm chart gets every sign-in setting. |
@@ -1997,4 +2016,4 @@ The 170 releases before v0.68.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-28 from 190 published releases.</small>
+<small>Last refreshed 2026-12-29 from 191 published releases.</small>

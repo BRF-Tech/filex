@@ -27,7 +27,11 @@ func TestClassify_NameRefusals(t *testing.T) {
 		// What was there before stays as it was.
 		{&cliclient.APIError{Status: 403}, ErrDenied},
 		{&cliclient.APIError{Status: 409}, ErrExists},
+		{&cliclient.APIError{Status: 409, Code: "locked", Body: []byte(`{"error":"locked"}`)}, ErrExists},
 		{&cliclient.APIError{Status: 507}, ErrNoSpace},
+		// A file refused because it would lie readable in an encrypted folder is
+		// not one that is there already (task #631).
+		{&cliclient.APIError{Status: 409, Body: []byte(`{"error":"upload_not_encrypted","code":"E2E_PLAINTEXT_REFUSED"}`)}, ErrEncrypted},
 		{&cliclient.APIError{Status: 500}, ErrIO},
 		// The end of a file is no failure. A connection that was cut is one.
 		{io.EOF, ErrNone},

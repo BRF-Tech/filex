@@ -54,6 +54,9 @@ test('macOS: the reason in both languages, and the entitlement in both packages'
   const yml = read('electron-builder.yml');
   const mac = /^mac:\n([\s\S]*?)^\S/m.exec(yml)?.[1] ?? '';
   assert.match(mac, /^ {2}extendInfo:\n {4}NSCameraUsageDescription: \S.+$/m);
+  // The drive filex attaches is a network volume to macOS: unexplained, the question names no reason.
+  assert.match(mac, /^ {4}NSNetworkVolumesUsageDescription: \S.+$/m);
+  assert.match(read('build/mac/tr.lproj/InfoPlist.strings'), /^"NSNetworkVolumesUsageDescription" = "[^"]+";$/m);
   assert.match(mac, /from: build\/mac\/tr\.lproj\n\s+to: tr\.lproj/);
   assert.match(read('build/mac/tr.lproj/InfoPlist.strings'), /^"NSCameraUsageDescription" = "[^"]+";$/m);
   assert.match(mac, /entitlements: build\/entitlements\.mac\.plist/);

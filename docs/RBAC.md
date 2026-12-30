@@ -333,9 +333,9 @@ With both off, the account opens at once. The sign-up then starts with the
 [New accounts setting](#what-a-new-account-starts-with) like every other new
 account.
 
-![The sign-in page's Create an account form](https://filex.sh/shots/newaccounts/register-1440.dbe7a74f167e.png)
+![The sign-in page's Create an account form](https://filex.sh/shots/newaccounts/register-1440.bdf06ebcfd2b.png)
 
-![The answer to a sign-up while an administrator approves each one](https://filex.sh/shots/newaccounts/register-pending-1440.ea02fbf62b7d.png)
+![The answer to a sign-up while an administrator approves each one](https://filex.sh/shots/newaccounts/register-pending-1440.5df8bff211f0.png)
 
 When registration is closed, the sign-in page shows no link and
 `POST /api/auth/register` answers **403** `registration_closed`. It is also

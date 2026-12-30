@@ -41,15 +41,25 @@ type ListEntry struct {
 	// E2E is true on a folder that is an end-to-end encrypted folder (it
 	// holds a key file).
 	E2E bool `json:"e2e,omitempty"`
+	// Plaintext is true on a file that lies in an encrypted folder unencrypted.
+	// A server that does not look says nothing.
+	Plaintext bool `json:"plaintext,omitempty"`
+	// Stored is how long the file is on the server, where that is not Size: a
+	// view of an unlocked encrypted folder (internal/e2eview) says so. No
+	// server sends it.
+	Stored int64 `json:"stored_size,omitempty"`
 }
 
 // ListResult is GET /api/files/manager?action=index.
 type ListResult struct {
-	Adapter  string      `json:"adapter"`
-	Storages []string    `json:"storages"`
-	Dirname  string      `json:"dirname"`
-	ReadOnly bool        `json:"read_only"`
-	Files    []ListEntry `json:"files"`
+	Adapter  string   `json:"adapter"`
+	Storages []string `json:"storages"`
+	Dirname  string   `json:"dirname"`
+	ReadOnly bool     `json:"read_only"`
+	// Perm is what the caller may do in the listed folder ("viewer",
+	// "editor", "owner"); "" where the storage has no item-level access.
+	Perm  string      `json:"perm,omitempty"`
+	Files []ListEntry `json:"files"`
 	// E2ERoot is the encrypted folder the listed folder is in, or at the
 	// root of (adapter://rel); "" when it is in none.
 	E2ERoot string `json:"e2e_root,omitempty"`
@@ -57,7 +67,7 @@ type ListResult struct {
 	// key file is there and is not among Files: KeyFile.
 	E2E bool `json:"e2e,omitempty"`
 	// E2EUnknown: the server could not tell whether the listed folder is in an
-	// encrypted one.
+	// encrypted one. Nothing is written into it on a guess.
 	E2EUnknown bool   `json:"e2e_unknown,omitempty"`
 	Raw        []byte `json:"-"`
 }
@@ -200,16 +210,23 @@ func (c *Client) uploadFile(ctx context.Context, destDir RemotePath, name, local
 // through uploadStaged instead.
 func (c *Client) uploadMultipart(ctx context.Context, destDir RemotePath, name, localPath, expect string) ([]byte, error) {
 	// regfile, not os.Open: a named pipe would hold this open forever (#38).
-	f, err := regfile.Open(localPath)
+	f, err := regfile.OpenShared(localPath)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return c.uploadReader(ctx, destDir, name, f, expect)
+	// Declared so the server refuses a body damaged on the way before it
+	// replaces the file.
+	sum, err := fileSHA256(f)
+	if err != nil {
+		return nil, err
+	}
+	return c.uploadReader(ctx, destDir, name, f, expect, "sha256:"+sum)
 }
 
-// uploadReader is the multipart POST of one body read from r.
-func (c *Client) uploadReader(ctx context.Context, destDir RemotePath, name string, r io.Reader, expect string) ([]byte, error) {
+// uploadReader is the multipart POST of one body read from r, with the digest
+// the server is to check it against ("" for none).
+func (c *Client) uploadReader(ctx context.Context, destDir RemotePath, name string, r io.Reader, expect, hash string) ([]byte, error) {
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
 	go func() {
@@ -222,9 +239,19 @@ func (c *Client) uploadReader(ctx context.Context, destDir RemotePath, name stri
 					return err
 				}
 			}
+			if hash != "" {
+				if err := mw.WriteField("hash[]", hash); err != nil {
+					return err
+				}
+			}
 			// wiring:e2 convert - an in-place E2E conversion write (e2e.go).
 			if isConversionWrite(ctx) {
 				if err := mw.WriteField("e2e_convert", "1"); err != nil {
+					return err
+				}
+			}
+			if id := encryptedUnder(ctx); id != "" {
+				if err := mw.WriteField("e2e_key", id); err != nil {
 					return err
 				}
 			}
@@ -232,8 +259,14 @@ func (c *Client) uploadReader(ctx context.Context, destDir RemotePath, name stri
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(part, c.UpLimit.Reader(ctx, r)); err != nil {
+			if _, err := io.Copy(part, c.sending(ctx, r, 0)); err != nil {
 				return err
+			}
+			// The server takes the file when it has the end of the body.
+			if f, ok := r.(regfile.Shared); ok {
+				if err := regfile.Unchanged(f); err != nil {
+					return err
+				}
 			}
 			return mw.Close()
 		}()

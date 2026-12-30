@@ -10,7 +10,7 @@
  * operator holds a key. All crypto and every request is the parent's
  * (useE2eFiles); this dialog never stores the password.
  *
- * An administrator is also offered "delete the original for good": its old
+ * The file's owner or an administrator is also offered "delete the original for good": its old
  * versions and its trash entry go as soon as the encrypted copy is saved. When
  * the file is not theirs, the dialog names its owner and asks for a second,
  * separate confirmation — deleting someone else's file for good is not a side
@@ -147,7 +147,7 @@ function submit() {
           <li>{{ t('e2e.fxe.seen_backups') }}</li>
         </ul>
       </div>
-      <!-- An administrator's "delete for good". Unticked by default: the
+      <!-- "Delete for good". Unticked by default: the
            trash is how a mistake is undone, and giving that up is a choice. -->
       <div v-if="canPurge" class="fe-e2e-names" data-testid="fxe-encrypt-purge-box">
         <label class="fe-e2e-ack">

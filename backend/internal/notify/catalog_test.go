@@ -88,6 +88,7 @@ func TestCatalogEventsAreDotted(t *testing.T) {
 		EventShareCreated, EventShareDownloaded, EventDropReceived, EventFileInfected,
 		EventCommentAdded, EventE2EEscrowUsed, EventPluginNotice,
 		EventE2ERequestCreated, EventE2ERequestDecided,
+		EventRuleNotice, EventRulePaused, EventRuleApprovalRequested, EventRuleApprovalDecided,
 	}
 	for _, e := range dotted {
 		if !strings.Contains(string(e), ".") {

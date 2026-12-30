@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -115,7 +116,7 @@ func (s *Service) keep(ctx context.Context, storageID int64, node *model.Node, k
 	if node.SHA256 != "" && node.MatchesContent(obj.Size, obj.Etag, obj.Mtime) {
 		v.SHA256 = node.SHA256
 	}
-	if _, sure, err := s.record(ctx, v); err != nil {
+	if _, sure, err := s.record(ctx, v, time.Time{}); err != nil {
 		if !move {
 			if sure {
 				discard(ctx, drv, vkey)

@@ -86,6 +86,12 @@ export interface DesktopState {
   /** Settings → When to sync: 'HH:MM-HH:MM' local time (may wrap midnight),
    *  absent or '' = any time. Every watcher gets it as --window. */
   syncWindow?: string;
+  /** The drives attached when the app last ran ("Mount as a drive"): attached
+   *  again with it, so an update or a restart takes nobody's drive away. */
+  drives?: { accountId: string; storage?: string; letter?: string }[];
+  /** The program documents outside filex are handed to while filex is the
+   *  default for their kind (src/other-program.ts). */
+  otherProgram?: { program: string; on: boolean };
   /** Mac App Store copy only: the bookmarks of the folders the person picked
    *  (src/mas-folders.ts). */
   folderBookmarks?: Record<string, string>;

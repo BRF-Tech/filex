@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // A new password reaches the clients that got in with the old one: the
@@ -35,7 +35,7 @@ func TestNewPassword_EndsWhatTheOldOneOpened(t *testing.T) {
 		t.Fatalf("sweep cut %d sessions before the password changed", cut)
 	}
 
-	hash, err := authlocal.HashPassword("Another-Passw0rd-1")
+	hash, err := dbtest.HashPassword("Another-Passw0rd-1")
 	if err != nil {
 		t.Fatal(err)
 	}

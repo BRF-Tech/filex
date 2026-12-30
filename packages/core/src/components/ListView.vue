@@ -24,6 +24,7 @@ import { inlineStartX } from '../lib/direction';
 import { rowMark, type RowMark } from '../lib/appLock';
 import { linkWordsFor } from '../lib/symlink'; /* issue #34 — a link that will not open */
 import { unavailableWordsFor } from '../lib/unavailable'; /* issue #104 - an entry the storage could not answer for */
+import { plaintextWordsFor } from '../lib/plaintextRow'; /* #630 - in an encrypted folder, not encrypted */
 import { thumbNoteWords } from '../lib/thumbNote'; /* 0.50 - why a file has no thumbnail */
 import { checkMod, clickMod, useRowTouch, type ClickMod } from '../composables/useRowTouch';
 import { useRowSwipe } from '../composables/useRowSwipe';
@@ -117,7 +118,7 @@ const props = defineProps<{
   /** Desktop selective sync: availability badge per row (kept on this
    *  computer / syncing right now / online only). Absent on the web —
    *  no badge renders at all. */
-  keepBadgeFor?: (n: FileNode) => 'kept' | 'syncing' | 'cloud' | 'partial' | null;
+  keepBadgeFor?: (n: FileNode) => 'kept' | 'syncing' | 'cloud' | 'partial' | 'waiting' | null;
   /**
    * surucu:d1-sort — where these rows got their order (`lib/sortOrder`).
    *
@@ -180,7 +181,7 @@ const emit = defineEmits<{
   /** An action of a swiped row's strip was tapped. */
   (e: 'swipe-action', node: FileNode, key: string): void;
   (e: 'click-row', node: FileNode, mod: ClickMod): void;
-  (e: 'dbl-row', node: FileNode): void;
+  (e: 'dbl-row', node: FileNode, ev: MouseEvent): void;
   (e: 'context-row', node: FileNode, ev: MouseEvent): void;
   (e: 'item-drag-start', node: FileNode, ev: DragEvent): void;
   (e: 'item-drop-into', target: FileNode, ev: DragEvent): void;
@@ -242,6 +243,12 @@ function linkOf(n: FileNode) {
 function unavailableOf(n: FileNode) {
   return unavailableWordsFor(n, { t });
 }
+
+/* #630 - a file of an encrypted folder that is not encrypted: the server says
+   which, lib/plaintextRow has the words. */
+function plaintextOf(n: FileNode) {
+  return plaintextWordsFor(n, { t });
+}
 /** Why the file has no thumbnail, when the reason is its own (lib/thumbNote,
  *  the same rule in the list, the grid and the gallery). */
 function thumbNoteOf(n: FileNode) {
@@ -256,8 +263,8 @@ function onRowClick(n: FileNode, ev: MouseEvent) {
   emit('click-row', n, clickMod(ev, touch.isTap(ev)));
 }
 
-function onRowDbl(n: FileNode) {
-  emit('dbl-row', n);
+function onRowDbl(n: FileNode, ev: MouseEvent) {
+  emit('dbl-row', n, ev);
 }
 
 function onRowCtx(n: FileNode, ev: MouseEvent) {
@@ -330,7 +337,7 @@ const touch = useRowTouch<FileNode>(
   },
   {
     // A finger lifted on the item, off its controls, opens at touchend — see useRowTouch.
-    onTap: (n) => emit('click-row', n, { ctrl: false, shift: false, touch: true }),
+    onTap: (n, at) => emit('click-row', n, { ctrl: false, shift: false, touch: true, at }),
   },
 );
 
@@ -395,10 +402,11 @@ function endSwipeHint() {
   swipeHintSeen();
 }
 
-function keepGlyph(b: 'kept' | 'syncing' | 'cloud' | 'partial'): string {
+function keepGlyph(b: 'kept' | 'syncing' | 'cloud' | 'partial' | 'waiting'): string {
   if (b === 'kept') return '\u2713';
   if (b === 'syncing') return '\u27f3';
   if (b === 'partial') return '\u25d0';
+  if (b === 'waiting') return '\u25f7';
   return '\u2601';
 }
 
@@ -1065,6 +1073,15 @@ defineExpose({ revealPath });
         :aria-label="unavailableOf(row)!.full"
         data-testid="unavailable-badge"
       >{{ unavailableOf(row)!.badge }}</span>
+      <!-- #630 - a file of an encrypted folder that is not encrypted. -->
+      <span
+        v-if="plaintextOf(row)"
+        class="fe-plainmark tbl-pill"
+        role="img"
+        :title="plaintextOf(row)!.why"
+        :aria-label="plaintextOf(row)!.why"
+        data-testid="plaintext-badge"
+      ><span class="fe-plainmark__glyph" aria-hidden="true">&#128275;</span><span class="tbl-pill__text">{{ plaintextOf(row)!.badge }}</span></span>
       <span v-if="isPlainDir(row) && !typeColumnShown" class="fe-list__kind">{{ t('node.folder') }}</span>
     </template>
 

@@ -89,7 +89,11 @@ func Supported(drv storage.Driver) bool {
 // A folder that goes object by object can fail with half of it in the trash.
 // What had moved is put back then (Undo), and the error is the delete's.
 func Put(ctx context.Context, drv storage.Driver, rel string) (Outcome, error) {
-	key := NewKey(path.Base(strings.TrimRight(rel, "/")))
+	return PutOrUndo(ctx, drv, rel, NewKey(path.Base(strings.TrimRight(rel, "/"))))
+}
+
+// PutOrUndo is Put under a key the caller chose and wrote down (NewKey).
+func PutOrUndo(ctx context.Context, drv storage.Driver, rel, key string) (Outcome, error) {
 	out, err := PutAt(ctx, drv, rel, key)
 	if err != nil && !errors.Is(err, ErrUnsupported) && !IsTrashPath(rel) {
 		out.Left = Undo(context.WithoutCancel(ctx), drv, rel, key)

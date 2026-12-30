@@ -10,7 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { reallyInside } from '../src/local-name.ts';
-import { below, nobodyBehind, offlineFile, offlineListing, opensAsDocument, type OfflineListing, type OfflinePair } from '../src/offline.ts';
+import { below, canWriteIn, nobodyBehind, offlineFile, offlineListing, offlinePlan, opensAsDocument, pendingFrom, type OfflineListing, type OfflineOp, type OfflinePair } from '../src/offline.ts';
 
 function disk(): { root: string; put: (rel: string, body?: string) => string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-offline-'));
@@ -25,7 +25,7 @@ function disk(): { root: string; put: (rel: string, body?: string) => string } {
   };
 }
 const names = (l: OfflineListing) => (l.kind === 'here' ? l.items.map((i) => `${i.type} ${i.path}`).sort() : l.kind);
-const pair = (local: string, remote: string, over: Partial<OfflinePair> = {}): OfflinePair => ({ local, remote, names: {}, ...over });
+const pair = (local: string, remote: string, over: Partial<OfflinePair> = {}): OfflinePair => ({ id: `id of ${remote}`, local, remote, names: {}, ...over });
 
 test('a kept folder is listed from the disk, without the engine\'s own files', async () => {
   const d = disk();
@@ -147,4 +147,83 @@ test('below', () => {
   assert.equal(below('docs://a/b', 'docs://a'), 'b');
   assert.equal(below('docs://ab', 'docs://a'), null);
   assert.equal(below('docs://a', 'docs://a'), '');
+});
+
+test('a folder may be written into by the deepest word of the server about it', () => {
+  const a = { read_only: ['', 'x/y/z'], writable: ['x/y'] };
+  assert.deepEqual(['', 'x', 'x/y', 'x/y/a', 'x/y/z', 'x/y/z/b'].map((d) => canWriteIn(a, d)), [false, false, true, true, false, false]);
+  assert.equal(canWriteIn(undefined, 'any'), true);
+  assert.equal(canWriteIn({ refused: true, writable: [''] }, ''), false);
+});
+
+test('a listing says whether it may be written into', async () => {
+  const d = disk();
+  try {
+    d.put('s/ro/a.txt');
+    const pairs = [pair(path.join(d.root, 's'), 'docs://', { access: { read_only: ['ro'] } })];
+    const can = async (r: string) => { const l = await offlineListing(pairs, r); return l.kind === 'here' && l.can_write; };
+    assert.equal(await can('docs://'), true);
+    assert.equal(await can('docs://ro'), false);
+    const deep = await offlineListing([pair(path.join(d.root, 's'), 'docs://x/s')], 'docs://x');
+    assert.ok(deep.kind === 'here' && !deep.can_write, 'the way to a kept folder is not one');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('a change goes to the pair it is in, by the server\'s names, and nowhere else', () => {
+  const d = disk();
+  try {
+    d.put('a/klasor_1/x.txt');
+    d.put('b/y.txt');
+    const one = d.put('one.pdf');
+    const pairs = [
+      pair(path.join(d.root, 'a'), 'docs://a', { names: { klasor: 'klasor_1' } }),
+      pair(path.join(d.root, 'b'), 'docs://b'),
+      pair(one, 'docs://one.pdf', { file: true }),
+    ];
+    const plan = (op: OfflineOp, local?: string) => {
+      const p = offlinePlan(pairs, op, local);
+      return 'code' in p ? p.code : [p.pair.remote, p.op];
+    };
+    const mine = path.join(d.root, 'mine.txt');
+    assert.deepEqual(plan({ op: 'mkdir', path: 'docs://a/klasor/yeni' }), ['docs://a', { op: 'mkdir', path: 'klasor/yeni' }]);
+    assert.deepEqual(plan({ op: 'add', path: 'docs://b/m.txt' }, mine), ['docs://b', { op: 'add', path: 'm.txt', local: mine, free: true }]);
+    assert.deepEqual(plan({ op: 'move', path: 'docs://a/klasor/x.txt', to: 'docs://a/z.txt' }), ['docs://a', { op: 'move', path: 'klasor/x.txt', to: 'z.txt' }]);
+    assert.deepEqual(plan({ op: 'remove', path: 'docs://b/y.txt' }), ['docs://b', { op: 'remove', path: 'y.txt' }]);
+    assert.deepEqual(plan({ op: 'remove', path: 'docs://one.pdf' }), ['docs://one.pdf', { op: 'remove', path: '' }]);
+    assert.deepEqual(plan({ op: 'dismiss', pair: 'id of docs://b', seq: 4 }), ['docs://b', { op: 'dismiss', seq: 4 }]);
+
+    assert.equal(plan({ op: 'add', path: 'docs://b/m.txt' }), 'not_here', 'nothing to add');
+    assert.equal(plan({ op: 'add', path: 'docs://b/m.txt' }, 'relative.txt'), 'not_here');
+    assert.equal(plan({ op: 'move', path: 'docs://b/y.txt', to: 'docs://a/y.txt' }), 'outside_pair', 'into another kept folder');
+    assert.equal(plan({ op: 'move', path: 'docs://b', to: 'docs://c' }), 'outside_pair', 'the kept folder itself');
+    assert.equal(plan({ op: 'remove', path: 'docs://b' }), 'outside_pair');
+    assert.equal(plan({ op: 'mkdir', path: 'docs://elsewhere/x' }), 'outside_pair');
+    assert.equal(plan({ op: 'mkdir', path: 'docs://b/../../x' }), 'outside_pair');
+    assert.equal(plan({ op: 'remove', path: 'docs://b/../one.pdf' }), 'not_here');
+    assert.equal(plan({ op: 'dismiss', pair: 'somebody else\'s' }), 'outside_pair');
+    assert.equal(plan({ op: 'wipe', path: 'docs://b/y.txt' } as unknown as OfflineOp), 'failed');
+  } finally {
+    fs.rmSync(d.root, { recursive: true, force: true });
+  }
+});
+
+test('what waits is said in the server\'s paths, and only of the folders that may be seen', () => {
+  const pairs = [pair('/a', 'docs://a'), pair('/one.pdf', 'docs://one.pdf', { file: true })];
+  const got = pendingFrom(JSON.stringify({
+    items: [
+      { pair: 'id of docs://a', path: 'x/n.txt', kind: 'move', from: 'o.txt', since: '2026-01-02T03:04:05Z', problem: null },
+      { pair: 'id of docs://a', path: 'k.txt', name: 'k (server copy).txt', problem: 'both_kept', seq: 7 },
+      { pair: 'id of docs://one.pdf', path: '', kind: 'changed', problem: null },
+      { pair: 'refused', path: 'secret.txt', kind: 'new', problem: null },
+    ],
+    total: 4,
+  }), pairs);
+  assert.equal(got.total, 3);
+  assert.deepEqual(got.items, [
+    { pair: 'id of docs://a', path: 'docs://a/x/n.txt', kind: 'move', from: 'docs://a/o.txt', dir: false, since: Date.UTC(2026, 0, 2, 3, 4, 5) },
+    { pair: 'id of docs://a', path: 'docs://a/k.txt', kind: '', name: 'k (server copy).txt', dir: false, problem: 'both_kept', seq: 7 },
+    { pair: 'id of docs://one.pdf', path: 'docs://one.pdf', kind: 'changed', dir: false },
+  ]);
 });

@@ -268,7 +268,7 @@ func TestTransferBound_AnOwnFileIsCreditedBeforeItIsCatalogued(t *testing.T) {
 	}
 	_, err := ops.Transfer(ctx, f.drvA, f.drvB, "mine", "mine", ops.TransferHooks{
 		Quota: q,
-		OnFile: func(_, _ string, _ int64) {
+		OnFile: func(_, _ string, _ int64, _ string) {
 			_, err := ops.Transfer(ctx, f.drvA, f.drvB, "theirs", "theirs", ops.TransferHooks{Quota: q})
 			require.NoError(t, err)
 		},

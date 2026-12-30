@@ -2,10 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -19,7 +15,6 @@ import (
 	"path"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -33,6 +28,10 @@ import (
 	"github.com/brf-tech/filex/backend/internal/davlogin"
 	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/e2edecrypt"
+	"github.com/brf-tech/filex/backend/internal/localdav"
+	"github.com/brf-tech/filex/backend/internal/oslitter"
+	"github.com/brf-tech/filex/backend/internal/osmount"
+	"github.com/brf-tech/filex/backend/internal/sealedspool"
 )
 
 // ─────────────────── vault mount ───────────────────
@@ -40,7 +39,7 @@ import (
 // `filex vault mount docs://Kasa` serves an unlocked vault from a WebDAV
 // server on 127.0.0.1 - a random port, a random 128-bit path prefix, and a user
 // name and password of its own (vault_mount_login.go) - and asks the operating
-// system to mount it (net use, mount_webdav, gio/davfs2: vault_mount_<os>.go).
+// system to mount it (net use, mount_webdav, gio/davfs2: internal/osmount).
 // No cgo, no FUSE.
 // docs/E2E-VAULT-FORMAT.md → "filex vault mount" is the contract:
 //
@@ -62,21 +61,17 @@ import (
 //   - without the lock it follows new generations (`state` every 30 s).
 //
 // The spool holds written files until they are committed. It is never
-// plaintext on the disk: every spool file is AES-CTR under a key that lives
-// only in this process, so a crash leaves bytes nobody can read.
+// plaintext on the disk (internal/sealedspool), so a crash leaves bytes nobody
+// can read.
 
 const (
 	vaultMountIdleExit = 15 * time.Minute
 	vaultCommitQuiet   = 2 * time.Second
 	vaultCommitWithin  = 5 * time.Second
 	vaultFollowEvery   = 30 * time.Second
-	vaultLitterMax     = 16 << 20
 )
 
-var (
-	errVaultMountIdle = errors.New("nothing happened in the vault for 15 minutes")
-	errSpoolGone      = errors.New("the spool file was released")
-)
+var errVaultMountIdle = errors.New("nothing happened in the vault for 15 minutes")
 
 type vaultMountFlags struct {
 	vaultFlags
@@ -152,12 +147,6 @@ fix. Files over 4 GB cannot be opened through a Windows WebDAV drive at all.`,
 	return quiet(c)
 }
 
-// osMount is the system's mount of the local WebDAV server.
-type osMount struct {
-	where   string // what to tell the person: a drive letter, a folder
-	unmount func() error
-}
-
 func runVaultMount(ctx context.Context, w io.Writer, s *vaultSession, f *vaultMountFlags, mountpoint string) error {
 	st, err := e2edecrypt.LoadVault(ctx, s.src, s.keys, s.info.PackLog2, e2edecrypt.VaultLoadOptions{})
 	if err != nil {
@@ -178,14 +167,26 @@ func runVaultMount(ctx context.Context, w io.Writer, s *vaultSession, f *vaultMo
 	if r := m.readOnlyReason(); r != "" {
 		fmt.Fprintf(w, "Read-only: %s.\n", r)
 	}
-	var osm *osMount
+	var osm *osmount.Mounted
 	if !f.noOSMount {
-		osm, err = mountVaultOS(ctx, addr, m.login, mountpoint, s.name, w)
+		osm, err = osmount.MountDAV(ctx, osmount.DAV{
+			URL: addr, Mountpoint: mountpoint, Label: s.name, Home: "filex-vaults", Login: m.login,
+			Warn: func(line string) { fmt.Fprintln(w, line) },
+		})
 		if err != nil {
 			fmt.Fprintf(w, "The system did not mount it: %v\nOpen the address above in a WebDAV client instead.\n", err)
 			osm = nil
 		} else {
-			fmt.Fprintf(w, "Mounted at %s.\n", osm.where)
+			fmt.Fprintf(w, "Mounted at %s.\n", osm.Where)
+			off, err := osmount.Guard(osm.Left)
+			if err != nil {
+				fmt.Fprintf(w, "warning: if this command is killed, the drive has to be detached by hand: %v\n", err)
+			}
+			defer func() {
+				if osm != nil {
+					off()
+				}
+			}()
 		}
 	}
 	if osm == nil {
@@ -198,8 +199,9 @@ func runVaultMount(ctx context.Context, w io.Writer, s *vaultSession, f *vaultMo
 
 	runErr := m.run(ctx)
 	if osm != nil {
-		if err := osm.unmount(); err != nil {
-			fmt.Fprintf(w, "warning: unmounting %s: %v\n", osm.where, err)
+		if err := osm.Unmount(); err != nil {
+			fmt.Fprintf(w, "warning: unmounting %s: %v\n", osm.Where, err)
+			osm = nil // the guard tries once more
 		}
 	}
 	if err := m.shutdown(context.WithoutCancel(ctx)); err != nil {
@@ -259,12 +261,6 @@ func (op *vaultOp) String() string {
 	return op.path + " → " + op.to
 }
 
-// vaultLitter is an operating system's own file, kept in memory.
-type vaultLitter struct {
-	data  []byte
-	mtime time.Time
-}
-
 type vaultMount struct {
 	s       *vaultSession
 	cfg     vaultMountConfig
@@ -300,7 +296,7 @@ type vaultMount struct {
 	lastRenewOK  time.Time
 	lastFollow   time.Time
 	lastDenied   time.Time
-	litter       map[string]*vaultLitter
+	litter       *oslitter.Store
 	warned       bool
 	refused      string    // why the server takes no commit now, "" when it does
 	refusedAt    time.Time // when it last said so
@@ -315,8 +311,8 @@ func newVaultMount(s *vaultSession, st *e2edecrypt.VaultState, cfg vaultMountCon
 		cfg.Log = io.Discard
 	}
 	cfg.CacheChunks = max(cfg.CacheChunks, 4)
-	secret := make([]byte, 16)
-	if _, err := rand.Read(secret); err != nil {
+	secret, err := localdav.NewSecret()
+	if err != nil {
 		return nil, err
 	}
 	spool, err := os.MkdirTemp(cfg.SpoolDir, "filex-vault-spool-")
@@ -328,9 +324,9 @@ func newVaultMount(s *vaultSession, st *e2edecrypt.VaultState, cfg vaultMountCon
 		cfg:     cfg,
 		reader:  e2edecrypt.NewVaultReader(s.src, s.keys),
 		cache:   newVaultChunkCache(cfg.CacheChunks),
-		secret:  hex.EncodeToString(secret),
+		secret:  secret,
 		spool:   spool,
-		litter:  map[string]*vaultLitter{},
+		litter:  oslitter.New(cfg.Now),
 		stateRO: st.ReadOnly(),
 		seen:    st.Latest,
 
@@ -392,7 +388,7 @@ func (m *vaultMount) isHeld() bool {
 // ─────────────────────────── serving ──────────────────────────────────────
 
 func (m *vaultMount) listen() error {
-	login, err := newVaultLogin(runtime.GOOS)
+	login, err := osmount.NewLogin(runtime.GOOS)
 	if err != nil {
 		return err
 	}
@@ -402,7 +398,7 @@ func (m *vaultMount) listen() error {
 		return err
 	}
 	m.port = ln.Addr().(*net.TCPAddr).Port
-	m.srv = &http.Server{Handler: m.login.Require(m), ReadHeaderTimeout: 30 * time.Second}
+	m.srv = &http.Server{Handler: localdav.Named(func() int { return m.port }, m.login.Require(m)), ReadHeaderTimeout: 30 * time.Second}
 	go func() { _ = m.srv.Serve(ln) }()
 	return nil
 }
@@ -420,25 +416,6 @@ func (m *vaultMount) stopServer() {
 	_ = m.srv.Shutdown(ctx)
 }
 
-// hostAllowed refuses a request whose Host is not this server's own
-// address: a web page that rebinds a name to 127.0.0.1 still sends its name.
-func (m *vaultMount) hostAllowed(host string) bool {
-	h, p, err := net.SplitHostPort(host)
-	if err != nil {
-		return false
-	}
-	return (h == "127.0.0.1" || strings.EqualFold(h, "localhost")) && p == strconv.Itoa(m.port)
-}
-
-// secretOf is the first segment of a request path.
-func secretOf(p string) string {
-	p = strings.TrimPrefix(p, "/")
-	if i := strings.IndexByte(p, '/'); i >= 0 {
-		return p[:i]
-	}
-	return p
-}
-
 var davWriteMethods = map[string]bool{
 	http.MethodPut: true, "MKCOL": true, http.MethodDelete: true, "MOVE": true, "COPY": true,
 }
@@ -452,27 +429,13 @@ func davWrites(r *http.Request) bool {
 }
 
 func (m *vaultMount) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if m.port != 0 && !m.hostAllowed(r.Host) {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
-	seg := secretOf(r.URL.Path)
-	if subtle.ConstantTimeCompare([]byte(seg), []byte(m.secret)) != 1 {
-		if r.Method == http.MethodOptions {
-			// Windows asks the server root before it maps a folder below it.
-			w.Header().Set("DAV", "1, 2")
-			w.Header().Set("MS-Author-Via", "DAV")
-			w.Header().Set("Allow", "OPTIONS")
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		http.NotFound(w, r)
+	if !localdav.Enter(w, r, m.secret, m.port) {
 		return
 	}
 	m.touch()
 	if davWrites(r) {
 		rel := strings.TrimPrefix(r.URL.Path, "/"+m.secret)
-		if !isOSLitter(path.Base(rel)) {
+		if !oslitter.Is(rel) {
 			if err := m.ensureWritable(r.Context()); err != nil {
 				http.Error(w, m.deniedText(err), http.StatusForbidden)
 				return
@@ -480,12 +443,6 @@ func (m *vaultMount) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	m.dav.ServeHTTP(w, r)
-}
-
-// isOSLitter: files an operating system writes for itself, kept in memory.
-func isOSLitter(base string) bool {
-	return base == ".DS_Store" || strings.HasPrefix(base, "._") ||
-		strings.EqualFold(base, "Thumbs.db") || strings.EqualFold(base, "desktop.ini")
 }
 
 // ─────────────────────────── the write lock ───────────────────────────────
@@ -793,7 +750,7 @@ func (m *vaultMount) commitHeld(ctx context.Context) error {
 				m.lost(reason)
 				return err
 			}
-			if ctx.Err() != nil || errors.Is(err, errSpoolGone) {
+			if ctx.Err() != nil || errors.Is(err, sealedspool.ErrGone) {
 				return err
 			}
 			var ve *cliclient.VaultError
@@ -835,7 +792,7 @@ func (m *vaultMount) commitHeld(ctx context.Context) error {
 			sp.node.Content = content
 			sp.node.Local = nil
 		}
-		sp.release()
+		sp.Discard()
 	}
 	if len(m.ops) > 0 {
 		m.firstPending = m.cfg.Now()
@@ -947,7 +904,7 @@ func (m *vaultMount) cleanup() {
 	m.mu.Lock()
 	for _, op := range m.ops {
 		if op.spool != nil {
-			op.spool.release()
+			op.spool.Discard()
 		}
 	}
 	m.ops = nil
@@ -957,15 +914,10 @@ func (m *vaultMount) cleanup() {
 
 // ─────────────────────────── the spool ────────────────────────────────────
 
-// vaultSpool is one written file waiting for its commit, AES-CTR under a
-// key of its own that never leaves this process.
+// vaultSpool is one written file waiting for its commit. The disk never has it
+// in the clear (internal/sealedspool).
 type vaultSpool struct {
-	mu    sync.RWMutex
-	f     *os.File
-	block cipher.Block
-	iv    [16]byte
-	size  int64
-	gone  bool
+	*sealedspool.File
 
 	// guarded by vaultMount.mu
 	closed bool
@@ -974,112 +926,11 @@ type vaultSpool struct {
 }
 
 func (m *vaultMount) newSpool() (*vaultSpool, error) {
-	f, err := os.CreateTemp(m.spool, "w-")
+	f, err := sealedspool.New(m.spool)
 	if err != nil {
 		return nil, err
 	}
-	key := make([]byte, 32)
-	sp := &vaultSpool{f: f}
-	if _, err := rand.Read(key); err != nil {
-		f.Close()
-		return nil, err
-	}
-	if _, err := rand.Read(sp.iv[:]); err != nil {
-		f.Close()
-		return nil, err
-	}
-	sp.block, err = aes.NewCipher(key)
-	clear(key)
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	return sp, nil
-}
-
-// addCounter adds n to a 128-bit big-endian counter.
-func addCounter(ctr *[16]byte, n uint64) {
-	for i := 15; i >= 0 && n > 0; i-- {
-		s := uint64(ctr[i]) + (n & 0xff)
-		ctr[i] = byte(s)
-		n = (n >> 8) + (s >> 8)
-	}
-}
-
-// xorAt applies the spool's keystream at byte off.
-func (sp *vaultSpool) xorAt(dst, src []byte, off int64) {
-	ctr := sp.iv
-	addCounter(&ctr, uint64(off/aes.BlockSize))
-	stream := cipher.NewCTR(sp.block, ctr[:])
-	if skip := int(off % aes.BlockSize); skip > 0 {
-		var junk [aes.BlockSize]byte
-		stream.XORKeyStream(junk[:skip], junk[:skip])
-	}
-	stream.XORKeyStream(dst, src)
-}
-
-// ReadAt reads plaintext (io.ReaderAt, for the writer and for reads).
-func (sp *vaultSpool) ReadAt(p []byte, off int64) (int, error) {
-	sp.mu.RLock()
-	defer sp.mu.RUnlock()
-	if sp.gone {
-		return 0, errSpoolGone
-	}
-	if off >= sp.size {
-		return 0, io.EOF
-	}
-	want := min(int64(len(p)), sp.size-off)
-	n, err := sp.f.ReadAt(p[:want], off)
-	sp.xorAt(p[:n], p[:n], off)
-	if err == nil && n < len(p) {
-		err = io.EOF
-	}
-	return n, err
-}
-
-// WriteAt writes plaintext; a gap before off is zeros, as in a file.
-func (sp *vaultSpool) WriteAt(p []byte, off int64) (int, error) {
-	sp.mu.Lock()
-	defer sp.mu.Unlock()
-	if sp.gone {
-		return 0, errSpoolGone
-	}
-	for sp.size < off {
-		z := make([]byte, min(off-sp.size, 1<<20))
-		sp.xorAt(z, z, sp.size)
-		k, err := sp.f.WriteAt(z, sp.size)
-		sp.size += int64(k)
-		if err != nil {
-			return 0, err
-		}
-	}
-	buf := make([]byte, len(p))
-	sp.xorAt(buf, p, off)
-	n, err := sp.f.WriteAt(buf, off)
-	if end := off + int64(n); end > sp.size {
-		sp.size = end
-	}
-	return n, err
-}
-
-// Size is how many bytes were written.
-func (sp *vaultSpool) Size() int64 {
-	sp.mu.RLock()
-	defer sp.mu.RUnlock()
-	return sp.size
-}
-
-// release deletes the spool file once.
-func (sp *vaultSpool) release() {
-	sp.mu.Lock()
-	defer sp.mu.Unlock()
-	if sp.gone {
-		return
-	}
-	sp.gone = true
-	name := sp.f.Name()
-	_ = sp.f.Close()
-	_ = os.Remove(name)
+	return &vaultSpool{File: f}, nil
 }
 
 // ─────────────────────────── the chunk cache ──────────────────────────────
@@ -1139,7 +990,7 @@ func (m *vaultMount) readAt(n *e2edecrypt.VaultNode, p []byte, off int64) (int, 
 		want := min(int64(len(p)), size-off)
 		if sp != nil {
 			k, err := sp.ReadAt(p[:want], off)
-			if errors.Is(err, errSpoolGone) && try == 0 {
+			if errors.Is(err, sealedspool.ErrGone) && try == 0 {
 				continue // committed meanwhile: read it from the vault
 			}
 			if err == io.EOF && k > 0 {
@@ -1224,7 +1075,7 @@ func (v *vaultFS) OpenFile(ctx context.Context, name string, flag int, _ os.File
 	m.touch()
 	p := vaultRel(name)
 	writing := flag&(os.O_WRONLY|os.O_RDWR) != 0 && flag&(os.O_CREATE|os.O_TRUNC) != 0
-	if p != "" && isOSLitter(path.Base(p)) {
+	if p != "" && oslitter.Is(p) {
 		return m.openLitter(p, name, flag, writing)
 	}
 	m.mu.Lock()
@@ -1259,7 +1110,7 @@ func (m *vaultMount) openWrite(p, name string, flag int) (webdav.File, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	fail := func(err error) (webdav.File, error) {
-		sp.release()
+		sp.Discard()
 		return nil, davErr("open", name, err)
 	}
 	if !m.held {
@@ -1296,10 +1147,8 @@ func (m *vaultMount) openRead(n *e2edecrypt.VaultNode, p string) webdav.File {
 		for _, c := range n.Children() {
 			f.children = append(f.children, m.infoLocked(c, c.Name))
 		}
-		for k, lit := range m.litter {
-			if path.Dir("/"+k) == path.Clean("/"+p) {
-				f.children = append(f.children, &vaultInfo{name: path.Base(k), size: int64(len(lit.data)), mtime: lit.mtime})
-			}
+		for _, lit := range m.litter.In(p) {
+			f.children = append(f.children, litterInfo(lit))
 		}
 		m.mu.Unlock()
 	}
@@ -1313,12 +1162,10 @@ func (v *vaultFS) RemoveAll(ctx context.Context, name string) error {
 	if p == "" {
 		return davErr("remove", name, os.ErrPermission)
 	}
-	m.mu.Lock()
-	if _, ok := m.litter[p]; ok {
-		delete(m.litter, p)
-		m.mu.Unlock()
+	if oslitter.Is(p) && m.litter.Remove(p) {
 		return nil
 	}
+	m.mu.Lock()
 	exists := m.view.Lookup(p) != nil
 	m.mu.Unlock()
 	if !exists {
@@ -1335,11 +1182,7 @@ func (v *vaultFS) RemoveAll(ctx context.Context, name string) error {
 	if _, err := m.view.Remove(p); err != nil {
 		return davErr("remove", name, err)
 	}
-	for k := range m.litter {
-		if strings.HasPrefix(k, p+"/") {
-			delete(m.litter, k)
-		}
-	}
+	m.litter.Remove(p)
 	m.logOpLocked(&vaultOp{kind: vaultOpDelete, path: p})
 	return nil
 }
@@ -1351,24 +1194,18 @@ func (v *vaultFS) Rename(ctx context.Context, oldName, newName string) error {
 	if from == "" || to == "" {
 		return davErr("rename", oldName, os.ErrPermission)
 	}
-	fromLitter, toLitter := isOSLitter(path.Base(from)), isOSLitter(path.Base(to))
-	m.mu.Lock()
-	lit := m.litter[from]
-	m.mu.Unlock()
+	fromLitter, toLitter := oslitter.Is(from), oslitter.Is(to)
 	switch {
 	case fromLitter && toLitter:
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if lit == nil {
+		if !m.litter.Rename(from, to) {
 			return davErr("rename", oldName, e2edecrypt.ErrVaultNotFound)
 		}
-		delete(m.litter, from)
-		m.litter[to] = lit
 		return nil
 	case fromLitter:
 		// Something saved under a system name and renamed into place: now it
 		// is the person's file.
-		if lit == nil {
+		lit, ok := m.litter.Read(from)
+		if !ok {
 			return davErr("rename", oldName, e2edecrypt.ErrVaultNotFound)
 		}
 		if err := m.ensureWritable(ctx); err != nil {
@@ -1378,16 +1215,14 @@ func (v *vaultFS) Rename(ctx context.Context, oldName, newName string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := f.Write(lit.data); err != nil {
+		if _, err := f.Write(lit); err != nil {
 			_ = f.Close()
 			return err
 		}
 		if err := f.Close(); err != nil {
 			return err
 		}
-		m.mu.Lock()
-		delete(m.litter, from)
-		m.mu.Unlock()
+		m.litter.Remove(from)
 		return nil
 	case toLitter:
 		return davErr("rename", newName, os.ErrPermission)
@@ -1409,12 +1244,7 @@ func (v *vaultFS) Rename(ctx context.Context, oldName, newName string) error {
 	if _, err := m.view.Move(from, to); err != nil {
 		return davErr("rename", oldName, err)
 	}
-	for k, l := range m.litter {
-		if strings.HasPrefix(k, from+"/") {
-			delete(m.litter, k)
-			m.litter[to+strings.TrimPrefix(k, from)] = l
-		}
-	}
+	m.litter.Rename(from, to)
 	m.logOpLocked(&vaultOp{kind: vaultOpMove, path: from, to: to})
 	return nil
 }
@@ -1423,11 +1253,11 @@ func (v *vaultFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
 	m := v.m
 	m.touch()
 	p := vaultRel(name)
+	if lit, ok := m.litter.Stat(p); ok {
+		return litterInfo(lit), nil
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if lit, ok := m.litter[p]; ok {
-		return &vaultInfo{name: path.Base(p), size: int64(len(lit.data)), mtime: lit.mtime}, nil
-	}
 	n := m.view.Lookup(p)
 	if n == nil {
 		return nil, davErr("stat", name, e2edecrypt.ErrVaultNotFound)
@@ -1602,7 +1432,7 @@ func (m *vaultMount) finishWrite(sp *vaultSpool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if sp.lost {
-		sp.release()
+		sp.Discard()
 		return &errVaultDenied{why: "the write session ended"}
 	}
 	if sp.closed {
@@ -1625,86 +1455,22 @@ func (m *vaultMount) finishWrite(sp *vaultSpool) error {
 // ─────────────────────────── the system's litter ──────────────────────────
 
 func (m *vaultMount) openLitter(p, name string, flag int, writing bool) (webdav.File, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	lit := m.litter[p]
 	if !writing {
-		if lit == nil {
+		f := m.litter.Open(p)
+		if f == nil {
 			return nil, davErr("open", name, e2edecrypt.ErrVaultNotFound)
 		}
-		return &litterFile{m: m, lit: lit, name: path.Base(p)}, nil
+		return f, nil
 	}
-	if parent := m.view.Lookup(path.Dir("/" + p)); parent == nil || !parent.Dir {
+	m.mu.Lock()
+	parent := m.view.Lookup(path.Dir("/" + p))
+	m.mu.Unlock()
+	if parent == nil || !parent.Dir {
 		return nil, davErr("open", name, e2edecrypt.ErrVaultNotFound)
 	}
-	if lit == nil || flag&os.O_TRUNC != 0 {
-		lit = &vaultLitter{mtime: m.cfg.Now()}
-		m.litter[p] = lit
-	}
-	return &litterFile{m: m, lit: lit, name: path.Base(p), write: true}, nil
+	return m.litter.Create(p, flag&os.O_TRUNC != 0), nil
 }
 
-type litterFile struct {
-	m     *vaultMount
-	lit   *vaultLitter
-	name  string
-	off   int64
-	write bool
-}
-
-func (f *litterFile) Close() error { return nil }
-
-func (f *litterFile) Read(p []byte) (int, error) {
-	f.m.mu.Lock()
-	defer f.m.mu.Unlock()
-	if f.off >= int64(len(f.lit.data)) {
-		return 0, io.EOF
-	}
-	n := copy(p, f.lit.data[f.off:])
-	f.off += int64(n)
-	return n, nil
-}
-
-func (f *litterFile) Seek(offset int64, whence int) (int64, error) {
-	f.m.mu.Lock()
-	size := int64(len(f.lit.data))
-	f.m.mu.Unlock()
-	switch whence {
-	case io.SeekCurrent:
-		offset += f.off
-	case io.SeekEnd:
-		offset += size
-	}
-	if offset < 0 {
-		return 0, fs.ErrInvalid
-	}
-	f.off = offset
-	return offset, nil
-}
-
-func (f *litterFile) Write(p []byte) (int, error) {
-	if !f.write {
-		return 0, os.ErrPermission
-	}
-	f.m.mu.Lock()
-	defer f.m.mu.Unlock()
-	end := f.off + int64(len(p))
-	if end > vaultLitterMax {
-		return 0, os.ErrPermission
-	}
-	if end > int64(len(f.lit.data)) {
-		f.lit.data = append(f.lit.data, make([]byte, end-int64(len(f.lit.data)))...)
-	}
-	copy(f.lit.data[f.off:], p)
-	f.off = end
-	f.lit.mtime = f.m.cfg.Now()
-	return len(p), nil
-}
-
-func (f *litterFile) Readdir(int) ([]fs.FileInfo, error) { return nil, fs.ErrInvalid }
-
-func (f *litterFile) Stat() (fs.FileInfo, error) {
-	f.m.mu.Lock()
-	defer f.m.mu.Unlock()
-	return &vaultInfo{name: f.name, size: int64(len(f.lit.data)), mtime: f.lit.mtime}, nil
+func litterInfo(i oslitter.Info) *vaultInfo {
+	return &vaultInfo{name: i.Name(), size: i.Size(), mtime: i.ModTime()}
 }

@@ -504,6 +504,9 @@ func (f *fs) MkdirAll(name string, _ os.FileMode) error {
 	if err := refuseName(t.Rel); err != nil {
 		return err
 	}
+	if err := f.encryptedOnly(t, f.srv.door().Name(f.ctx, t.Storage.ID, t.Rel)); err != nil {
+		return err
+	}
 	drv, err := f.driverFor(t)
 	if err != nil {
 		return err
@@ -629,6 +632,22 @@ func (f *fs) Rename(oldpath, newpath string) error {
 	if lifted {
 		return os.ErrPermission
 	}
+	// Nor what is inside a folder where this account may not write it, or from
+	// where it may not take it
+	// (protoperm.TreeLandingRefused); the two paths were asked above.
+	kept, lerr := protoperm.TreeLandingRefused(f.ctx, drv, src.Set, src.Rel, dst.Set, dst.Rel, false,
+		perm.RelocateNeeds(src.Storage.ID, src.Rel, dst.Storage.ID, dst.Rel)...)
+	if lerr != nil {
+		return mapErr(lerr)
+	}
+	if kept.Refused() {
+		return os.ErrPermission
+	}
+	// Nothing readable is renamed into an encrypted folder: refused here, both
+	// names are as they were.
+	if err := f.encryptedOnly(dst, f.srv.door().Carried(f.ctx, src.Storage.ID, src.Rel, dst.Storage.ID, dst.Rel)); err != nil {
+		return err
+	}
 	// Who may encrypt (internal/e2epolicy): a RENAME onto a key file's or a
 	// `.fxe`'s name is asked as the CREATE of the file there would be (onto a
 	// file it replaces it, onto nothing or a folder it creates one), unless
@@ -645,6 +664,8 @@ func (f *fs) Rename(oldpath, newpath string) error {
 	// The bytes, then the rows, under the storage's row gate
 	// (Syncer.Relocate, issue #201), waited for on the server's context; once
 	// held, the rename runs to its end (sec055).
+	f.srv.arriving.Delete(placeKey{src.Storage.ID, src.Rel})
+	f.srv.arriving.Delete(placeKey{dst.Storage.ID, dst.Rel})
 	if err := f.srv.syncer.Relocate(f.ctx, src.Storage, src.Rel, dst.Rel, func(ctx context.Context) error {
 		return mover.Move(ctx, src.Rel, dst.Rel)
 	}); err != nil {
@@ -687,10 +708,9 @@ func (f *fs) Chtimes(name string, _ time.Time, mtime time.Time) error {
 	if !ok {
 		return billy.ErrNotSupported
 	}
-	if err := toucher.SetMtime(f.ctx, t.Rel, mtime); err != nil {
+	if err := f.srv.syncer.SetMtime(f.ctx, t.Storage, drv, toucher, t.Rel, mtime); err != nil {
 		return mapErr(err)
 	}
-	f.srv.syncer.Touch(f.ctx, t.Storage, t.Rel, mtime)
 	return nil
 }
 

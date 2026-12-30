@@ -22,6 +22,9 @@ level ([levels](E2E-ENCRYPTION.md#encryption-levels)).
 | [Level 3 - the vault](#3-the-vault-level) | Built (0.54), off by default: offered only where the server has `FILEX_E2E_VAULT` on. The format and the server's lock: [E2E-VAULT-FORMAT.md](E2E-VAULT-FORMAT.md) |
 | [Editing in an app](E2E-ENCRYPTION.md#editing-in-an-app) - the browser hands an app a file of an unlocked encrypted folder and encrypts its save | Built (0.56): levels 1 and 2 (at level 2 the browser decides the kind from the decrypted name), several people together there too with `files:co-edit` (the session's key made and sealed with the folder key in the members' browsers), and in a vault, one person at a time ([In a vault](E2E-ENCRYPTION.md#in-a-vault): the browser reads the vault and commits the save under its write lock) - not a `.fxe`; an app asks for it with `encrypted_folders` (grant `files:e2e-plaintext`), and what it keeps with `state.set` meanwhile is sealed in the browser |
 | [Editing office documents in an encrypted folder](E2E-OFFICE.md) (ONLYOFFICE in the browser, alone or together) | Built (0.56): filex's half alone through the row above, together through filex's relay ([Editing together](APP-PLUGINS-API.md#editing-together-coedit-056)); the editor's side is an app of its own (`filex-office-editor`, AGPL), released as 0.2.0 (alone) and 0.3.0 and 0.3.1 (together) for filex 0.56, and 0.4.0 for filex 0.57 ([OFFICE-EDITOR.md](OFFICE-EDITOR.md)) |
+| [Encrypted folders on a drive](CLI.md#encrypted-folders-on-the-drive) - `filex mount` and the desktop app's drive | Built (0.76): levels 1 and 2, decrypted and encrypted on your computer; not a vault, which `filex vault mount` opens |
+| [Texts edited together in an encrypted folder](E2E-OFFICE.md#texts) | Built (0.76): in the browser and with [`filex coedit`](CLI.md#filex-coedit---editing-a-file-together); not in a vault |
+| [Live notes](E2E-ENCRYPTION.md#live-notes) - who edits, what was saved or renamed, a new folder key, sealed for the computers that have the folder open | Built (0.76): the web and desktop apps, `filex mount` and `filex coedit` |
 
 ---
 
@@ -78,13 +81,9 @@ left:
 
 ### Open questions
 
-- **Lock the folder while it converts?** An app-style write lock would stop a
-  SFTP or S3 client adding plaintext mid-conversion; without it the job finds the
-  new file on its next run.
-- **Should the server refuse plaintext writes into an encrypted folder** over
-  SFTP, FTP, NFS and S3 too, as it does over WebDAV, the file API and the AI
-  surface? That is the gap [E2E-ENCRYPTION.md](E2E-ENCRYPTION.md#ways-plaintext-still-reaches-the-server)
-  already names; conversion makes it more visible.
+- **Lock the folder while it converts?** An app-style write lock would stop
+  everybody else's changes mid-conversion. The server refuses new plaintext there
+  already.
 
 ---
 
@@ -184,8 +183,7 @@ restic's `prune` and Kopia's maintenance, on a smaller scale.
 - **`filex decrypt`**: a vault copied off a storage, offline, or one on a
   server (`filex decrypt docs://Kasa`).
 - **`filex vault mount`**: a WebDAV server on this machine, mounted by the
-  operating system (no cgo and no FUSE, so it is not limited to where
-  `filex mount` runs - macOS included); it takes the lock at its first
+  operating system (no driver is needed); it takes the lock at its first
   write, follows the same idle rule, and closes itself after 15 minutes
   without any file operation.
 

@@ -34,7 +34,16 @@ export async function copyText(text: string): Promise<boolean> {
  * server keeps no copy of - an uploader's settings carry its key).
  */
 export function saveTextFile(name: string, text: string, mime = 'application/json'): void {
-  const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
+  saveBlobFile(name, new Blob([text], { type: `${mime};charset=utf-8` }));
+}
+
+/** The same for bytes that are to reach the disk as they are. */
+export function saveBytesFile(name: string, bytes: Uint8Array<ArrayBuffer>): void {
+  saveBlobFile(name, new Blob([bytes], { type: 'application/octet-stream' }));
+}
+
+function saveBlobFile(name: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;

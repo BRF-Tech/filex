@@ -25,6 +25,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
@@ -329,6 +330,9 @@ func (f *fs) Mkdir(name string, _ os.FileMode) error {
 	if err := refuseName(t.Rel); err != nil {
 		return err
 	}
+	if err := f.encryptedOnly(f.srv.door().Name(f.ctx, t.Storage.ID, t.Rel)); err != nil {
+		return err
+	}
 	drv, err := f.driverFor(t)
 	if err != nil {
 		return err
@@ -491,6 +495,22 @@ func (f *fs) Rename(oldname, newname string) error {
 	if lifted {
 		return os.ErrPermission
 	}
+	// Nor what is inside a folder where this account may not write it, or from
+	// where it may not take it
+	// (protoperm.TreeLandingRefused); the two paths were asked above.
+	kept, lerr := protoperm.TreeLandingRefused(f.ctx, drv, src.Set, src.Rel, dst.Set, dst.Rel, false,
+		perm.RelocateNeeds(src.Storage.ID, src.Rel, dst.Storage.ID, dst.Rel)...)
+	if lerr != nil {
+		return mapStorageErr(lerr)
+	}
+	if kept.Refused() {
+		return os.ErrPermission
+	}
+	// Nothing readable is renamed into an encrypted folder: refused here, both
+	// names are as they were.
+	if err := f.encryptedOnly(f.srv.door().Carried(f.ctx, src.Storage.ID, src.Rel, dst.Storage.ID, dst.Rel)); err != nil {
+		return err
+	}
 	// Who may encrypt (internal/e2epolicy): an RNTO onto a key file's or a
 	// `.fxe`'s name is asked as a STOR of the file there would be (onto a
 	// file it replaces it, onto nothing or a folder it creates one), unless
@@ -532,10 +552,9 @@ func (f *fs) Chtimes(name string, _ time.Time, mtime time.Time) error {
 	if !ok {
 		return storage.ErrUnsupported
 	}
-	if err := toucher.SetMtime(f.ctx, t.Rel, mtime); err != nil {
+	if err := f.srv.syncer.SetMtime(f.ctx, t.Storage, drv, toucher, t.Rel, mtime); err != nil {
 		return mapStorageErr(err)
 	}
-	f.srv.syncer.Touch(f.ctx, t.Storage, t.Rel, mtime)
 	return nil
 }
 
@@ -700,6 +719,24 @@ var (
 	errQuotaExceeded   = fmt.Errorf("%w: quota exceeded", ftpserver.ErrStorageExceeded)
 	errOverUploadLimit = fmt.Errorf("%w: the file is larger than your per-file upload limit", ftpserver.ErrStorageExceeded)
 )
+
+// door is the rule that nothing readable is put into an end-to-end encrypted
+// folder, the one every protocol asks (internal/plaindoor).
+func (s *Server) door() plaindoor.Door {
+	return plaindoor.Door{Store: s.cfg.Store, Resolve: s.cfg.Resolver}
+}
+
+// encryptedOnly is the door's answer as an FTP reply: 550 with the reason, in
+// the account's language.
+func (f *fs) encryptedOnly(err error) error {
+	if err == nil {
+		return nil
+	}
+	if !plaindoor.Refused(err) {
+		slog.Warn("ftps: encrypted folder lookup failed", slog.Any("err", err))
+	}
+	return errors.New(plaindoor.Say(f.ctx, err))
+}
 
 // refuseName asks the one rule (internal/leafname) of the name rel would give
 // an entry, before anything is written: the list's refused names - a

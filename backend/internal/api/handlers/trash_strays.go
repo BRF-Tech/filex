@@ -55,6 +55,10 @@ type strayReq struct {
 	Keys      []string `json:"keys"`
 	// Dest is the folder a restore puts them into, `storage://path`.
 	Dest string `json:"dest"`
+	// OverrideReason is why a delete takes what the protection period still
+	// holds (protected.go).
+	OverrideReason string `json:"override_reason"`
+	over           bool
 }
 
 // strayFailure is one file a restore or a delete did not do: an error code and
@@ -70,6 +74,9 @@ type strayAnswer struct {
 	Done     int            `json:"done"`
 	Failed   int            `json:"failed"`
 	Failures []strayFailure `json:"failures"`
+	// CanOverride: the protection period held some of them, and the caller may
+	// delete them all the same with a reason (protected.go).
+	CanOverride bool `json:"can_override,omitempty"`
 	// keys are the ones done.
 	keys []string
 }
@@ -91,9 +98,11 @@ func (a *strayAnswer) audit(r *http.Request, storageID int64, place string) {
 	auth.AddAuditDetail(r.Context(), "not_done", left)
 }
 
-func (a *strayAnswer) fail(r *http.Request, key, code string) {
+func (a *strayAnswer) fail(r *http.Request, key, code string) { a.failWith(r, key, code, nil) }
+
+func (a *strayAnswer) failWith(r *http.Request, key, code string, params apierr.Params) {
 	a.Failed++
-	a.Failures = append(a.Failures, strayFailure{Key: key, Error: code, Message: apierr.Text(langOf(r), code, nil)})
+	a.Failures = append(a.Failures, strayFailure{Key: key, Error: code, Message: apierr.Text(langOf(r), code, params)})
 }
 
 // failErr is fail for what the trash service or the storage answered; what is
@@ -163,6 +172,16 @@ func (h *Trash) StraysDelete(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		wait = ctx
+		if !req.over {
+			if e, err := h.Service.Stray(ctx, st.ID, key); err == nil && e.DeletedAt != nil {
+				if until, ahead := protectedUntil(ctx, h.Store, *e.DeletedAt); ahead {
+					release()
+					ans.CanOverride = canOverride(r)
+					ans.failWith(r, key, "protected", apierr.Params{"until": until.UTC().Format("2006-01-02")})
+					continue
+				}
+			}
+		}
 		err = h.Service.PurgeStray(ctx, st.ID, key)
 		release()
 		if err != nil {
@@ -442,6 +461,11 @@ func (h *Trash) strayRequest(w http.ResponseWriter, r *http.Request) (strayReq, 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
 		return req, nil, false
 	}
+	over, ok := override(w, r, req.OverrideReason)
+	if !ok {
+		return req, nil, false
+	}
+	req.over = over
 	st := h.strayStorage(w, r, req.StorageID)
 	if st == nil {
 		return req, nil, false

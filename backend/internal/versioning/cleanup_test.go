@@ -21,6 +21,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/versioning"
 )
 
@@ -52,6 +53,7 @@ func seedVersionedNode(t *testing.T, store db.Store, storageID int64, name strin
 func newRetentionFixture(t *testing.T) (db.Store, *versioning.Service, int64) {
 	t.Helper()
 	_, store := testutil.NewTestDB(t)
+	dbtest.NoProtection(t, store)
 	st, err := store.CreateStorage(context.Background(), &model.Storage{
 		Name: "main", Driver: "local", MountPath: "/data", Enabled: true,
 	})
@@ -93,7 +95,7 @@ func TestVersionRetention_AppliesKeepN(t *testing.T) {
 	res, err := svc.RunRetentionOnce(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, 3, res.KeepN)
-	assert.Equal(t, 2, res.Nodes)
+	assert.Equal(t, 1, res.Nodes, "a file within the count is not looked at")
 	assert.Equal(t, 2, res.Deleted, "5-version node loses exactly 2")
 	assert.Equal(t, 0, res.Failed)
 
@@ -122,6 +124,7 @@ func TestVersionRetention_AppliesKeepN(t *testing.T) {
 func TestSnapshotHonorsKeepNAbove20(t *testing.T) {
 	ctx := context.Background()
 	_, store := testutil.NewTestDB(t)
+	dbtest.NoProtection(t, store)
 	dir := t.TempDir()
 	drv := &local.Driver{}
 	require.NoError(t, drv.Init(ctx, map[string]any{"root": dir}))

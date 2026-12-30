@@ -481,7 +481,7 @@ held to the router by a test ([BACKEND.md](BACKEND.md)).
 | GET | `/api/ai/search?path=&q=` | `read` | → `{entries:[…]}` - names and `tag:` filters, plus the [narrowing parameters](SEARCH.md#narrowing-a-search) (`type`, `min_size`, `modified_after`, `under`, `owner`…); content search is the MCP `file_search` tool |
 | GET | `/api/ai/tags?path=` | `read` | → `{path, tags:[{name, kind}], can_edit_team}` - the file's tags **as the token's user sees them** ([Tags](SEARCH.md#tags---personal-and-team)) |
 | POST | `/api/ai/tags` | `write` | `{path, tags:[{name, kind}]}` - the tags that user can see become exactly this list (`[]` clears them); every item names its `kind` |
-| POST | `/api/ai/upload` | `write` | `{path, content}` / `{path, content_base64}` / multipart `file` |
+| POST | `/api/ai/upload` | `write` | `{path, content}` / `{path, content_base64}` / multipart `file`; `hash` (optional) is [checked before the write](UPLOADS.md#checksums) |
 | POST | `/api/ai/upload/ticket` | `write` | `{path, expires_in_seconds?, max_bytes?}` → `{url, ticket, path, max_bytes, expires_at, curl}` |
 | PUT/POST | `/u/{ticket}` | *(none - see below)* | raw body (`curl -T`) or multipart `file` → `{entry:{…}}` |
 | POST | `/api/ai/mkdir` | `write` | `{path}` - `files.create` in the folder that gains it, as the explorer's New folder |
@@ -517,6 +517,12 @@ held to the router by a test ([BACKEND.md](BACKEND.md)).
 | GET | `/api/ai/permissions/users?q=` | `read` | → `{users}` to grant to |
 | POST | `/api/ai/permissions` | `write` | `{path, user_id \| group_id, level}` |
 | POST | `/api/ai/permissions/{id}/revoke` | `write` | `{group?}` |
+| GET | `/api/ai/rules` | `read` | → `{rules, allowed, limits}` - your own rules ([Rules](RULES.md#api)) |
+| POST | `/api/ai/rules/preview` | `read` | `{rule}` → `{matches, total, size, capped}`; nothing is saved |
+| GET | `/api/ai/rules/{id}/runs?before=` | `read` | → `{runs, next}` |
+| POST | `/api/ai/rules` | `write` | `{id?, rule}` → `{rule}`; one that puts files in the trash waits for an administrator |
+| POST | `/api/ai/rules/{id}/state` | `write` | `{state}`: `enable`, `pause` or `run` |
+| POST | `/api/ai/rules/{id}/delete` | `write` | your own rule |
 | `*` | `/api/ai/admin/*` | `admin` | the same admin handlers the panel calls, for the areas listed [under Tool set](#tool-set) |
 
 Notes:
@@ -604,12 +610,14 @@ REST twin - `read` for `file_list` / `file_info` / `file_read` / `file_search` /
 `file_tags` / `app_actions` / `ops_list` / `op_get` / `trash_list` /
 `file_versions` / `share_list` / `notifications_list` / `notification_read` /
 `file_comments` / `file_comment_add` / `file_comment_delete` /
-`file_permissions` / `file_permission_users`, `write` for
+`file_permissions` / `file_permission_users` / `rules_list` / `rule_preview` /
+`rule_runs`, `write` for
 `file_write` / `file_upload_ticket` / `file_mkdir` / `file_move` / `file_copy` /
 `file_share` / `file_unshare` / `file_zip` / `file_unzip` / `app_run` /
 `file_convert` / `op_cancel` / `trash_restore` / `file_version_restore` /
 `file_snapshot` / `archive_create` / `archive_extract` / `file_request_create` /
-`file_star` / `file_permission_set` / `file_permission_revoke` (and for setting
+`file_star` / `file_permission_set` / `file_permission_revoke` / `rule_save` /
+`rule_state` / `rule_delete` (and for setting
 tags), `delete` for `file_delete`; `file_root` needs none. `file_comment_add`
 and `file_comment_delete` need `comments:rw` besides
 ([Comments](#comments-a-permission-with-a-level)). A tool the token cannot use
@@ -647,6 +655,22 @@ The tools each MCP session sees depend on the token's scopes: an `admin`-scoped
 token additionally sees every `admin_*` tool (below); a non-admin token never
 sees them in `tools/list` at all.
 
+**What a tool says about itself.** Every tool, the `admin_*` ones included,
+carries a title and the MCP
+[annotations](https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool),
+so a client can decide what to run without asking you (since 0.76):
+
+| Annotation | `true` means here |
+|---|---|
+| `readOnlyHint` | The call changes nothing. `file_tags` is not read-only, because it also sets tags. |
+| `destructiveHint` | It may replace, remove, move away or stop something that is there - also where a version or the trash still has it. `false`: it only adds. |
+| `idempotentHint` | The same call again changes nothing more. |
+| `openWorldHint` | It reaches past filex and its storages: a public link, an app, a service somewhere else. |
+
+They are hints for a client, not a permission: what a key may do is decided by
+its scopes and its account. An input a tool's schema does not allow is refused
+before anything runs.
+
 ---
 
 ## Tool set
@@ -659,19 +683,19 @@ user's role + grants + confinement):
 |------|--------------|
 | `file_root` | Report your access scope: confinement root (if any) + addressable storages. **Call this first.** |
 | `file_list` | List a directory (`adapter://dir`; empty = first storage root). Entries say `encrypted` and `e2e_root` ([below](#encrypted-folders-and-fxe)); an encrypted folder's key file is never listed. Entries come in the server's one order - folders first, then by name (numbers as numbers) - the same order the explorer and the CLI get; `sort` picks another (`modified`, `size`, `type`, a leading `-` reverses it). |
-| `file_info` | Metadata (size, mime, type, modified time) for one path. |
+| `file_info` | Metadata (size, mime, type, modified time, `sha256`) for one path. A file with no `sha256` says why in `sha256_state`: `none` or `outdated` ([Checksums](UPLOADS.md#checksums)). |
 | `file_read` | Read a file. UTF-8 text when the bytes are valid UTF-8, else base64. **Rejects files > 8 MiB** - use the REST `download` stream for those. An end-to-end encrypted file is refused with `E2E_ENCRYPTED`. |
-| `file_write` | Create/overwrite a file (`content` text or `content_base64` binary). Content you generate - never a file off your disk. Never into an encrypted folder (`E2E_PLAINTEXT_REFUSED`). |
-| `file_upload_ticket` | Get a short-lived, **credential-free** URL (plus the ready `curl -T` line) for a LOCAL file of any size. The bytes never enter the conversation; the URL takes one upload to a fixed path. |
-| `file_delete` | Soft-delete to filex trash (recoverable from the UI). |
+| `file_write` | Create a file, or replace the whole content of an existing one, which is kept as a version (`content` text or `content_base64` binary). Content you generate - never a file off your disk. Never into an encrypted folder (`E2E_PLAINTEXT_REFUSED`). |
+| `file_upload_ticket` | Get a short-lived, **credential-free** URL (plus the ready `curl -T` line) for a LOCAL file, up to 512 MiB. The bytes never enter the conversation; the URL takes one upload to a fixed path, and replaces a file that is there as `file_write` does. |
+| `file_delete` | Delete a file or a folder. It goes to the trash (`trash_list`, `trash_restore`); on a storage that cannot keep a trash it is gone for good. |
 | `file_move` | Move or rename a file/folder. **Never overwrites**: a destination that is already taken gets a free name beside it (`rapor-copy.txt`), so read the returned `entry.path` rather than assuming the one you asked for; the entry's `size`, `mime` and `last_modified` are read off the storage where the item landed (until 0.50 every file came back `size: 0`). When every candidate name is taken too, nothing moves and the tool's error starts with `NO_FREE_NAME:`. Works across storages: the bytes are copied and verified, then the source is removed - unless something was left behind (`entry.source_kept`, [below](#links-that-cannot-travel)). |
-| `file_mkdir` | Create a directory (`files.create` in the folder that gains it). |
+| `file_mkdir` | Create a folder (`files.create` in the folder that gains it). One that already exists is left as it is and the call succeeds; a file of that name is an error. Missing folders above it are made too, except on a WebDAV storage. |
 | `file_search` | Search file/folder names **and** (by default) extracted file contents in a storage. Forgiving on separators and typos; words may be in any order and, with the search index, may be answered by a folder (`main code` finds `Code/main.go`; without the index, or with `content=false`, every word has to be in the file's own name); supports `tag:` / `-tag:` filters (your personal and your team's tag of that name both count); `content=false` restores name-only. Narrow with `type` (`file`, `dir`, `image`, `spreadsheet`…), `mime`, `modified_after` / `modified_before`, `min_size` / `max_size`, `under` / `not_under`, `owner` (`me`, `system`, an id) and `hidden` - applied before the result count is cut ([SEARCH.md → Narrowing a search](SEARCH.md#narrowing-a-search)). |
 | `file_tags` | Read a file's tags (`{path}`), or set them (`{path, set:[{name, kind}]}`). Every tag says its **kind**: `personal` (only the token's user sees it) or `team` (everyone in the tenant who can see the file; adding or removing one needs edit permission - `can_edit_team` says whether you have it). There is **no default kind** on this surface: an agent names the kind of every tag it writes. Other people's personal tags and other tenants' tags are never shown or touched. |
-| `file_share` | Public share link for a file/folder (folders → ZIP); optional PIN/expiry/max-downloads, and `notify_download` for one notification to the token's person at the first download. Needs **edit** permission on the item and the account's `share.links` permission, as in the explorer - and the link answers only while the account keeps them ([PERMISSIONS.md](PERMISSIONS.md#public-links-follow-their-creator)). Use this to hand a file to someone instead of streaming it back. The answer carries `download_command` - the ready `curl` and `powershell` lines that fetch the link (PIN, folder ZIP and an S3 redirect already handled by the server); pass them on as they are. Never for an encrypted folder or anything in it (`E2E_ENCRYPTED`); a `.fxe` is shared as it is and the answer says `encrypted: true`. |
-| `file_unshare` | Revoke a public link or a file request by its token: your own (any for an admin), inside your tenant and your token's root. |
-| `file_zip` | Pack files/folders into a `.zip` **on the server** (dest lands in storage; share it to download). Needs `files.download` on every source, as a download does. |
-| `file_unzip` | Extract a stored `.zip` into a directory **on the server** (zip-slip protected, stays within your root). Never into an encrypted folder. |
+| `file_share` | Public share link for a file/folder (folders → ZIP); optional PIN/expiry/max-downloads (the server caps the expiry, 7 days by default: `expires_in_days` of `0` is that cap, not "never" - read `expires_at`), and `notify_download` for one notification to the token's person at the first download. Needs **edit** permission on the item and the account's `share.links` permission, as in the explorer - and the link answers only while the account keeps them ([PERMISSIONS.md](PERMISSIONS.md#public-links-follow-their-creator)). Use this to hand a file to someone instead of streaming it back. The answer carries `download_command` - the ready `curl` and `powershell` lines that fetch the link (PIN, folder ZIP and an S3 redirect already handled by the server); pass them on as they are. Never for an encrypted folder or anything in it (`E2E_ENCRYPTED`); a `.fxe` is shared as it is and the answer says `encrypted: true`. |
+| `file_unshare` | Revoke a public link or a file request by its token: your own (any for an admin), inside your tenant and your token's root. It stops at once and cannot be switched on again. |
+| `file_zip` | Pack files/folders into a `.zip` **on the server** (dest lands in storage; share it to download). An existing `dest` is **replaced** (kept as a version); `archive_create` refuses one. Needs `files.download` on every source, as a download does. |
+| `file_unzip` | Extract a stored `.zip` into a directory **on the server** (zip-slip protected, stays within your root). Files of the same name are **replaced** (kept as versions). Never into an encrypted folder. |
 
 ### Copy, apps, operations, trash, versions, archives, links
 
@@ -709,17 +733,17 @@ answers `404`, as an id that never existed.
 | `app_actions` | `GET /api/ai/apps/actions?path=` | The app actions that apply to a file or folder, as the explorer's right-click menu offers them to you: running apps, enabled actions, the administrator's restrictions, the app permissions your account holds, and the action's `applies` rule judged on that very file. |
 | `app_run` | `POST /api/ai/apps/run` | Run one (`plugin`, `action` from `app_actions`) on `paths`, with the explorer's rules (`plugins.run`, your level on each file, the app's own permissions). Without `params`, an action that has a form answers the form (`{surface}`) - its fields are what `params` takes; with `params` (`{}` for an action without a form) the job is queued. An action an app starts itself is not offered here. |
 | `file_convert` | `POST /api/ai/convert` | Convert a file to `target` (`pdf`, `docx`, `xlsx`, `png` …) with the **Convert** app - the explorer's *Convert…*. Needs the app installed by an administrator (`NOT_FOUND` otherwise; `APP_PLUGINS_DISABLED` when apps are off). The result lands beside the file under a free name. Queued. |
-| `ops_list` | `GET /api/ai/ops` | Your operations, newest first (`status` filters). |
+| `ops_list` | `GET /api/ai/ops` | Your operations, at most 200: the ones still under way first, then the newest (`status` filters). |
 | `op_get` | `GET /api/ai/ops/{id}` | One operation's state. A `pending` one held back for a moment by a scan of its storage says so: `wait_reason: "storage_scan"`, and `wait_text` in the token user's language (since 0.57.5, [BACKEND.md](BACKEND.md#get-apifilesops-)). |
 | `op_cancel` | `POST /api/ai/ops/{id}/cancel` | Stop a pending or running operation: `FINISHED` once it has ended, `NOT_CANCELLABLE` for one that finishes what it starts (a rename, a restore, a permanent delete). |
 | `trash_list` | `GET /api/ai/trash` | What you can bring back: `{entries: [{id, path, name, deleted_at, deleted_by_self, …}], total, total_bytes, storages, summary}`, only entries you could see where they were, inside your root. `total`, `total_bytes` and `storages` (per storage: count, bytes, newest deletion) count every entry, not the page; `summary` says it in the token user's language (since 0.54, [TRASH-VERSIONING.md](TRASH-VERSIONING.md#trash-endpoints)). |
-| `trash_restore` | `POST /api/ai/trash/restore` | Bring entries back (`node_ids` = their `id`, at most 1000), on the queue: every entry is judged first (`files.create` where it came from, app locks) and nothing is queued unless all pass. `202 {ops, done, summary}`, one op per storage; `summary` is the server's sentence for what is on its way, and each op's row (`op_get`) carries its own `summary` once it ends - how many came back, how many did not and why. |
-| `file_versions` | `GET /api/ai/versions?path=` | A file's version history. |
+| `trash_restore` | `POST /api/ai/trash/restore` | Bring entries back (`node_ids` = their `id`, at most 1000), on the queue: every entry is judged first (`files.create` where it came from, for a folder everything in it, app locks) and nothing is queued unless all pass. `202 {ops, done, summary}`, one op per storage; `summary` is the server's sentence for what is on its way, and each op's row (`op_get`) carries its own `summary` once it ends - how many came back, how many did not and why. |
+| `file_versions` | `GET /api/ai/versions?path=` | A file's version history, newest first. |
 | `file_version_restore` | `POST /api/ai/versions/restore` | Replace the file's content with a version (`files.modify`); the content it replaces is kept as a version first. |
-| `file_snapshot` | `POST /api/ai/versions/snapshot` | Keep the current content as a version now (`files.modify`). |
+| `file_snapshot` | `POST /api/ai/versions/snapshot` | Keep the current content as a version now (`files.modify`). Every call adds one; a folder answers `version: null`. |
 | `archive_create` | `POST /api/ai/archive/create` | Pack files and folders into a **new** archive on the server: `zip`, `7z`, `tar`, `tar.gz`, `tar.bz2`, `tar.xz` (the administrator may allow fewer, [archive settings](CONFIGURATION.md)), optionally with a `password` (zip, 7z). An existing `dest` is refused (`TARGET_EXISTS`). `files.download` on every source. Never into an encrypted folder. Queued. |
-| `archive_extract` | `POST /api/ai/archive/extract` | Extract an archive already in storage - zip, 7z, rar, the TAR family - into its own folder or `dest`, with `password` for a protected one (`PASSWORD_REQUIRED` without it); `members` picks entries. Queued. `file_unzip` stays the synchronous ZIP-only tool. |
-| `share_list` | `GET /api/ai/shares` | The public links and file requests **you** made, with the `token` `file_unshare` revokes. Only links inside your root. |
+| `archive_extract` | `POST /api/ai/archive/extract` | Extract an archive already in storage - zip, 7z, rar, the TAR family - into its own folder or `dest`, with `password` for a protected one (`PASSWORD_REQUIRED` without it); `members` picks entries. Files of the same name are replaced (kept as versions). Queued. `file_unzip` stays the synchronous ZIP-only tool. |
+| `share_list` | `GET /api/ai/shares` | The public links and file requests **you** made, with the `token` `file_unshare` revokes; stopped and expired ones too, unless `active` is true. Only links inside your root. |
 | `file_request_create` | `POST /api/ai/share/request` | A **file request**: a public upload link into a folder ([SHARING.md](SHARING.md)), with `max_uploads`, `drop_settings`, `expires_in_days`, `pin`. Edit rights on the folder and the account's `share.upload_links`; never into an encrypted folder (`E2E_ENCRYPTED`). |
 
 ⚠ An archive's `password` goes to the job in memory only: no queue row, log
@@ -735,11 +759,11 @@ keeps what hangs off a file:
 | `notifications_list` | `GET /api/ai/notifications` | Your bell, newest first (`unread`, `limit`, `offset`): your notices and the broadcasts you may see, each said in your account's language as the bell says it ([What a notification says](NOTIFICATIONS.md#what-a-notification-says)). A token confined to a folder reads only the notices about files inside it, and the ones that name no file - as `/api/notifications` ([NOTIFICATIONS.md](NOTIFICATIONS.md#in-app-bell-endpoints)). |
 | `notification_read` | `POST /api/ai/notifications/read` | Mark a notice read (`id`), or all you can see (`all: true`). Your own bookkeeping: `read` is enough and no audit row is written, as in the bell. |
 | `file_star` | `POST /api/ai/star` | Star a file or folder for yourself (`star: false` takes it off); it is listed under **Starred**. |
-| `file_comments` | `GET /api/ai/comments?path=` | The comments on an item; everyone who can see it reads them. |
+| `file_comments` | `GET /api/ai/comments?path=` | The comments on an item, oldest first; everyone who can see it reads them. |
 | `file_comment_add` | `POST /api/ai/comments` | Comment on an item (`text`); its owner is told. Needs the account's `comments.write` and the token's `comments:rw`. |
 | `file_comment_delete` | `POST /api/ai/comments/{id}/delete` | Delete your own comment (an administrator, any on the tenant's files). Needs the token's `comments:rw`. |
 | `file_permissions` | `GET /api/ai/permissions?path=` | Who may open an item, as its Share dialog shows the **owner**: the grants on it (`direct`), the ones from a folder above (`inherited`), your own level (`effective`). |
-| `file_permission_users` | `GET /api/ai/permissions/users?q=` | People in your tenant to grant to, by part of a name or e-mail. |
+| `file_permission_users` | `GET /api/ai/permissions/users?q=` | People in your tenant to grant to, by part of a name, username or e-mail, at most 10. |
 | `file_permission_set` | `POST /api/ai/permissions` | Grant a person (`user_id`) or a group (`group_id`) `viewer`, `editor` or `owner` on an item: owner level on it and the account's `share.users`, on a storage with access control; a viewer account is never given more than viewer ([RBAC.md](RBAC.md)). |
 | `file_permission_revoke` | `POST /api/ai/permissions/{id}/revoke` | Take a grant away by its id (`group: true` for a group's row - the two are numbered apart). |
 
@@ -747,6 +771,21 @@ A star, a comment and a grant are written to the audit log the way the other
 door tools are: `ai.file.star`, `ai.file.comment_add`,
 `ai.file.comment_delete`, `ai.file.grant_set`, `ai.file.grant_revoke`, with
 `via`.
+
+### Rules
+
+What the token's owner lets filex do with files by itself ([RULES.md](RULES.md)). A key
+limited to a folder has no rules, and one without `delete` cannot make, change or switch
+on a rule that deletes. Approving one is a person's, signed in to the admin panel.
+
+| Tool | REST | What it does |
+|---|---|---|
+| `rules_list` | `GET /api/ai/rules` | The caller's rules and where each stands. |
+| `rule_preview` | `POST /api/ai/rules/preview` `{rule}` | The files a rule fits now. Changes nothing; do it before saving. |
+| `rule_save` | `POST /api/ai/rules` `{id?, rule}` | Make a rule, or change one (`id`, and the `revision` it was read at). One that deletes answers `awaiting_approval`. |
+| `rule_state` | `POST /api/ai/rules/{id}/state` `{state}` | `enable`, `pause`, or `run` a scheduled one now. |
+| `rule_delete` | `POST /api/ai/rules/{id}/delete` | Delete a rule. |
+| `rule_runs` | `GET /api/ai/rules/{id}/runs?before=` | What it did, a line per file. |
 
 ### Encrypted folders and .fxe
 
@@ -758,13 +797,14 @@ go wrong. Recognising it is a catalogue lookup for the folder's key file and a
 name test for `.fxe`; no content is read and no key is asked for.
 
 **What comes back.** Every entry of `file_list`, `file_info`, `file_search`
-(and `GET /api/ai/files`, `/info`, `/search`) carries two fields when they
+(and `GET /api/ai/files`, `/info`, `/search`) carries these fields when they
 apply:
 
 | Field | Meaning |
 |---|---|
-| `encrypted: true` | The content is ciphertext filex cannot read: a file or folder inside an encrypted folder, the encrypted folder itself, or a `.fxe`. It is decided by where the item is, not by reading it, so a readable file that was put there over WebDAV is listed as encrypted too. |
+| `encrypted: true` | The content is ciphertext filex cannot read: a file or folder inside an encrypted folder, the encrypted folder itself, or a `.fxe`. It is decided by where the item is, not by reading it, so a readable file that was put there over SFTP is listed as encrypted too, with `plaintext: true` beside it. |
 | `e2e_root` | The encrypted folder the entry sits in (or is), as `adapter://path`. Absent for a `.fxe` outside any folder: such a file carries its own key slots. |
+| `plaintext: true` | The file lies in an encrypted folder and is **not** encrypted: it was written there over a file protocol by an earlier filex, put on the storage past filex, or brought back from the trash ([E2E-ENCRYPTION.md](E2E-ENCRYPTION.md#ways-plaintext-still-reaches-the-server)). Absent also while the server has not looked at the file yet. Reading it here is still refused. |
 
 The folder's key file, `.filex-e2e.json`, is never listed or found by search.
 
@@ -899,8 +939,8 @@ and the operator's addresses as the panel does.
   activity log - one row per file operation on every protocol, newest first,
   with who, the credential, the address, the protocol, the path, the sizes
   and the result - with the page's filters (`from`, `to`, `user`, `user_id`,
-  `storage_id`, `path`, `action`, `protocol`, `result`, `tenant_id`, `page`,
-  `page_size`). A tenant's key reads its tenant's rows. Read-only, and an
+  `storage_id`, `path`, `action`, `protocol`, `client`, `result`, `tenant_id`,
+  `page`, `page_size`). A tenant's key reads its tenant's rows. Read-only, and an
   `admin_audit_list` sibling: the audit log is the administrative trail, this
   is what happened to files ([BACKEND.md](BACKEND.md#file-activity)).
 - **Storages** (0.50): `admin_storages_sync` takes `path` to rescan one
@@ -914,6 +954,12 @@ and the operator's addresses as the panel does.
   makes a key - shown in that answer only - and
   `admin_storages_watch_key_delete` (`{id, key}`) revokes one
   ([FILEX-WATCH.md](FILEX-WATCH.md)).
+- **Storage space** (0.76): `admin_quota_breakdown` (`tenant?`) splits what a
+  quota counts into files, trash and uploads in progress, with the version
+  history beside it, `admin_uploads_list` (`tenant?`, `limit`, `offset`,
+  `sort`, `dir`) reads the open uploads and `admin_upload_cancel` (`{id}`)
+  ends one that is still arriving, for good. A tenant's key reads and cancels
+  its own tenant's ([QUOTAS.md](QUOTAS.md#what-fills-a-quota-and-the-open-uploads)).
 - **Trash** (0.50): `admin_trash_restore` and `admin_trash_purge` take
   `queued: true` to run as a job of the operations queue - a restore then
   takes a batch, `body: {node_ids: [...]}` (at most 1000) - and answer `202`
@@ -947,6 +993,12 @@ and the operator's addresses as the panel does.
   `_delete`, `_test` - the targets of Admin → Notifications → Webhooks
   ([NOTIFICATIONS.md](NOTIFICATIONS.md)), beside the older single
   `admin_notifications_webhook_*`. A secret is written, never read back.
+- **The protection period** (0.76): until it is over, `admin_trash_purge`,
+  `admin_trash_purge_batch`, `admin_trash_empty` and
+  `admin_trash_strays_delete` leave what it holds and say so (`protected`). An
+  API key cannot override that; the platform's operator can, signed in to the
+  panel, with a reason
+  ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#deleting-something-earlier)).
 - **Protection and archives** (0.50): `admin_protection_get` / `_update` and
   `admin_archives_get` / `_update` / `_test` run the Protection and Archives
   pages' handlers, so a value out of bounds is refused (`400`) - unlike
@@ -983,9 +1035,11 @@ the panel's routes. So are the AI assistant's settings.
 ⚠ **Not the whole panel.** A tenant's own domains and its own sign-in
 providers (Admin → My tenant), roles and a person's exceptions, groups
 (a group's folder grants do have tools: `admin_grant_set` with `group_id`,
-`admin_group_grant_revoke`), quotas (an account made with `admin_users_create`
-takes `quota_bytes`, and starts with the New accounts setting's quota for its
-role without it), the New accounts setting, version purge, duplicates, themes,
+`admin_group_grant_revoke`), a person's own quota
+(what fills a quota and the open uploads do have tools: `admin_quota_breakdown`,
+`admin_uploads_list`, `admin_upload_cancel`; an account made with
+`admin_users_create` takes `quota_bytes`, and starts with the New accounts
+setting's quota for its role without it), the New accounts setting, version purge, duplicates, themes,
 storage discovery, the thumbnail tools, usage & cost, self-update and the AI
 tokens themselves have no `admin_*` tool and no route under `/api/ai/admin`;
 they are reachable only through the panel's own `/api/admin/*` routes.
@@ -1022,6 +1076,9 @@ and lets a public storage's pages run on the dedicated S3 address with
 `"public_active_content": true` in its `config` - off by default, a protection
 taken away, and the install's operator's alone
 ([PROTOCOLS.md → Pages that run on the S3 address](PROTOCOLS.md#pages-that-run-on-the-s3-address)).
+`"protocol_versions": true` in the `config` keeps a version of files overwritten
+over SFTP, FTPS and NFS (0.76, off by default; versions use additional disk
+space).
 
 ### Plugin tools
 

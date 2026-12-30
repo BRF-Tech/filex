@@ -22,6 +22,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/testutil/opswait"
 	"github.com/brf-tech/filex/backend/internal/trash"
 )
@@ -63,6 +64,7 @@ type trashFix struct {
 func newTrashFix(t *testing.T, open int) *trashFix {
 	t.Helper()
 	conn, store := testutil.NewTestDB(t)
+	dbtest.NoProtection(t, store)
 	st, err := store.CreateStorage(context.Background(), &model.Storage{
 		Name: "s", Driver: "local", MountPath: "s", Enabled: true, ConfigJSON: []byte(`{}`),
 	})

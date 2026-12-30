@@ -395,6 +395,8 @@ test('the tray tooltip keeps a pause, and says what sync is doing', () => {
     'filex - A folder could not be synced');
   assert.equal(trayTooltip({ paused: false, unreadLabel: '1 unread', syncing: false, failing: false }, words), 'filex - 1 unread');
   assert.equal(trayTooltip({ paused: false, unreadLabel: null, syncing: false, failing: false }, words), 'filex');
+  assert.equal(trayTooltip({ paused: true, unreadLabel: '1 unread', syncing: false, failing: false, drive: 'uploading: 2' }, words),
+    'filex - Sync is paused - uploading: 2 - 1 unread');
 });
 
 // ── moving the local filex folder (Y12) ──

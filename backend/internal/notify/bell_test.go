@@ -26,6 +26,7 @@ var everyEvent = []notify.EventType{
 	notify.EventShareCreated, notify.EventShareDownloaded, notify.EventDropReceived, notify.EventFileInfected,
 	notify.EventCommentAdded, notify.EventE2EEscrowUsed, notify.EventPluginNotice,
 	notify.EventAdminTest, notify.EventE2ERequestCreated, notify.EventE2ERequestDecided,
+	notify.EventRuleNotice, notify.EventRulePaused, notify.EventRuleApprovalRequested, notify.EventRuleApprovalDecided,
 	notify.EventNotificationDigest, notify.EventDeviceConnected, notify.EventTwoFactorReset,
 }
 

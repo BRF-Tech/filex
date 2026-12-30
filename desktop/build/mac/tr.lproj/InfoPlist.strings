@@ -1,1 +1,2 @@
 "NSCameraUsageDescription" = "filex, izin verdiğiniz bir uygulama fotoğraf çekmenizi istediğinde kamerayı kullanır.";
+"NSNetworkVolumesUsageDescription" = "filex, sizin için bağladığı sürücüyü okur; böylece üzerindeki bir belge filex'te açılır.";

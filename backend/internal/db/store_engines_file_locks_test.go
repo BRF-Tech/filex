@@ -32,6 +32,43 @@ func TestFileLocksOnEveryEngine(t *testing.T) {
 	t.Run("memory", func(t *testing.T) { walkFileLocks(t, filelock.NewMemory()) })
 }
 
+// TestFileLockHandedOverOnEveryEngine: the lock of an editing session goes to
+// another of its writers, and to its file's new name, with nobody in between.
+func TestFileLockHandedOverOnEveryEngine(t *testing.T) {
+	walk := func(t *testing.T, s *filelock.Service) {
+		ctx := context.Background()
+		now := time.UnixMilli(1_791_000_000_123)
+		want := func(rel, name, client string) filelock.Want {
+			return filelock.Want{Place: filelock.At(3, rel), For: filelock.Lease, Holder: filelock.Holder{UserID: 7, Name: name, Client: client}}
+		}
+		_, l, err := s.Take(ctx, now, want("a.md", "Alice", filelock.ClientCoEdit))
+		require.NoError(t, err)
+		l, err = s.On(ctx, now, l2place(l))
+		require.NoError(t, err)
+		_, err = s.Hand(ctx, now, l, want("a.md", "Bob", filelock.ClientCoEdit))
+		require.NoError(t, err)
+		l, err = s.On(ctx, now, filelock.At(3, "a.md"))
+		require.NoError(t, err)
+		require.Equal(t, "Bob", l.HolderName)
+		_, _, err = s.Take(ctx, now, want("b.md", "Word", filelock.ClientMount))
+		require.NoError(t, err)
+		_, err = s.Hand(ctx, now, l, want("b.md", "Bob", filelock.ClientCoEdit))
+		require.ErrorIs(t, err, filelock.ErrLocked, "another program's lock at the new name stays")
+		l, err = s.On(ctx, now, filelock.At(3, "a.md"))
+		require.NoError(t, err)
+		require.Nil(t, l, "and the old name is free either way")
+	}
+	for _, e := range engines() {
+		t.Run(e.name, func(t *testing.T) {
+			sqlDB, drv := openMigrated(t, e)
+			walk(t, filelock.New(drv.NewStore(sqlDB)))
+		})
+	}
+	t.Run("memory", func(t *testing.T) { walk(t, filelock.NewMemory()) })
+}
+
+func l2place(l *model.FileLock) filelock.Place { return filelock.At(l.StorageID, l.Rel) }
+
 func walkFileLocks(t *testing.T, s *filelock.Service) {
 	ctx := context.Background()
 	now := time.UnixMilli(1_791_000_000_123)

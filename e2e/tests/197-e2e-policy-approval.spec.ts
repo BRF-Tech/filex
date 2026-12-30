@@ -19,6 +19,11 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import { apiLogin, dismissInstallBanner } from '../helpers/auth';
 import { dropStorageByName, newAuthedRequest, seedLocalStorage } from '../helpers/seed';
 
+// This file waits for a quiet network. The panel's service worker fetches its
+// whole precache (some 500 files) behind the first page, and on a loaded
+// machine that alone outlasts the wait (202 in Chromium, 2026-12-29).
+test.use({ serviceWorkers: 'block' });
+
 const RUN = Date.now();
 const STORAGE = `e2e-policy-${RUN}`;
 const PERSON = `policy-person-${RUN}@example.com`;

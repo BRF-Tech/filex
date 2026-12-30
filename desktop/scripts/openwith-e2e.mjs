@@ -51,10 +51,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 import { DESKTOP, REPO, EMAIL, PASSWORD, SERVER, arrived, check, finish, launchApp, signIn, sleep } from './lib/harness.mjs';
-import { packInterfaceApp } from '../../e2e/shots/board-app/pack.mjs';
-// ⚠ TypeScript, imported: run with --experimental-strip-types (package.json
-// e2e:openwith), so the office list is the app's own, not a copy.
-import { OFFICE_EXTENSIONS } from '../src/openwith.ts';
+import { PROBE, PROBE_KINDS, installProbeApp, removeProbeApp } from './lib/probe-app.mjs';
 
 const require = createRequire(import.meta.url);
 const ELECTRON_BIN = require('electron'); // the package's main export IS the exe path
@@ -114,63 +111,6 @@ async function serverSideSave(basename, bytes) {
   form.append('file[]', new Blob([bytes]), basename);
   const res = await api('/api/files/manager?action=upload', { method: 'POST', body: form });
   if (!res.ok) throw new Error(`server-side save failed: ${res.status} ${await res.text()}`);
-}
-
-// ── the probe app: what the server's apps open (src/app-kinds.ts) ──
-const PROBE = 'openwith-probe';
-const PROBE_KINDS = [...OFFICE_EXTENSIONS, 'fxprobe'];
-
-/**
- * Installs an interface-only app named openwith-probe whose viewer opens the
- * office documents and `.fxprobe` - the example office app's own interface
- * (e2e/shots/office-app), with a manifest of this suite's: a server without
- * a Document Server then opens every document this suite double-clicks, and
- * `.fxprobe` is a kind only an app opens. The install is the wizard's: a dry
- * run, then the review's permissions granted.
- */
-async function installProbeApp() {
-  await removeProbeApp();
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'filex-ow-probe-'));
-  const { zip, manifest } = packInterfaceApp(path.join(REPO, 'e2e', 'shots', 'office-app'), work);
-  const reasons = {
-    'files:read': { en: 'To open the document you choose.', tr: 'Seçtiğiniz belgeyi açmak için.' },
-    'files:write': { en: 'To save the document.', tr: 'Belgeyi kaydetmek için.' },
-    ui: { en: 'The document is drawn by the app\'s own page.', tr: 'Belgeyi uygulamanın kendi sayfası çizer.' },
-  };
-  for (const k of PROBE_KINDS) reasons[`ui-viewer:.${k}`] = { en: `So that .${k} files open in it.`, tr: `.${k} dosyaları onda açılsın diye.` };
-  const probe = {
-    ...manifest,
-    name: PROBE,
-    label: { en: 'Open-with probe', tr: 'Birlikte aç sınaması' },
-    description: { en: 'The desktop "Open with filex" suite\'s app.', tr: 'Masaüstü "filex ile aç" sınamasının uygulaması.' },
-    permissions: ['files:read', 'files:write'],
-    permission_reasons: reasons,
-    views: [{ ...manifest.views[0], id: 'editor', applies: { ext: PROBE_KINDS } }],
-  };
-  delete probe.encrypted_folders;
-  delete probe.co_edit;
-  delete probe.new_documents;
-  const form = (grant) => {
-    const fd = new FormData();
-    fd.append('grant', JSON.stringify({ permissions: grant }));
-    fd.append('manifest', new Blob([Buffer.from(JSON.stringify(probe))]), 'filex-app.json');
-    fd.append('ui', new Blob([zip]), 'ui.zip');
-    return fd;
-  };
-  const dry = await api('/api/admin/app-plugins?dry_run=1', { method: 'POST', body: form([]) });
-  if (!dry.ok) throw new Error(`the probe app's review: ${dry.status} ${(await dry.text()).slice(0, 400)}`);
-  const rows = ((await dry.json()).permissions ?? []).map((r) => r.id);
-  const res = await api('/api/admin/app-plugins', { method: 'POST', body: form(rows) });
-  if (!res.ok) throw new Error(`install the probe app: ${res.status} ${(await res.text()).slice(0, 400)}`);
-  return rows;
-}
-
-async function removeProbeApp() {
-  const list = await api('/api/admin/app-plugins');
-  if (!list.ok) return;
-  for (const p of (await list.json()).plugins ?? []) {
-    if (p.name === PROBE) await api(`/api/admin/app-plugins/${p.id}`, { method: 'DELETE' });
-  }
 }
 
 /** The app's log (userData/logs, src/log.ts): what a refusal says when no dialog may be drawn. */
@@ -249,7 +189,7 @@ async function main() {
   }
 
   // ── an app that opens the documents (src/app-kinds.ts) ────────────
-  const granted = await installProbeApp();
+  const granted = await installProbeApp(api);
   check('the probe app is installed and opens its kinds', PROBE_KINDS.every((k) => granted.includes(`ui-viewer:.${k}`)),
     granted.join(', '));
 
@@ -270,6 +210,9 @@ async function main() {
       FILEX_OPENWITH_POLL_MS: '600',
       FILEX_OPENWITH_GRACE_MS: '6000',
       FILEX_OPENWITH_QUIET_MS: '1500',
+      // The app's own question about an outside change, answered "Keep the
+      // outside version": it is asked where an app's interface has the document.
+      FILEX_TEST_OUTSIDE_CHOICE: '0',
       // The sync engine, for the synced-twin half. The harness deliberately
       // does not set this; this suite needs a pair to exist to measure the
       // route that avoids the scratch copy entirely.
@@ -373,11 +316,24 @@ async function main() {
     }, 30_000, 400).catch(() => null);
     check('the outside version went up as a NEW working copy and the editor took it in',
       Boolean(moved), JSON.stringify(moved));
-    const pageNote = await waitUntil('the page to say so', async () => {
-      const t = await editor.evaluate(() => document.querySelector('[data-testid="outside-note"]')?.textContent ?? '');
-      return t.trim() || null;
-    }, 10_000, 300).catch(() => '');
-    check('the editor page says the file was updated outside filex', /updated outside filex/i.test(pageNote), pageNote);
+    // Which editor has the document decides who speaks. ONLYOFFICE's page takes
+    // the change itself and says so. An app's interface follows no outside
+    // change: the desktop asks (answered above) and loads the version chosen
+    // into the same app.
+    const inApp = new URL(editorUrl).searchParams.get('app');
+    if (inApp) {
+      const again = await waitUntil('the window to load the chosen version', async () => {
+        const u = new URL(editor.url());
+        return moved && u.searchParams.get('path') === moved.remote ? u : null;
+      }, 10_000, 300).catch(() => null);
+      check('the chosen version is loaded into the same app', again?.searchParams.get('app') === inApp, editor.url());
+    } else {
+      const pageNote = await waitUntil('the page to say so', async () => {
+        const t = await editor.evaluate(() => document.querySelector('[data-testid="outside-note"]')?.textContent ?? '');
+        return t.trim() || null;
+      }, 10_000, 300).catch(() => '');
+      check('the editor page says the file was updated outside filex', /updated outside filex/i.test(pageNote), pageNote);
+    }
     check("the agent's bytes are untouched", fs.readFileSync(docPath).equals(AGENT));
     const pagePath = new URL(editor.url()).searchParams.get('path');
     check('the page address follows the new working copy (a reload opens it)',
@@ -385,10 +341,17 @@ async function main() {
 
     // What ONLYOFFICE would post for the OLD session after it was closed.
     await serverSideSave(scratch.basename, Buffer.from('A-LATE-SAVE-OF-THE-OLD-EDITOR'));
+    // Nobody was asked: kept beside. The person chose the outside version: the
+    // old editor's edits are dropped, and the log says so.
     const besideName = await waitUntil('the late save to land beside the document', async () =>
-      fs.readdirSync(docsDir).find((n) => n.includes('.filex-conflict-')) ?? null, 20_000, 400).catch(() => null);
-    check("a late save of the old editor is kept BESIDE the document, not over the agent's version",
-      Boolean(besideName) && fs.readFileSync(docPath).equals(AGENT), String(besideName));
+      fs.readdirSync(docsDir).find((n) => n.includes('.filex-conflict-')) ?? null, inApp ? 4_000 : 20_000, 400).catch(() => null);
+    if (inApp) {
+      check("a late save of the old editor is dropped, as chosen, and never lands over the agent's version",
+        !besideName && fs.readFileSync(docPath).equals(AGENT), String(besideName));
+    } else {
+      check("a late save of the old editor is kept BESIDE the document, not over the agent's version",
+        Boolean(besideName) && fs.readFileSync(docPath).equals(AGENT), String(besideName));
+    }
 
     // A save on the new working copy goes over the agent's version: filex
     // stands on it now.
@@ -444,8 +407,12 @@ async function main() {
     check('a .doc saved as DOCX lands BESIDE it as Rapor.docx', landedBeside === true,
       fs.readdirSync(oldDir).join(', '));
     check('Rapor.doc itself is untouched', fs.readFileSync(oldDoc).equals(OLE_DOC));
-    const oldSession = await win.evaluate(() => window.filexApp.openWith())
-      .then((ow) => (ow.sessions ?? []).find((s) => s.localPath === oldDoc));
+    // Waited for: the file is there a moment before the session's record says so.
+    const oldSession = await waitUntil('the session to name the new file', async () => {
+      const ow = await win.evaluate(() => window.filexApp.openWith());
+      const one = (ow.sessions ?? []).find((x) => x.localPath === oldDoc);
+      return one?.beside ? one : null;
+    }, 10_000, 200).catch(() => null);
     check('the session says where its saves go now', oldSession?.beside === besideDoc, JSON.stringify(oldSession));
     const oldBanner = await waitUntil('the strip to name the new file', async () => {
       const t = await oldEditor.evaluate(() => document.getElementById('filex-openwith-banner')?.textContent ?? '');
@@ -631,7 +598,7 @@ async function main() {
     }
 
     // ── 6. the app removed: its kinds go with it ─────────────────────
-    await removeProbeApp();
+    await removeProbeApp(api);
     const refreshed = await win.evaluate(() => window.filexApp.openWithRefresh());
     check('once the app is removed, Settings no longer lists .fxprobe',
       !(refreshed.apps?.rows ?? []).some((r) => r.ext === 'fxprobe'), JSON.stringify(refreshed.apps?.rows?.map((r) => r.ext)));
@@ -640,7 +607,7 @@ async function main() {
     check('and a .fxprobe is refused', (await gonePromise) === null);
   } finally {
     await app.close().catch(() => {});
-    await removeProbeApp().catch(() => {});
+    await removeProbeApp(api).catch(() => {});
   }
 }
 

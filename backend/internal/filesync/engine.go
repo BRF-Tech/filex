@@ -42,6 +42,10 @@ type RemoteFS interface {
 	Upload(ctx context.Context, localPath, remote, expect string) (*ListedFile, error)
 	Mkdir(ctx context.Context, remote string) error
 	Remove(ctx context.Context, remote string) error
+	// Move gives the item at from the path to, on the server, with everything
+	// that belongs to it. to is never a folder to go into. Its refusals wrap
+	// ErrNameTaken, ErrRefused, ErrBlocked or ErrRemoteNotFound.
+	Move(ctx context.Context, from, to string) error
 	// ConflictKept says that both versions of remote were kept, the second as
 	// name in the same folder, for the person who saved it before to be told.
 	// theirsIsCopy: the second one is theirs. Best effort, it answers nothing.
@@ -92,6 +96,10 @@ type Pair struct {
 	// is shared by every copy on the computer, a sync root has one owner:
 	// the others leave it alone, and an uninstaller unregisters only its own.
 	OnDemandBy string `json:"on_demand_by,omitempty"`
+	// Allowed are the places a person said are no drive of filex (NotFilex),
+	// as readableplace.Error.Key names them, with a space between. Each names
+	// the folder too, so none of them holds for another one.
+	Allowed string `json:"allowed,omitempty"`
 }
 
 // WatchRoot is the server folder whose changes concern this pair: the pair's
@@ -142,6 +150,8 @@ type Result struct {
 	// downloaded because that name is taken here, an item here the server
 	// would refuse. Reported on every pass for as long as they are there.
 	Names []NameReport
+	// Waiting counts the moves made here that the server has not made yet.
+	Waiting int
 	// LocalFingerprint digests the local side as a FULL pass left it: the
 	// snapshot the plan was made from, with what the pass itself wrote on
 	// this machine folded in. ⚠ Never a later walk — an edit made while the
@@ -217,6 +227,11 @@ type Engine struct {
 	// server listing's reports (ProgressEvent.Here) so a reader of the
 	// figures needs no memory of its own.
 	here int
+	// work gives the work lock back, ops is what waits for the server
+	// (opsfile.go); notes hears the listings (access.go).
+	work  func()
+	ops   *opsState
+	notes *accessNotes
 }
 
 // passHalt is one pass's emergency stop (Engine.StopOn).
@@ -313,6 +328,20 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	defer release()
+	return e.run(ctx)
+}
+
+func (e *Engine) run(ctx context.Context) (Result, error) {
+	if err := checkPlace(e.Pair); err != nil {
+		return Result{}, err
+	}
+	if e.work == nil {
+		release, err := e.withWork(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		defer release()
+	}
 	if e.Pair.File {
 		return e.runFile(ctx)
 	}
@@ -334,6 +363,10 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 		return res, fmt.Errorf("sync folder %s: %w", e.Pair.Local, err)
 	}
 
+	if _, err := e.sendMoves(ctx, base); err != nil {
+		return res, err
+	}
+
 	local, skipped, err := WalkLocal(e.Pair.Local)
 	if err != nil {
 		return res, fmt.Errorf("read %s: %w", e.Pair.Local, err)
@@ -342,34 +375,64 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 	e.here = len(local)
 	e.progress(ProgressEvent{Phase: "inventory", Here: len(local)}, "inventory: %d item(s) here, listing the server…", len(local))
 
-	remote, err := e.walkRemoteRoot(ctx, "inventory")
+	var remote Snapshot
+	moved, err := e.awayFromDisk(ctx, func() (err error) {
+		remote, err = e.walkRemoteRoot(ctx, "inventory")
+		return err
+	})
 	if err != nil {
+		e.noteListing(err)
 		return res, err
 	}
+	e.writeAccess(true)
+	if moved {
+		if local, res.Skipped, err = WalkLocal(e.Pair.Local); err != nil {
+			return res, fmt.Errorf("read %s: %w", e.Pair.Local, err)
+		}
+	}
+	whole, rows := local, base
 
 	// Before anything is planned: the server's items under the names they
 	// have on THIS computer (localnames.go). From here on every path is a
 	// path here; the server's is e.remotePath.
 	e.loadNames()
 	var named []NameReport
-	local, remote, base, named = e.mapNames(local, remote, base, true)
+	local, remote, base, named = e.mapWaiting(local, remote, base, true)
 	res.Names = named
 	if err := e.saveNames(); err != nil {
 		return res, err
 	}
 
 	led := e.newLedger(base)
+	lv := newLocalView(local)
+	for _, rel := range e.waiting().here {
+		for r, row := range rows {
+			if at(r, rel) {
+				led.rows[r] = row
+			}
+		}
+		for r, n := range whole {
+			if at(r, rel) {
+				lv.sigs[r] = n.Signature()
+			}
+		}
+	}
 	actions := Plan(local, remote, base, Options{FirstRun: res.FirstRun, Now: e.now()})
-	actions, named = e.serverRefused(actions)
+	actions, named = e.serverRefused(e.keepAround(actions))
 	res.Names = append(res.Names, named...)
 	actions, holding, err := e.holdPass(actions, base, local, remote, res.FirstRun, true, &res)
 	if err != nil {
 		return res, err
 	}
-	lv := newLocalView(local)
+	if err := checkPlace(e.Pair); err != nil {
+		return res, err
+	}
 	e.applyPlan(ctx, led, actions, local, remote, base, &res, lv, holding)
 	if err := e.finish(ctx, led, &res); err != nil {
 		return res, err
+	}
+	if ctx.Err() == nil {
+		e.noteAway(false)
 	}
 	res.LocalFingerprint = lv.fingerprint()
 	res.Duration = e.now().Sub(started)
@@ -408,6 +471,15 @@ func (e *Engine) finish(ctx context.Context, led *ledger, res *Result) error {
 		e.logf("old local trash: removed %d expired run(s)", n)
 	}
 	res.Retry = cleanRetry(res.Retry)
+	if e.ops == nil {
+		return nil
+	}
+	for _, in := range e.ops.Intents {
+		res.Waiting++
+		if in.Tries > 0 {
+			res.Retry = cleanRetry(append(res.Retry, parentDir(in.To)))
+		}
+	}
 	return nil
 }
 
@@ -471,10 +543,16 @@ func (e *Engine) applyPlan(ctx context.Context, led *ledger, actions []Action, l
 			// The server's version was rescued beside the original: that
 			// copy exists whatever happened to the original afterwards.
 			led.settleSide(*o.side)
+			e.tellAway(a, true, o.side.rel)
 			lv.set(o.side.rel, o.side.localSig)
 		}
 		raced := errors.Is(err, ErrLocalChanged) || errors.Is(err, ErrRemoteChanged)
 		switch {
+		case a.Kind == ActionDeleteRemot && errors.Is(err, ErrRefused) && e.tellNotDeleted(a):
+			// Forgotten here, so the next pass brings it back.
+			led.settle(a, outcome{drop: true})
+			res.Raced = append(res.Raced, fmt.Sprintf("%s %s: %v", a.Kind, a.Rel, err))
+			e.logf("~~ %s %s: %v - it comes back next pass", a.Kind, a.Rel, err)
 		case raced:
 			res.Raced = append(res.Raced, fmt.Sprintf("%s %s: %v", a.Kind, a.Rel, err))
 			e.logf("~~ %s %s: %v - both versions are kept next pass", a.Kind, a.Rel, err)
@@ -503,6 +581,9 @@ func (e *Engine) applyPlan(ctx context.Context, led *ledger, actions []Action, l
 			}
 			lv.apply(a, o)
 			led.settle(a, o)
+			if _, known := base[a.Rel]; known {
+				e.tellAway(a, true, "")
+			}
 		}
 		if err == nil || o.side != nil || o.onError != nil {
 			if led.due() {
@@ -649,7 +730,7 @@ func (e *Engine) runFile(ctx context.Context) (Result, error) {
 	}
 	listRemote := func() (Snapshot, error) {
 		out := Snapshot{}
-		listing, err := e.API.List(ctx, parent.Pair.Remote)
+		listing, err := e.listener().List(ctx, parent.Pair.Remote)
 		if err != nil {
 			// The parent may simply not exist yet — the first upload of a kept
 			// file into a fresh tree. Create it; a real failure comes back on
@@ -691,10 +772,16 @@ func (e *Engine) runFile(ctx context.Context) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	remote, err := listRemote()
-	if err != nil {
+	var remote Snapshot
+	if _, err := e.awayFromDisk(ctx, func() (err error) {
+		remote, err = listRemote()
+		return err
+	}); err != nil {
+		e.noteListing(err)
 		return res, err
 	}
+	e.writeAccess(true)
+	parent.ops = e.ops
 
 	// A file pair's apply is serial: one entry, and the parent engine is the
 	// one whose Pair points at the containing folders.
@@ -702,9 +789,15 @@ func (e *Engine) runFile(ctx context.Context) (Result, error) {
 	led := parent.newLedger(base)
 	actions := Plan(local, remote, base, Options{FirstRun: res.FirstRun, Now: e.now()})
 	lv := newLocalView(local)
+	if err := checkPlace(e.Pair); err != nil {
+		return res, err
+	}
 	parent.applyPlan(ctx, led, actions, local, remote, base, &res, lv, false)
 	if err := parent.finish(ctx, led, &res); err != nil {
 		return res, err
+	}
+	if ctx.Err() == nil {
+		e.noteAway(false)
 	}
 	// A single-file pair's conflict copy stays beside it on this machine and
 	// belongs to no pair: it is not part of what the pair's fingerprint says.
@@ -731,7 +824,7 @@ func (e *Engine) runFile(ctx context.Context) (Result, error) {
 // mkdir is only attempted after a failed listing, so the ordinary case still
 // costs one request.
 func (e *Engine) walkRemoteRoot(ctx context.Context, phase string) (Snapshot, error) {
-	snap, err := WalkRemote(ctx, e.API, e.Pair.Remote, e.remoteProgress(phase))
+	snap, err := WalkRemote(ctx, e.listener(), e.Pair.Remote, e.remoteProgress(phase))
 	if err == nil {
 		return snap, nil
 	}
@@ -741,13 +834,16 @@ func (e *Engine) walkRemoteRoot(ctx context.Context, phase string) (Snapshot, er
 		return nil, err
 	}
 	if mkErr := e.API.Mkdir(ctx, e.Pair.Remote); mkErr != nil {
+		if answered(mkErr) {
+			e.notes.refused = true // not there any more for this account
+		}
 		// Report the original listing failure: it says what actually went
 		// wrong (unauthorized, storage down), where the mkdir error would only
 		// say the folder could not be created.
 		return nil, err
 	}
 	e.logf("+> created %s on the server", e.Pair.Remote)
-	return WalkRemote(ctx, e.API, e.Pair.Remote, e.remoteProgress(phase))
+	return WalkRemote(ctx, e.listener(), e.Pair.Remote, e.remoteProgress(phase))
 }
 
 // guardMissingMirror refuses to run a pair whose local folder is GONE while
@@ -850,6 +946,9 @@ func (e *Engine) apply(ctx context.Context, pc *passCtx, mu *sync.Mutex, a Actio
 		e.logf("-> %s  (%s)", a.Rel, a.Reason)
 		e.ensureRemoteParent(ctx, pc, mu, a.Rel)
 		got, err := e.API.Upload(ctx, lp, rp, expectFor(a))
+		if errors.Is(err, regfile.ErrChanged) || errors.Is(err, os.ErrNotExist) && stillAsPlanned(lp, a.LocalSig) != nil {
+			return outcome{}, fmt.Errorf("%w (%v)", ErrLocalChanged, err)
+		}
 		if err != nil {
 			return outcome{}, err
 		}
@@ -1121,12 +1220,12 @@ func sameFileContent(a, b string) (bool, error) {
 	// ⚠ regfile: the walk tracks regular files only, but a name can turn into
 	// a named pipe between the walk and this read, and os.Open on a pipe
 	// nobody writes to never returns (issue #38).
-	fa, err := regfile.Open(a)
+	fa, err := regfile.OpenShared(a)
 	if err != nil {
 		return false, err
 	}
 	defer fa.Close()
-	fb, err := regfile.Open(b)
+	fb, err := regfile.OpenShared(b)
 	if err != nil {
 		return false, err
 	}

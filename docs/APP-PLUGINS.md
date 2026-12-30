@@ -117,7 +117,7 @@ opens this machine (and nothing else) to the downloads -
 5. The wizard ends on *"The app is installed and running."* The app's rows are
    in the file menu from the next time it is opened.
 
-![The install wizard stopped at the permission review](https://filex.sh/shots/apps/apps-install-review-1440.d6a52b807244.png)
+![The install wizard stopped at the permission review](https://filex.sh/shots/apps/apps-install-review-1440.ede02e8b845f.png)
 
 ### The permission review
 
@@ -224,7 +224,7 @@ license.
 4. **Install**, or close the dialog. Either way the store is told how the link
    ended (`installed` or `cancelled`), and the link is used up on this filex.
 
-![The install review opened from a store's link, marked From store](https://filex.sh/shots/store/store-review-1440.bae892877c81.png)
+![The install review opened from a store's link, marked From store](https://filex.sh/shots/store/store-review-1440.711d77a0ed6c.png)
 
 The rest of the store side is reference, under [Stores in detail](#stores-in-detail):
 what filex checks before the review opens, what a store link is held to,
@@ -246,7 +246,7 @@ the apps' sources were last checked for updates; **Check for updates** beside
 **Refresh** asks them now. A **language pack** sits in the same list - its row
 says what it is and, per language, how much of this filex it translates.
 
-![The Apps tab, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.04bd3eb536fb.png)
+![The Apps tab, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.f0f81d66c181.png)
 
 - **Enabled.** Switching an app off removes it from every menu at once; its
   data (settings, per-file state, the links it opened) stays - **including any
@@ -274,7 +274,7 @@ says what it is and, per language, how much of this filex it translates.
 **Details** opens the app's own page - `/admin/plugins/apps/<name>`, one
 section per card, **Back** returns to the Apps tab:
 
-![An installed app's details](https://filex.sh/shots/apps/apps-detail-1440.cedd7b041b11.png)
+![An installed app's details](https://filex.sh/shots/apps/apps-detail-1440.a774b7cc60dd.png)
 
 - **The facts** - name, version, the version kept to go back to, source (for
   a GitHub install, `https://github.com/<repo>@<tag>`), signed or unsigned,
@@ -757,7 +757,7 @@ app, written for these pictures): the two permissions filex derives from its
 manifest - `files:e2e-plaintext` and `files:co-edit` - in filex's own words,
 under the author's reasons:
 
-![The install review of an app that edits office documents: files:e2e-plaintext and files:co-edit in filex's own words](https://filex.sh/shots/officeapp/office-app-review-1440.fa0e54f931b6.png)
+![The install review of an app that edits office documents: files:e2e-plaintext and files:co-edit in filex's own words](https://filex.sh/shots/officeapp/office-app-review-1440.45bd5f2fe349.png)
 
 ### What a person sees
 
@@ -834,7 +834,7 @@ under the author's reasons:
 
 | The review of an app with its own interface | Its kind of file in **New document**, under **Apps** |
 |---|---|
-| ![The install review's Interface group](https://filex.sh/shots/apps/app-interface-review-1440.91db6d54bd0c.png) | ![New document offering the app's kind of file](https://filex.sh/shots/apps/app-new-document-1440.ce889271cba2.png) |
+| ![The install review's Interface group](https://filex.sh/shots/apps/app-interface-review-1440.970f87ce958a.png) | ![New document offering the app's kind of file](https://filex.sh/shots/apps/app-new-document-1440.ce889271cba2.png) |
 
 | …and the interface open on its file type, where filex's preview would be (a small example app, written for these pictures) |
 |---|
@@ -868,7 +868,7 @@ encrypted - and the file open in it, decrypted by the browser:
 
 ![Choose an app… on a file of a folder whose names are encrypted: the app beside filex's viewer, no "Always use this app"](https://filex.sh/shots/e2eapp/open-with-encrypted-1280.aa5c86c8c9bb.png)
 
-![A file of an encrypted folder open in an app, decrypted by the browser](https://filex.sh/shots/e2eapp/app-encrypted-folder-1280.856d3586a9e2.png)
+![A file of an encrypted folder open in an app, decrypted by the browser](https://filex.sh/shots/e2eapp/app-encrypted-folder-1280.68d1b5691059.png)
 
 ### An origin of their own
 
@@ -1036,7 +1036,8 @@ connect a Document Server. Through the API a rule may also switch one off
   handler comes back.
 - **The editor tab** (*Open in new tab*, `/files/edit`) follows the same rule:
   its `app=` names a handler that is on, else the person's choice, else the
-  first one on.
+  first one on. A file of an encrypted folder opens there after the folder's
+  password ([E2E-ENCRYPTION.md](E2E-ENCRYPTION.md#in-a-tab-of-its-own)).
 
 ⚠ **The server holds the line, not only the menu.** A handler the
 administrator switched off for a kind is left out of every list the explorer
@@ -1276,7 +1277,7 @@ and when it is next, the store, the key's prefix and the last failed check;
 there you enter a new key and press **Verify now**. An app reads its own
 status with [`fx.license.get()`](APP-PLUGINS-API.md#the-app-reads-its-license).
 
-![An app's License section: valid, licensed to, seats, dates, the key's prefix](https://filex.sh/shots/store/store-license-1440.99503e11412a.png)
+![An app's License section: valid, licensed to, seats, dates, the key's prefix](https://filex.sh/shots/store/store-license-1440.71eda14620a4.png)
 
 ![The same app held after the store revoked its license, the band on an admin page](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
 
@@ -1350,7 +1351,7 @@ Installing closes the request as approved; cancelling leaves it waiting. A
 paid app's license key may be given with the approval (the store takes it
 only for a license with a seat for this filex) or in the review.
 
-![A request from the store screen on Install requests: from the store, Approve opens the store review](https://filex.sh/shots/store/store-request-review-1440.dddc8b8974c7.png)
+![A request from the store screen on Install requests: from the store, Approve opens the store review](https://filex.sh/shots/store/store-request-review-1440.40017b2c6cfa.png)
 
 Nothing here opens a door that was closed: reading a link, trusting a store,
 connecting to one and installing stay the platform operator's, signed in to
@@ -1386,7 +1387,7 @@ replaces the key; **Disconnect** forgets it and tells the store to forget it
 too. A store the screen shows but this filex is not connected to still takes
 requests; they wait until it is connected.
 
-![Trusted stores with the store connected, its key's fingerprint, and the Store screen settings under it](https://filex.sh/shots/store/store-connected-1440.758cf140b524.png)
+![Trusted stores with the store connected, its key's fingerprint, and the Store screen settings under it](https://filex.sh/shots/store/store-connected-1440.6d22453d400c.png)
 
 ## Install requests
 
@@ -1464,9 +1465,9 @@ when that install ends ([The store screen](#the-store-screen)). **Reject**
 works as for any request, and the person reads the reason on their *My
 requests*.
 
-![Plugins → Install requests: two requests an agent's API key left](https://filex.sh/shots/pluginrequests/requests-1440.4844e5c01c70.png)
+![Plugins → Install requests: two requests an agent's API key left](https://filex.sh/shots/pluginrequests/requests-1440.dfb6b0babfe6.png)
 
-![One request's review: the frozen SHA-256, the source, the reason and the permissions](https://filex.sh/shots/pluginrequests/review.1ec3850ec47c.png)
+![One request's review: the frozen SHA-256, the source, the reason and the permissions](https://filex.sh/shots/pluginrequests/review.e570a75dcfa2.png)
 
 ### Leaving one
 
@@ -1657,7 +1658,7 @@ files to keep.
   audit trail saved - by anybody who may edit the document, not only the
   requester.
 
-  ![The document frozen, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.a6558070f75d.png)
+  ![The document frozen, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.311048b75a03.png)
 
 - **The Signatures home screen**, under **Apps** in the navigation: what is
   *waiting for my signature*, what *I asked for*, what *I have signed* - and,
@@ -2085,7 +2086,7 @@ dialog, and the text handed to the device's share sheet, carry the short
 address; an [uploader](UPLOADERS.md#make-an-uploader) can answer each upload
 with it. One app holds the role at a time.
 
-![The share dialog after Get short link: the short address leads, the full link one copy away (dark theme)](https://filex.sh/shots/shortlinks/share-short-dark-1440.3d7a4692a6f9.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away (dark theme)](https://filex.sh/shots/shortlinks/share-short-dark-1440.677b087da655.png)
 
 [`backend/examples/app-shortlinks`](../backend/examples/app-shortlinks/main.go)
 is the smallest app that holds the role; the contract is

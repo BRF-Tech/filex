@@ -15,9 +15,7 @@ package sqlite
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +27,7 @@ import (
 	// guards the registry.
 	_ "modernc.org/sqlite"
 
+	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/queue"
 )
 
@@ -121,6 +120,7 @@ func (d *Driver) Init(_ context.Context, cfg map[string]any) error {
 		return fmt.Errorf("queue/sqlite: open: %w", err)
 	}
 	conn.SetMaxOpenConns(1)
+	db.ShareCommits(conn)
 	d.db = conn
 	return nil
 }
@@ -138,37 +138,21 @@ func (d *Driver) Close() error {
 	return nil
 }
 
+// write is what a small write of the queue runs through: it may share its
+// commit with others (db.Together).
+func (d *Driver) write(ctx context.Context) db.Querier { return db.Conn(db.Together(ctx), d.db) }
+
 // Enqueue inserts an op and returns its id.
 func (d *Driver) Enqueue(ctx context.Context, op queue.Op) (string, error) {
-	if op.Type == "" {
-		return "", errors.New("queue/sqlite: op.Type required")
-	}
-	if op.MaxAttempts == 0 {
-		op.MaxAttempts = queue.DefaultMaxAttempts
-	}
-	if op.Status == "" {
-		op.Status = queue.StatusPending
+	body, err := queue.Fill("sqlite", &op)
+	if err != nil {
+		return "", err
 	}
 	id := op.ID
-	if id == "" {
-		var err error
-		id, err = newID()
-		if err != nil {
-			return "", err
-		}
-	}
-	payload := op.Payload
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return "", fmt.Errorf("queue/sqlite: marshal payload: %w", err)
-	}
 	if op.DedupKey != "" {
 		return d.enqueueDeduped(ctx, op, id, string(body))
 	}
-	_, err = d.db.ExecContext(ctx,
+	_, err = d.write(ctx).ExecContext(ctx,
 		`INSERT INTO ops_queue (id, type, payload, status, priority, max_attempts, not_before)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		id, op.Type, string(body), op.Status, op.Priority, op.MaxAttempts, sqlTime(op.NotBefore),
@@ -221,7 +205,7 @@ func (d *Driver) enqueueDeduped(ctx context.Context, op queue.Op, id, payload st
 		err error
 	)
 	for attempt := 0; ; attempt++ {
-		res, err = d.db.ExecContext(ctx, guarded,
+		res, err = d.write(ctx).ExecContext(ctx, guarded,
 			id, op.Type, payload, op.Status, op.Priority, op.MaxAttempts,
 			sqlTime(op.NotBefore), op.DedupKey, op.DedupKey,
 		)
@@ -261,12 +245,15 @@ func isUniqueViolation(err error) bool {
 // Dequeue uses an UPDATE-with-subquery RETURNING (SQLite ≥ 3.35) to
 // atomically claim the next eligible op for a worker.
 func (d *Driver) Dequeue(ctx context.Context, types []string) (queue.Op, error) {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return queue.Op{}, fmt.Errorf("queue/sqlite: begin: %w", err)
-	}
-	defer tx.Rollback()
+	var op queue.Op
+	err := db.RunInTx(db.OnlySQL(db.Together(ctx)), d.db, func(ctx context.Context) (err error) {
+		op, err = d.claim(ctx, db.Conn(ctx, d.db), types)
+		return err
+	})
+	return op, err
+}
 
+func (d *Driver) claim(ctx context.Context, tx db.Querier, types []string) (queue.Op, error) {
 	// SELECT the candidate.
 	var (
 		args  []any
@@ -345,15 +332,12 @@ func (d *Driver) Dequeue(ctx context.Context, types []string) (queue.Op, error) 
 	if err != nil {
 		return queue.Op{}, err
 	}
-	if err := tx.Commit(); err != nil {
-		return queue.Op{}, fmt.Errorf("queue/sqlite: commit: %w", err)
-	}
 	return op, nil
 }
 
 // Ack marks the op done.
 func (d *Driver) Ack(ctx context.Context, id string) error {
-	res, err := d.db.ExecContext(ctx,
+	res, err := d.write(ctx).ExecContext(ctx,
 		`UPDATE ops_queue SET status='done', finished_at=`+d.nowExpr()+`, last_error=''
 		 WHERE id=?`, id)
 	if err != nil {
@@ -377,13 +361,13 @@ func (d *Driver) Fail(ctx context.Context, id, errMsg string, retry bool) error 
 		     SET status='pending', last_error=?, started_at=NULL, finished_at=NULL,
 		         not_before=` + d.nowOffset(30) + `
 		     WHERE id=?`
-		_, err := d.db.ExecContext(ctx, q, errMsg, id)
+		_, err := d.write(ctx).ExecContext(ctx, q, errMsg, id)
 		if err != nil {
 			return fmt.Errorf("queue/sqlite: requeue: %w", err)
 		}
 		return nil
 	}
-	_, err := d.db.ExecContext(ctx, q, target, errMsg, id)
+	_, err := d.write(ctx).ExecContext(ctx, q, target, errMsg, id)
 	if err != nil {
 		return fmt.Errorf("queue/sqlite: fail: %w", err)
 	}
@@ -600,7 +584,7 @@ func scanRowFromQueryRow(r *sql.Row) (queue.Op, error) {
 	return scanRow(r)
 }
 
-func getInTx(ctx context.Context, tx *sql.Tx, id string) (queue.Op, error) {
+func getInTx(ctx context.Context, tx db.Querier, id string) (queue.Op, error) {
 	row := tx.QueryRowContext(ctx,
 		`SELECT id, type, payload, status, priority, attempts, max_attempts,
 		        COALESCE(last_error,''), enqueued_at, started_at, finished_at, not_before
@@ -646,17 +630,6 @@ func ceilSecond(t time.Time) time.Time {
 		return r.Add(time.Second)
 	}
 	return t
-}
-
-// newID returns a 16-byte hex random string. Crockford-style would be
-// nicer for human readability but hex stays compatible with all DB
-// dialects (no bytea / blob coercion needed).
-func newID() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b[:]), nil
 }
 
 // isLockContention reports whether err is MySQL telling us two workers reached

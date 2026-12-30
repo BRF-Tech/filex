@@ -14,6 +14,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/tenant"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // ── Folder appearance (GitHub #157, task #424) ──────────────────────────
@@ -26,7 +27,7 @@ func TestAnnotateFolderLooks_OwnOverTeamFoldersOnlyTenantsApart(t *testing.T) {
 	conn, err := drv.Open(ctx, "file:folder_looks_"+t.Name()+"?mode=memory&cache=shared")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	require.NoError(t, db.Migrate(ctx, drv, conn))
+	require.NoError(t, dbtest.LoadMigrated(conn))
 	store := drv.NewStore(conn)
 	st, err := store.CreateStorage(ctx, &model.Storage{Name: "team", Driver: "local", MountPath: "/team",
 		ConfigJSON: []byte(`{"root":"/nowhere"}`), Enabled: true})

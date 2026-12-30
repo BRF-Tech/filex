@@ -788,11 +788,14 @@
       }
       let themeWatch = null;
       let themeWatchTimer = null;
+      /** Reads the mounted explorer's mode again. */
+      let themeAgain = null;
       /** Mirror the mounted explorer's resolved mode onto <html>, and keep
        *  mirroring it — the gallery repaints in place, with no reload. */
       function adoptExplorerTheme(el) {
         themeWatch?.disconnect();
         themeWatch = null;
+        themeAgain = null;
         clearTimeout(themeWatchTimer);
         themeWatchTimer = null;
         if (!el) { setDark(darkFromPreference()); return; }
@@ -835,7 +838,8 @@
             return;
           }
           apply(fe);
-          themeWatch = new MutationObserver(() => apply(fe));
+          themeAgain = () => apply(fe);
+          themeWatch = new MutationObserver(themeAgain);
           themeWatch.observe(fe, { attributes: true, attributeFilter: ['class'] });
         };
         attach();
@@ -843,8 +847,11 @@
       // The OS flipping while the explorer is in auto, and another window of
       // this app changing the preference.
       window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
-        if (themeWatch) return;            // the observer's read() already covers it
-        setDark(darkFromPreference());
+        // ⚠ In auto the explorer's class does not change, so its observer says
+        // nothing: a window that started dark stayed dark when the system
+        // turned light.
+        if (themeAgain) themeAgain();
+        else setDark(darkFromPreference());
       });
       window.addEventListener('storage', (e) => {
         if (e.key === null || e.key === 'filex.thememode') {
@@ -952,48 +959,87 @@
         'set.connections_sub':  ['See how to reach this server from this computer - mount it, or connect with an S3 client, over SFTP or with this app. Storages themselves are created and edited in the admin panel.',
                                  'Bu sunucuya bu bilgisayardan nasıl erişileceğini görün - bağlayın ya da bir S3 istemcisi, SFTP veya bu uygulamayla erişin. Depoların kendisi yönetim panelinde oluşturulur ve düzenlenir.'],
         'set.connections_open': ['Open Connections', 'Bağlantıları aç'],
-        // "Mount as a drive" (WebDAV) — the one-click counterpart of the guide.
+        // "Mount as a drive": what `filex mount` attaches (src/drive.ts).
         'drive.title':          ['Mount as a drive', 'Sürücü olarak bağla'],
-        'drive.sub':            ['Attach this server as a drive on this computer over WebDAV, so your files appear in your file manager. Files open on demand; nothing is downloaded up front.',
-                                 'Bu sunucuyu WebDAV üzerinden bu bilgisayarda bir sürücü olarak bağla; dosyaların, dosya yöneticinde görünsün. Dosyalar istendikçe açılır, önceden hiçbir şey indirilmez.'],
+        'drive.sub':            ['Attach this server as a drive on this computer, so your files appear in your file manager. Files open on demand; nothing is downloaded up front.',
+                                 'Bu sunucuyu bu bilgisayarda bir sürücü olarak bağla; dosyaların, dosya yöneticinde görünsün. Dosyalar istendikçe açılır, önceden hiçbir şey indirilmez.'],
+        'drive.note':           ['It comes back when filex starts, until you detach it. An end-to-end encrypted folder is listed on it and opens with its password.',
+                                 'Sen ayırana kadar filex her başladığında yeniden bağlanır. Uçtan uca şifreli klasör üzerinde listelenir ve parolasıyla açılır.'],
         'drive.mount':          ['Mount as a drive', 'Sürücü olarak bağla'],
         'drive.unmount':        ['Detach', 'Ayır'],
         'drive.mounting':       ['Mounting…', 'Bağlanıyor…'],
         'drive.unmounting':     ['Detaching…', 'Ayrılıyor…'],
         'drive.mounted_at':     ['Mounted at {where}', '{where} konumuna bağlandı'],
         'drive.open':           ['Open', 'Aç'],
-        // ⚠ The honest limits, said BEFORE the click, not discovered after.
-        'drive.note_win':       ['Uses Windows’ built-in WebDAV client. It must be reached over HTTPS, its WebClient service must be running (this starts it for you), and it is weak with very large files - for those, sync the folder instead.',
-                                 'Windows’un yerleşik WebDAV istemcisini kullanır. HTTPS üzerinden erişilmeli, WebClient hizmeti çalışıyor olmalı (bunu senin için başlatır) ve çok büyük dosyalarda zayıftır - onlar için klasörü eşitle.'],
-        'drive.note_mac':       ['Uses macOS’ built-in WebDAV client (Finder). Best over HTTPS.',
-                                 'macOS’un yerleşik WebDAV istemcisini (Finder) kullanır. En iyisi HTTPS üzerindedir.'],
-        'drive.note_linux':     ['Uses your desktop’s WebDAV client (GVfs / gio). Best over HTTPS.',
-                                 'Masaüstünün WebDAV istemcisini (GVfs / gio) kullanır. En iyisi HTTPS üzerindedir.'],
-        'drive.warn_http':      ['This server is on http:// - Windows refuses to send credentials to a WebDAV drive without HTTPS, and the others are insecure. Use https://.',
-                                 'Bu sunucu http:// üzerinde - Windows, HTTPS olmadan bir WebDAV sürücüsüne kimlik bilgisi göndermeyi reddeder, diğerlerinde de güvensizdir. https:// kullan.'],
-        // Failures, one message per machine-readable problem from src/drive.ts.
-        'drive.err.no-free-letter':   ['No free drive letter is available. Detach an existing network drive and try again.',
-                                       'Boş sürücü harfi yok. Var olan bir ağ sürücüsünü ayırıp yeniden dene.'],
-        'drive.err.webclient-missing':['Windows’ WebClient (WebDAV Redirector) is not installed on this system.',
-                                       'Windows’un WebClient (WebDAV Redirector) bileşeni bu sistemde kurulu değil.'],
-        'drive.err.webclient-disabled':['Windows’ WebClient service is disabled. Enable it (Services → WebClient, or an administrator running: sc config webclient start= demand) and try again.',
-                                       'Windows’un WebClient hizmeti devre dışı. Etkinleştir (Hizmetler → WebClient ya da yönetici olarak: sc config webclient start= demand) ve yeniden dene.'],
-        'drive.err.webclient-stopped':['Windows’ WebClient service could not be started. Start it (Services → WebClient) and try again.',
-                                       'Windows’un WebClient hizmeti başlatılamadı. Başlat (Hizmetler → WebClient) ve yeniden dene.'],
-        'drive.err.auth':             ['The server refused the sign-in. Reconnect this account and try again.',
-                                       'Sunucu girişi reddetti. Bu hesapla yeniden bağlanıp dene.'],
-        'drive.err.tls':              ['The server’s HTTPS certificate is not trusted on this computer, so the drive cannot be mounted.',
-                                       'Sunucunun HTTPS sertifikası bu bilgisayarda güvenilir değil, bu yüzden sürücü bağlanamıyor.'],
-        'drive.err.plain-http':       ['This server is on http://; a WebDAV drive needs HTTPS.',
-                                       'Bu sunucu http:// üzerinde; WebDAV sürücüsü HTTPS ister.'],
-        'drive.err.in-use':           ['That drive letter is already in use. It will pick another next time.',
-                                       'O sürücü harfi zaten kullanımda. Bir dahakine başka bir harf seçilecek.'],
-        'drive.err.no-tool':          ['This desktop has no WebDAV client (gio) installed.',
-                                       'Bu masaüstünde WebDAV istemcisi (gio) kurulu değil.'],
-        'drive.err.mount-folder':     ['The folder to mount the drive on, {dir}, could not be made. Check that you can create folders there and try again.',
-                                       'Sürücünün bağlanacağı {dir} klasörü oluşturulamadı. Orada klasör oluşturabildiğini denetleyip yeniden dene.'],
-        'drive.err.failed':           ['The drive could not be mounted. {detail}',
-                                       'Sürücü bağlanamadı. {detail}'],
+        'drive.folders':        ['Encrypted folders on the drive', 'Sürücüdeki şifreli klasörler'],
+        'drive.folder_locked':  ['Locked: its files are listed and do not open', 'Kilitli: dosyaları listelenir, açılmaz'],
+        'drive.folder_open':    ['Open until the drive is detached', 'Sürücü ayrılana kadar açık'],
+        'drive.folder_changed': ['Its password was changed: give the new one', 'Parolası değişti: yenisini gir'],
+        'drive.unlock':         ['Open…', 'Aç…'],
+        'drive.lock':           ['Lock', 'Kilitle'],
+        'drive.waiting':        ['Saved as soon as their folder is open again: {files}', 'Klasörleri yeniden açılınca kaydedilecek: {files}'],
+        'drive.copies':         ['On this computer the system keeps readable copies of the files you open on the drive on the disk for some time.',
+                                 'Bu bilgisayarda sistem, sürücüde açtığın dosyaların okunabilir kopyalarını bir süre diskte tutar.'],
+        'drive.act.unlock':     ['Enter the password', 'Parolayı gir'],
+        'drive.act.edit_together': ['Edit together', 'Birlikte düzenle'],
+        'drive.act.open_new':   ['Open the new version', 'Yeni sürümü aç'],
+        'drive.act.open_in_filex': ['Open in filex', 'filex\'te aç'],
+        // The letter it takes (Windows).
+        'drive.letter':         ['Drive letter: {letter}', 'Sürücü harfi: {letter}'],
+        'drive.letter_auto':    ['Automatic', 'Otomatik'],
+        'drive.retrying':       ['It is tried again by itself.', 'Kendiliğinden yeniden denenecek.'],
+        // Files that were written on the drive.
+        'drive.up':             ['On their way to the server', 'Sunucuya gidiyor'],
+        'drive.up.open':        ['Open in a program, not saved yet', 'Bir programda açık, henüz kaydedilmedi'],
+        'drive.up.queued':      ['Waiting for its turn', 'Sırasını bekliyor'],
+        'drive.up.uploading':   ['Uploading: {percent}%', 'Yükleniyor: %{percent}'],
+        'drive.up.failed':      ['Not uploaded: {error}. It is tried again when the program saves or closes it.', 'Yüklenemedi: {error}. Program kaydedince ya da kapatınca yeniden denenir.'],
+        'drive.up.locked':      ['Waits until its encrypted folder is open', 'Şifreli klasörünün açılmasını bekliyor'],
+        'drive.up.more':        ['and {n} more', 've {n} dosya daha'],
+        'drive.left':           ['On this computer, not on the server', 'Bu bilgisayarda, sunucuda değil'],
+        'drive.left_sub':       ['Nothing here is uploaded by itself. Choose what becomes of each file; a newer version on the server is never replaced.',
+                                 'Buradaki hiçbir dosya kendiliğinden yüklenmez. Her dosyaya ne olacağını sen seç; sunucudaki daha yeni bir sürümün üzerine yazılmaz.'],
+        'drive.left.account':   ['It belongs to another account or server', 'Başka bir hesaba ya da sunucuya ait'],
+        'drive.left.locked':    ['Its encrypted folder has to be opened first', 'Önce şifreli klasörünün açılması gerekiyor'],
+        'drive.left.changed':   ['The server has another version by now', 'Sunucuda artık başka bir sürümü var'],
+        'drive.left.editing':   ['Somebody is editing it on the server', 'Sunucuda biri düzenliyor'],
+        'drive.left.unreadable':['It was not saved yet when filex stopped, and cannot be read again', 'filex durduğunda henüz kaydedilmemişti, yeniden okunamıyor'],
+        'drive.left.unfinished':['The program had not saved it: it may be incomplete', 'Program kaydetmemişti: eksik olabilir'],
+        'drive.left.unknown':   ['The server could not be asked about it', 'Sunucuya sorulamadı'],
+        'drive.do.upload':      ['Upload', 'Yükle'],
+        'drive.do.copy':        ['Upload as a copy', 'Kopya olarak yükle'],
+        'drive.do.save':        ['Save here…', 'Buraya kaydet…'],
+        'drive.do.discard':     ['Delete…', 'Sil…'],
+        'drive.over':           ['Latest uploads', 'Son yüklemeler'],
+        'drive.over.uploaded':  ['Uploaded', 'Yüklendi'],
+        'drive.over.conflict':  ['Somebody else had saved it too: both versions are kept', 'Başka biri de kaydetmişti: iki sürüm de duruyor'],
+        'drive.over.failed':    ['Not uploaded', 'Yüklenemedi'],
+        'drive.over_show':      ['Show', 'Göster'],
+        'drive.over_hide':      ['Hide', 'Gizle'],
+        // Why this copy has no drive. Said where the button would be.
+        'drive.no.snap':        ['Not in the snap: a snap may not attach a drive. Install filex from its .deb, .rpm or AppImage, or use the filex command.',
+                                 'Snap paketinde yok: snap, sürücü bağlayamaz. filex\'i .deb, .rpm ya da AppImage olarak kur ya da filex komutunu kullan.'],
+        'drive.no.flatpak':     ['Not in the Flatpak: it may not attach a drive. Install filex from its .deb, .rpm or AppImage, or use the filex command.',
+                                 'Flatpak paketinde yok: Flatpak, sürücü bağlayamaz. filex\'i .deb, .rpm ya da AppImage olarak kur ya da filex komutunu kullan.'],
+        'drive.no.mas':         ['Not in the App Store copy: macOS does not let it attach a drive. Encrypted folders open in the filex window.',
+                                 'App Store sürümünde yok: macOS, sürücü bağlamasına izin vermez. Şifreli klasörler filex penceresinde açılır.'],
+        // One message per problem of src/drive.ts.
+        'drive.err.no-engine':  ['This copy of filex came without the program that attaches the drive. Install filex again.',
+                                 'filex\'in bu kopyası sürücüyü bağlayan program olmadan geldi. filex\'i yeniden kur.'],
+        'drive.err.no-letter':  ['No free drive letter is available. Detach an existing network drive and try again.',
+                                 'Boş sürücü harfi yok. Var olan bir ağ sürücüsünü ayırıp yeniden dene.'],
+        'drive.err.no-fuse':    ['This system has no FUSE helper. Install it once and try again: sudo apt install fuse3 (Fedora: sudo dnf install fuse3, Arch: sudo pacman -S fuse3).',
+                                 'Bu sistemde FUSE yardımcısı yok. Bir kez kurup yeniden dene: sudo apt install fuse3 (Fedora: sudo dnf install fuse3, Arch: sudo pacman -S fuse3).'],
+        'drive.err.auth':       ['The server refused the sign-in. Reconnect this account and try again.',
+                                 'Sunucu girişi reddetti. Bu hesapla yeniden bağlanıp dene.'],
+        'drive.err.tls':        ['The server’s HTTPS certificate is not trusted on this computer, so the drive cannot be mounted.',
+                                 'Sunucunun HTTPS sertifikası bu bilgisayarda güvenilir değil, bu yüzden sürücü bağlanamıyor.'],
+        'drive.err.unreachable':['The server did not answer. Check the connection and try again.',
+                                 'Sunucu yanıt vermedi. Bağlantıyı denetleyip yeniden dene.'],
+        'drive.err.stopped':    ['The drive stopped working and was detached. {detail}',
+                                 'Sürücü çalışmayı bıraktı ve ayrıldı. {detail}'],
+        'drive.err.failed':     ['The drive could not be mounted. {detail}',
+                                 'Sürücü bağlanamadı. {detail}'],
         'set.close':            ['Close app settings', 'Uygulama ayarlarını kapat'],
         // ⚠ Names the rail's + rather than drawing a second one. See the note
         // over settingsHtml().
@@ -1143,6 +1189,11 @@
         'ow.default_done':      ['Done - filex is the default for these documents.',
                                  'Tamam - bu belgeler için varsayılan artık filex.'],
         'ow.default_failed':    ['That did not work: {err}', 'Bu işe yaramadı: {err}'],
+        'ow.other':             ['Open documents that are not in filex with another program', 'filex\'te olmayan belgeleri başka programla aç'],
+        'ow.other_sub':         ['While filex is the default for a kind of document, a double-click on any of them comes here. A document on a filex drive or in a synced folder opens in filex, where several people can edit it at once; every other one opens in {program}.',
+                                 'filex bir belge türünün varsayılanıyken her çift tıklama buraya gelir. filex sürücüsündeki ya da eşitlenen klasördeki belge filex\'te açılır ve birden çok kişi aynı anda düzenleyebilir; ötekiler {program} ile açılır.'],
+        'ow.other_program':     ['the program you choose', 'seçtiğin program'],
+        'ow.other_choose':      ['Choose the program…', 'Programı seç…'],
         'ow.open_now':          ['Being edited right now', 'Şu anda düzenleniyor'],
         'ow.writes_to':         ['saves go to {file}', 'kayıtlar {file} dosyasına gider'],
         'upd.title':            ['Updates', 'Güncellemeler'],
@@ -1196,6 +1247,7 @@
                                  'filex bunları yüklemek yerine bekletiyor: bu klasörün ilk eşitlemesi, zaten içeriği olan bir sunucu klasörüne çok sayıda öğe gönderecekti - bu, klasörün eski bir kopyasına benziyor. Geri kalan her şey eşitlenmeye devam ediyor.'],
         'sync.held_upload':     ['Upload them', 'Sunucuya yükle'],
         'sync.held_discard':    ['Delete from this computer', 'Bu bilgisayardan sil'],
+        'sync.allow':           ['It is neither, sync it', 'İkisi de değil, eşitle'],
         'sync.renamed_title':   ['Named differently on this computer', 'Bu bilgisayarda başka adla'],
         'sync.renamed_sub':     ["This computer cannot use these server names, so the files are kept here under another name. They sync as usual: a change here goes to the server's name.",
                                  'Bu bilgisayar bu sunucu adlarını kullanamıyor; dosyalar burada başka bir adla tutuluyor. Her zamanki gibi eşitlenirler: burada yapılan bir değişiklik sunucudaki ada gider.'],
@@ -1589,9 +1641,13 @@
         // IPC branding does not populate the bundled explorer's registry.
         // ⚠ With a limit: a server that takes the connection and never answers
         // kept this "connecting" screen up forever, with no Retry on it - past
-        // the limit the explorer opens in English and Turkish. `?.`: an older
+        // the limit the explorer opens without it. `?.`: an older
         // app/filex.js in a development tree has no loadLocales at all.
-        await filexWc.loadLocales?.({ base: account.serverUrl, timeoutMs: 10000 });
+        // With no answer the account's language as it was last read stands in
+        // (src/explorer-language.ts); the next mount asks the server again.
+        const keptLanguage = await window.filexApp.keptLanguage(account.id).catch(() => null);
+        if (mountedFor !== account.id) return;
+        await filexWc.loadLocales?.({ base: account.serverUrl, timeoutMs: 10000, kept: keptLanguage ? [keptLanguage] : [] });
         if (mountedFor !== account.id) return;
         let storages = [];
         try {
@@ -1676,6 +1732,10 @@
           // Preserve the account language even when native chrome falls back
           // to a built-in language; the explorer can use server packs.
           locale: explorerLocale(),
+          // What an encrypted folder or a vault of this computer holds goes
+          // into an ordinary folder only on the person's word, as with "Send
+          // to filex" (loadSend).
+          confirmUpload: (files) => window.filexApp.uploadAllowed(files),
           // Selective sync — folder menus grow "Keep on this computer".
           // The account id is captured HERE, at mount: a rail switch swaps
           // the whole explorer, so these hooks can never cross accounts.
@@ -1696,6 +1756,8 @@
             onChange: (cb) => { explorerSyncCb = cb; },
             offline: (remote) => window.filexApp.offlineList(account.id, remote),
             openOffline: (remote) => window.filexApp.offlineOpen(account.id, remote),
+            offlineDo: (op, file) => window.filexApp.offlineDo(account.id, op, file),
+            offlinePending: (everything) => window.filexApp.offlinePending(account.id, everything),
             online: (at) => {
               if (offlineMount !== account.id || mountedFor !== account.id) return;
               pendingHome = at === '.home';
@@ -1867,11 +1929,11 @@
             render();
           },
           // One at a time: two sends would share the one file input.
-          load: () => (sendLoading = sendLoading.catch(() => {}).then(async () => {
-            const got = await loadSend(p.id);
+          load: (to) => (sendLoading = sendLoading.catch(() => {}).then(async () => {
+            const got = await loadSend(p.id, to);
             lost = !got;
             if (lost) throw new Error('these files are being sent already');
-            return got;
+            return got.refused ? null : got;
           })),
         });
         // Taken by another question: that one ends it.
@@ -1882,10 +1944,12 @@
       /** The question on screen: closing the window on it is a Cancel. */
       let sendQuestion = null;
 
-      /** The picked files as the explorer uploads a dropped tree. */
-      async function loadSend(id) {
-        const plan = await window.filexApp.sendTake(id);
-        if (!plan) return null;
+      /** The picked files as the explorer uploads a dropped tree. `to` says
+       *  whether they go into an encrypted folder: files of one are not sent
+       *  anywhere else before the person said so (main.ts takeSend). */
+      async function loadSend(id, to) {
+        const plan = await window.filexApp.sendTake(id, to.encrypted === true);
+        if (!plan || plan.refused) return plan;
         const input = $('#send-files');
         const files = [];
         const unreadable = [...plan.unreadable];
@@ -2258,6 +2322,7 @@
               ${f.onDemandOther ? `<div class="muted" data-od-other>${esc(T('od.other'))}</div>` : ''}
               ${live ? `<div class="muted" data-live="${esc(st.live)}">${esc(live)}</div>` : ''}
               ${localNote ? `<div class="muted" data-local="${esc(h.local.code)}" title="${esc(h.local.detail || '')}">${esc(localNote)}</div>` : ''}
+              ${v.kind === 'error' && v.canAllow ? `<div class="row"><button data-sync-allow="${esc(f.id)}">${esc(T('sync.allow'))}</button></div>` : ''}
             </div>
             <div class="row">
               <button data-openlocal="${esc(f.localPath)}">${esc(T('set.open_folder'))}</button>
@@ -2404,30 +2469,35 @@
       let owState = null;
       let owJson = '';
 
-      // ── "Mount as a drive" (WebDAV) ────────────────────────────────
-      // The one-click counterpart of the "Connections" guide: attach the
-      // active account's server as an OS drive. The token never touches this
-      // page — driveMount tells the main process which account, and it hands
-      // the credential to the OS mounter on stdin (src/drive.ts).
+      // ── "Mount as a drive" ─────────────────────────────────────────
+      // The active account's server as a drive of the system. The main process
+      // runs it (src/drive.ts); this draws it, with its encrypted folders and
+      // the latest things it said.
       let driveState = null;
       let driveJson = '';
       let driveBusy = false;
+      let driveDeciding = false;   // about a file that is not on the server
+      let driveLetter = '';        // '' is whichever is free
+      let driveLettersOpen = false;
+      let driveOverOpen = false;
 
+      function applyDrive(s) {
+        const j = JSON.stringify(s);
+        if (!s || j === driveJson) return; // no re-render on an identical answer
+        driveJson = j;
+        driveState = s;
+        if ($('#settings').classList.contains('open')) renderSettings();
+      }
       function refreshDrive() {
         if (!window.filexApp.driveState) return;
-        window.filexApp.driveState().then((s) => {
-          const j = JSON.stringify(s);
-          if (j === driveJson) return; // no re-render on an identical answer
-          driveJson = j;
-          driveState = s;
-          if ($('#settings').classList.contains('open')) renderSettings();
-        }).catch(() => {});
+        window.filexApp.driveState().then(applyDrive).catch(() => {});
       }
+      if (window.filexApp.onDriveChanged) window.filexApp.onDriveChanged(refreshDrive);
 
-      /** The mount record for the active account's whole-server drive, if any. */
-      function activeDriveMount() {
+      /** The active account's whole-server drive, if any. */
+      function activeDrive() {
         if (!driveState || !state.activeId) return null;
-        return (driveState.mounts || []).find((m) => m.accountId === state.activeId && !m.storage) || null;
+        return (driveState.drives || []).find((d) => d.accountId === state.activeId && !d.storage) || null;
       }
 
       // Files On-Demand (Windows): offered while the active account has no
@@ -2450,29 +2520,82 @@
           </div></div>`;
       }
 
+      function whenOf(at) {
+        try { return at ? new Date(at).toLocaleString(LANG === 'en' ? 'en-GB' : LANG) : ''; } catch { return ''; }
+      }
+
       function driveCard() {
         const active = state.accounts.find((a) => a.id === state.activeId);
-        if (!active || (driveState && driveState.available === false)) return '';
-        const plat = (driveState && driveState.platform) || 'win32';
-        const note = plat === 'darwin' ? 'drive.note_mac' : plat === 'linux' ? 'drive.note_linux' : 'drive.note_win';
-        const http = /^http:\/\//i.test(active.serverUrl);
-        const mounted = activeDriveMount();
-        const where = mounted ? (mounted.letter || mounted.mountDir || '') : '';
-        const right = driveBusy
-          ? `<button disabled>${esc(mounted ? T('drive.unmounting') : T('drive.mounting'))}</button>`
-          : mounted
-            ? `<div class="row">${where ? `<button id="drive-open">${esc(T('drive.open'))}</button>` : ''}<button class="danger" id="drive-unmount">${esc(T('drive.unmount'))}</button></div>`
-            : `<button class="primary" id="drive-mount">${esc(T('drive.mount'))}</button>`;
+        if (!active || !driveState) return '';
+        const refusal = driveState.refusal;
+        const d = activeDrive();
+        const phase = d ? d.phase : '';
+        const up = phase === 'attached' || phase === 'detaching';
+        const where = up ? d.where : '';
+        const right = refusal ? ''
+          : driveBusy || phase === 'attaching' || phase === 'detaching'
+          ? `<button disabled>${esc(T(up ? 'drive.unmounting' : 'drive.mounting'))}</button>`
+          : up
+            ? `<div class="row">${d.path ? `<button id="drive-open">${esc(T('drive.open'))}</button>` : ''}<button class="danger" id="drive-unmount">${esc(T('drive.unmount'))}</button></div>`
+            : `<button class="primary" id="drive-mount"${active.signedOut ? ' disabled' : ''}>${esc(T('drive.mount'))}</button>`;
+        const folder = (f) => `
+          <div class="between" data-drive-folder="${esc(f.root)}" data-state="${esc(f.state)}" style="margin-top:8px">
+            <div style="min-width:0;overflow-wrap:anywhere">
+              <div>${esc(f.root)}</div>
+              <div class="muted">${esc(T(f.state === 'unlocked' ? 'drive.folder_open' : f.state === 'key_changed' ? 'drive.folder_changed' : 'drive.folder_locked'))}</div>
+            </div>
+            <button data-drive-${f.state === 'unlocked' ? 'lock' : 'unlock'}="${esc(f.root)}">${esc(T(f.state === 'unlocked' ? 'drive.lock' : 'drive.unlock'))}</button>
+          </div>`;
+        // What is left on this computer has its own list, with a button for each
+        // thing to do. ⚠ kept_here says more than the list: it is shown as well.
+        const said = (n) => !(n.actions.includes('recover') && n.kind !== 'kept_here' && d.left.length);
+        const notice = (n) => {
+          const acts = n.actions.filter((a) => a !== 'recover');
+          return `
+          <div class="between" data-drive-said style="margin-top:8px">
+            <div class="muted" style="min-width:0;overflow-wrap:anywhere">${esc(n.text)}</div>
+            ${acts.length ? `<div class="row">${acts.map((a) => `<button data-drive-do="${esc(a)}" data-notice="${esc(String(n.id))}">${esc(T('drive.act.' + a))}</button>`).join('')}</div>` : ''}
+          </div>`;
+        };
+        const row = (name, says, buttons = '', attr = '') => `
+          <div class="between" ${attr} style="margin-top:8px">
+            <div style="min-width:0;overflow-wrap:anywhere"><div>${esc(name)}</div><div class="muted">${esc(says)}</div></div>
+            ${buttons ? `<div class="row">${buttons}</div>` : ''}
+          </div>`;
+        const uploading = (u) => row(u.path, T('drive.up.' + u.state, {
+          percent: u.size > 0 ? Math.floor(u.sent * 100 / u.size) : 0, error: u.error }), '', `data-drive-upload="${esc(u.state)}"`);
+        const left = (l) => row(l.name || l.folder, l.problem ? T('drive.left.' + l.problem) : whenOf(l.since),
+          l.actions.map((a) => `<button data-drive-left="${esc(l.id)}" data-act="${esc(a)}"${driveDeciding ? ' disabled' : ''}>${esc(T('drive.do.' + a))}</button>`).join(''), 'data-drive-item');
+        const over = (t) => row(t.path, `${T('drive.over.' + t.state)} · ${whenOf(t.at)}`, '', `data-drive-over="${esc(t.state)}"`);
+        const letters = driveState.letters || [];
+        const chosen = letters.includes(driveLetter) ? driveLetter : '';
+        const letterRow = !refusal && !up && letters.length ? `
+          <div style="margin-top:8px">
+            <button id="drive-letter" aria-expanded="${driveLettersOpen}">${esc(T('drive.letter', { letter: chosen || T('drive.letter_auto') }))}</button>
+            ${driveLettersOpen ? `<div class="row" style="flex-wrap:wrap;margin-top:8px">${['', ...letters].map((l) =>
+              `<button data-drive-letter="${esc(l)}" aria-pressed="${l === chosen}"${l === chosen ? ' class="primary"' : ''}>${esc(l || T('drive.letter_auto'))}</button>`).join('')}</div>` : ''}
+          </div>` : '';
         return `
-          <div class="card"><div class="between">
+          <div class="card" data-drive><div class="between">
             <div style="min-width:0">
               <div class="label">${esc(T('drive.title'))}</div>
-              <div class="muted">${esc(mounted && where ? T('drive.mounted_at', { where }) : T('drive.sub'))}</div>
-              <div class="muted">${esc(T(note))}</div>
-              ${http ? `<div class="err">${esc(T('drive.warn_http'))}</div>` : ''}
+              <div class="muted">${esc(where ? T('drive.mounted_at', { where }) : T('drive.sub'))}</div>
+              <div class="muted">${esc(T(refusal ? 'drive.no.' + refusal : 'drive.note'))}</div>
+              ${up && d.leavesCopies ? `<div class="muted">${esc(T('drive.copies'))}</div>` : ''}
+              ${phase === 'failed' ? `<div class="err" role="alert">${esc(T('drive.err.' + (d.problem || 'failed'), { detail: d.detail || '' }))}${d.retrying ? ' ' + esc(T('drive.retrying')) : ''}</div>` : ''}
             </div>
             ${right}
-          </div></div>`;
+          </div>
+          ${letterRow}
+          ${up && d.folders.length ? `<div class="label" style="margin-top:12px">${esc(T('drive.folders'))}</div>${d.folders.map(folder).join('')}` : ''}
+          ${up && d.waiting.length ? `<div class="err" style="overflow-wrap:anywhere">${esc(T('drive.waiting', { files: d.waiting.join(', ') }))}</div>` : ''}
+          ${up ? d.notices.filter(said).map(notice).join('') : ''}
+          ${up && d.uploads.length ? `<div class="label" style="margin-top:12px">${esc(T('drive.up'))}</div>${d.uploads.slice(0, 5).map(uploading).join('')}${
+            d.uploadCount > 5 ? `<div class="muted" style="margin-top:8px">${esc(T('drive.up.more', { n: d.uploadCount - 5 }))}</div>` : ''}` : ''}
+          ${up && d.left.length ? `<div class="label" style="margin-top:12px">${esc(T('drive.left'))}</div><div class="muted">${esc(T('drive.left_sub'))}</div>${d.left.map(left).join('')}` : ''}
+          ${up && d.transfers.length ? `<div class="between" style="margin-top:12px"><div class="label">${esc(T('drive.over'))}</div>
+            <button id="drive-over" aria-expanded="${driveOverOpen}">${esc(T(driveOverOpen ? 'drive.over_hide' : 'drive.over_show'))}</button></div>${
+            driveOverOpen ? d.transfers.map(over).join('') : ''}` : ''}</div>`;
       }
 
       function refreshOpenWith() {
@@ -2518,8 +2641,23 @@
             </div>
             ${btn ? `<button id="ow-default">${esc(T(btn))}</button>` : ''}
           </div></div>
+          ${otherProgramCard(ow.other)}
           ${live ? `<div class="card">
             <div class="label">${esc(T('ow.open_now'))}</div>${live}</div>` : ''}`;
+      }
+
+      /** The program documents outside filex go to (src/other-program.ts). */
+      function otherProgramCard(other) {
+        if (!other) return '';
+        return `
+          <div class="card" data-ow-other><div class="between">
+            <div style="min-width:0">
+              <div class="label">${esc(T('ow.other'))}</div>
+              <div class="muted">${esc(T('ow.other_sub', { program: other.name || T('ow.other_program') }))}</div>
+              ${other.name ? `<button id="ow-other-pick" style="margin-top:8px">${esc(T('ow.other_choose'))}</button>` : ''}
+            </div>
+            <button class="switch ${other.on ? 'is-on' : ''}" id="ow-other-switch" role="switch" aria-checked="${other.on ? 'true' : 'false'}" aria-label="${esc(T('ow.other'))}"><span class="switch__knob"></span></button>
+          </div></div>`;
       }
 
       // ── the kinds the apps on the servers open (src/app-kinds.ts) ──
@@ -2685,30 +2823,66 @@
         }));
         const connOpen = $('#conn-open', el);
         if (connOpen) connOpen.addEventListener('click', () => openConnections());
-        // "Mount as a drive": one call per click; the main process holds the
-        // token and hands it to the OS mounter, so nothing secret is here.
+        // "Mount as a drive": one call per click. Its answer is the new state.
+        const driveDo = (go) => async () => {
+          driveBusy = true; renderSettings();
+          let s = null;
+          try { s = await go(); } catch (e) { alert(T('drive.err.failed', { detail: String(e && e.message || e) })); }
+          driveBusy = false; driveJson = '';
+          if (s) applyDrive(s); else renderSettings();
+        };
         const driveMountBtn = $('#drive-mount', el);
-        if (driveMountBtn) driveMountBtn.addEventListener('click', async () => {
-          driveBusy = true; renderSettings();
-          let res;
-          try { res = await window.filexApp.driveMount(state.activeId); }
-          catch (e) { res = { ok: false, problem: 'failed', detail: String(e && e.message || e) }; }
-          driveBusy = false; driveJson = '';
-          if (!res.ok) alert(T('drive.err.' + (res.problem || 'failed'), { detail: res.detail || '', dir: res.mountDir || '' }));
-          refreshDrive(); renderSettings();
-        });
+        if (driveMountBtn) driveMountBtn.addEventListener('click', driveDo(() => window.filexApp.driveMount(state.activeId, undefined, (driveState.letters || []).includes(driveLetter) ? driveLetter : undefined)));
         const driveUnmountBtn = $('#drive-unmount', el);
-        if (driveUnmountBtn) driveUnmountBtn.addEventListener('click', async () => {
-          driveBusy = true; renderSettings();
-          try { await window.filexApp.driveUnmount(state.activeId); } catch {}
-          driveBusy = false; driveJson = '';
-          refreshDrive(); renderSettings();
-        });
+        if (driveUnmountBtn) driveUnmountBtn.addEventListener('click', driveDo(() => window.filexApp.driveUnmount(state.activeId)));
         const driveOpenBtn = $('#drive-open', el);
         if (driveOpenBtn) driveOpenBtn.addEventListener('click', () => {
-          const m = activeDriveMount();
-          const where = m && (m.letter ? m.letter + '\\' : m.mountDir);
-          if (where) window.filexApp.openLocal(where);
+          const d = activeDrive();
+          if (d && d.path) window.filexApp.openLocal(d.path);
+        });
+        el.querySelectorAll('[data-drive-unlock]').forEach((b) => b.addEventListener('click', () => {
+          const d = activeDrive();
+          if (d) window.filexApp.driveUnlock(d.id, b.dataset.driveUnlock);
+        }));
+        el.querySelectorAll('[data-drive-lock]').forEach((b) => b.addEventListener('click', async () => {
+          const d = activeDrive();
+          if (!d) return;
+          b.disabled = true;
+          try { applyDrive(await window.filexApp.driveLock(d.id, b.dataset.driveLock)); } catch {}
+          b.disabled = false;
+        }));
+        const driveLetterBtn = $('#drive-letter', el);
+        if (driveLetterBtn) driveLetterBtn.addEventListener('click', () => { driveLettersOpen = !driveLettersOpen; renderSettings(); });
+        el.querySelectorAll('[data-drive-letter]').forEach((b) => b.addEventListener('click', () => {
+          driveLetter = b.dataset.driveLetter; driveLettersOpen = false; renderSettings();
+        }));
+        const driveOverBtn = $('#drive-over', el);
+        if (driveOverBtn) driveOverBtn.addEventListener('click', () => { driveOverOpen = !driveOverOpen; renderSettings(); });
+        el.querySelectorAll('[data-drive-left]').forEach((b) => b.addEventListener('click', () => {
+          const d = activeDrive();
+          if (!d || driveDeciding) return;
+          driveDeciding = true; renderSettings();
+          window.filexApp.driveRecover(d.id, b.dataset.driveLeft, b.dataset.act).catch(() => null).then((s) => {
+            driveDeciding = false; driveJson = '';
+            if (s) applyDrive(s); else renderSettings();
+          });
+        }));
+        el.querySelectorAll('[data-drive-do]').forEach((b) => b.addEventListener('click', () => {
+          const d = activeDrive();
+          if (d) window.filexApp.driveNotice(d.id, Number(b.dataset.notice), b.dataset.driveDo);
+        }));
+        const owOther = $('#ow-other-switch', el);
+        if (owOther) owOther.addEventListener('click', async () => {
+          const on = owOther.getAttribute('aria-checked') !== 'true';
+          try {
+            applyOpenWith(on && !(owState.other && owState.other.name) ? await window.filexApp.openWithPickOther() : await window.filexApp.openWithOther(on));
+          } catch {}
+          renderSettings();
+        });
+        const owOtherPick = $('#ow-other-pick', el);
+        if (owOtherPick) owOtherPick.addEventListener('click', async () => {
+          try { applyOpenWith(await window.filexApp.openWithPickOther()); } catch {}
+          renderSettings();
         });
         const addSync = $('#add-sync', el);
         if (addSync) addSync.addEventListener('click', () => openPicker());
@@ -2743,6 +2917,11 @@
         el.querySelectorAll('[data-hold-upload]').forEach((b) => b.addEventListener('click', async () => {
           b.disabled = true;
           state = await window.filexApp.syncHoldUpload(b.dataset.holdUpload);
+          render(); renderSettings();
+        }));
+        el.querySelectorAll('[data-sync-allow]').forEach((b) => b.addEventListener('click', async () => {
+          b.disabled = true;
+          state = await window.filexApp.syncAllow(b.dataset.syncAllow);
           render(); renderSettings();
         }));
         el.querySelectorAll('[data-hold-discard]').forEach((b) => b.addEventListener('click', async () => {

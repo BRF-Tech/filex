@@ -49,7 +49,7 @@ describe('one door for every upload', () => {
   });
 
   it('a drop asks with its folders, before anything is made or sent', () => {
-    const fn = body('async function uploadDrop(sources: DropSource[], target: string) {');
+    const fn = body('async function uploadDrop(sources: DropSource[], target: string, dropped: File[] = []) {');
     const asks = fn.indexOf('hostTakesUpload(upload, hostPlace)');
     expect(asks).toBeGreaterThan(-1);
     expect(asks).toBeLessThan(fn.indexOf('uploadTree('));

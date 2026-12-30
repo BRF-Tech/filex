@@ -14,10 +14,14 @@ import { usePendingOpsStore } from '@/stores/pendingOps';
 import type { PendingOp } from '@/api/ops';
 import { trashApi, type TrashEntry, type TrashEmptyPreview, type TrashEmptyStatus } from '@/api/trash';
 import { extractError } from '@/api/client';
+import { protectedRefusal } from '@/lib/protectedDelete';
 import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Select from '@/components/ui/Select.vue';
 import HeldFoldersNotice from '@/components/HeldFoldersNotice.vue';
+import ProtectedDeleteDialog from '@/components/ProtectedDeleteDialog.vue';
+import Textarea from '@/components/ui/Textarea.vue';
+import Toggle from '@/components/ui/Toggle.vue';
 import TrashStrays from '@/components/TrashStrays.vue';
 import { DataTable, translate, trashTimeLeft, type ContextAction, type DataColumn } from '@brftech/filex-core';
 import { Trash2, RotateCcw, AlertTriangle } from 'lucide-vue-next';
@@ -202,22 +206,39 @@ async function restore(entry: TrashEntry) {
   }
 }
 
-async function purge(entry: TrashEntry) {
+/** The entry the protection period still holds, and the server's sentence for
+ *  it, while the platform operator is asked for a reason. */
+const heldEntry = ref<TrashEntry | null>(null);
+const heldSaid = ref('');
+
+function purgeHeld(reason: string) {
+  const entry = heldEntry.value;
+  heldEntry.value = null;
+  if (entry) void purge(entry, reason);
+}
+
+async function purge(entry: TrashEntry, reason?: string) {
   if (working.value[entry.id]) return;
-  if (!confirm(t('trash.purge_confirm', { name: entry.name }))) return;
+  if (!reason && !confirm(t('trash.purge_confirm', { name: entry.name }))) return;
   markWorking(entry.id, 'purge');
   try {
     if (serverQueues('purge')) {
-      const { op } = await trashApi.purgeQueued(entry.id);
+      const { op } = await trashApi.purgeQueued(entry.id, reason);
       follow(entry, 'purge', op ? [op] : []);
       return;
     }
-    await trashApi.purge(entry.id);
+    await trashApi.purge(entry.id, reason);
     markWorking(entry.id, null);
     toast.success(t('trash.purged', { name: entry.name }));
     await load();
   } catch (err: any) {
     markWorking(entry.id, null);
+    const held = protectedRefusal(err);
+    if (held?.canOverride) {
+      heldSaid.value = held.message;
+      heldEntry.value = entry;
+      return;
+    }
     sayRefusal(err);
   }
 }
@@ -262,6 +283,19 @@ const emptyDaysInvalid = computed(() => emptyDays.value === null);
 const emptyPreview = ref<TrashEmptyPreview | null>(null);
 const emptyPreviewError = ref('');
 let previewAsk = 0;
+/* What the protection period still holds stays in the trash. The platform
+ * operator may empty that too, with a reason for the audit log; `mayInclude`
+ * keeps the switch on screen while its own count is being asked for. */
+const includeProtected = ref(false);
+const overrideReason = ref('');
+const mayInclude = ref(false);
+
+watch(showEmptyDialog, (open) => {
+  if (!open) return;
+  includeProtected.value = false;
+  overrideReason.value = '';
+  mayInclude.value = false;
+});
 
 async function askPreview() {
   emptyPreview.value = null;
@@ -272,19 +306,26 @@ async function askPreview() {
     const p = await trashApi.emptyPreview({
       storage_id: selectedStorage.value,
       older_than_days: emptyDays.value ?? undefined,
+      ...(includeProtected.value ? { include_protected: 1 as const } : {}),
     });
-    if (ask === previewAsk) emptyPreview.value = p;
+    if (ask !== previewAsk) return;
+    emptyPreview.value = p;
+    mayInclude.value = p.can_override === true && (includeProtected.value || (p.protected ?? 0) > 0);
   } catch (err: any) {
     if (ask === previewAsk) emptyPreviewError.value = extractError(err, t('errors.generic'));
   }
 }
 
-watch([showEmptyDialog, emptyDays, selectedStorage], () => {
+watch([showEmptyDialog, emptyDays, selectedStorage, includeProtected], () => {
   void askPreview();
 });
 
 const emptyConfirmable = computed(
-  () => !emptyDaysInvalid.value && !emptyStarting.value && (emptyPreview.value?.count ?? 0) > 0,
+  () =>
+    !emptyDaysInvalid.value &&
+    !emptyStarting.value &&
+    (emptyPreview.value?.count ?? 0) > 0 &&
+    (!includeProtected.value || overrideReason.value.trim() !== ''),
 );
 
 async function emptyTrash() {
@@ -294,6 +335,7 @@ async function emptyTrash() {
     const res = await trashApi.empty({
       storage_id: selectedStorage.value,
       older_than_days: emptyDays.value ?? undefined,
+      ...(includeProtected.value ? { override_reason: overrideReason.value.trim() } : {}),
     });
     showEmptyDialog.value = false;
     await followEmpty(res);
@@ -720,6 +762,20 @@ function onRowAction(key: string, row: TrashEntry) {
         />
       </label>
       <p v-if="emptyDaysInvalid" class="error-text">{{ t('trash.older_than_days_invalid') }}</p>
+      <div v-if="mayInclude" class="mt-3 space-y-2" data-testid="trash-empty-protected">
+        <Toggle
+          v-model="includeProtected"
+          :label="t('protectedDelete.include')"
+          :description="t('protectedDelete.body')"
+        />
+        <Textarea
+          v-if="includeProtected"
+          v-model="overrideReason"
+          :label="t('protectedDelete.reason')"
+          :rows="2"
+          data-testid="trash-empty-reason"
+        />
+      </div>
       <template #footer>
         <Button variant="ghost" @click="showEmptyDialog = false">{{ t('common.cancel') }}</Button>
         <Button
@@ -733,6 +789,13 @@ function onRowAction(key: string, row: TrashEntry) {
         </Button>
       </template>
     </Modal>
+
+    <ProtectedDeleteDialog
+      :model-value="heldEntry !== null"
+      :message="heldSaid"
+      @update:model-value="heldEntry = null"
+      @confirm="purgeHeld"
+    />
   </section>
 </template>
 

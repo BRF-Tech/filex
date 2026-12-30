@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/versioning"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
@@ -26,6 +27,7 @@ import (
 // fillHistory adds versions with bytes of their own until the file has total.
 func (f *vzFixture) fillHistory(t *testing.T, total int) {
 	t.Helper()
+	dbtest.NoProtection(t, f.store)
 	ctx := context.Background()
 	dir := filepath.Join(f.root, ".versions", strconv.FormatInt(f.node.ID, 10))
 	require.NoError(t, os.MkdirAll(dir, 0o755))
@@ -42,6 +44,7 @@ func (f *vzFixture) fillHistory(t *testing.T, total int) {
 
 func (f *vzFixture) keepN(t *testing.T, n int) {
 	t.Helper()
+	dbtest.NoProtection(t, f.store)
 	require.NoError(t, f.store.UpsertSetting(context.Background(), versioning.SettingKeyKeepN, strconv.Itoa(n)))
 }
 

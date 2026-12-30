@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/brf-tech/filex/backend/internal/db"
 )
 
 // Handler is a function that processes a single Op and returns nil on
@@ -100,6 +102,7 @@ func (p *Pool) Types() []string {
 // Start launches the worker goroutines. Blocks the caller only briefly;
 // goroutines run until Stop or ctx is cancelled.
 func (p *Pool) Start(ctx context.Context) {
+	ctx = db.Together(ctx) // many small jobs, one after the other
 	for i := 0; i < p.workers; i++ {
 		p.wg.Add(1)
 		go p.loop(ctx, i)

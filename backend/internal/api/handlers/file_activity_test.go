@@ -24,10 +24,16 @@ type fileActivityPage struct {
 		ActionLabel string `json:"action_label"`
 		Path        string `json:"path"`
 		Protocol    string `json:"protocol"`
+		Client      string `json:"client"`
+		ClientLabel string `json:"client_label"`
 		TenantID    *int64 `json:"tenant_id"`
 		StorageName string `json:"storage_name"`
 	} `json:"items"`
-	Total    int64 `json:"total"`
+	Total   int64 `json:"total"`
+	Clients []struct {
+		Value string `json:"value"`
+		Label string `json:"label"`
+	} `json:"clients"`
 	Storages []struct {
 		Name string `json:"name"`
 	} `json:"storages"`
@@ -76,7 +82,7 @@ func TestFileActivity_TenantScope(t *testing.T) {
 	activity.Record(as(alice.ID, activity.ProtocolWebDAV), activity.Entry{
 		StorageID: activity.Int64(acmeSt.ID), Action: activity.ActionCreate, Path: "/Reports/q1.pdf", SizeAfter: activity.Int64(10),
 	})
-	activity.Record(as(alice.ID, activity.ProtocolSFTP), activity.Entry{
+	activity.Record(activity.WithSource(as(alice.ID, activity.ProtocolSFTP), activity.Source{Client: activity.ClientMount}), activity.Entry{
 		StorageID: activity.Int64(acmeSt.ID), Action: activity.ActionDownload, Path: "/Reports/q1.pdf",
 	})
 	// The newest rows are another tenant's.
@@ -132,6 +138,11 @@ func TestFileActivity_TenantScope(t *testing.T) {
 	assert.EqualValues(t, 2, p.Total)
 	p, _ = read(acme, "protocol=webdav,sftp")
 	assert.EqualValues(t, 2, p.Total)
+	p, _ = read(acme, "client=mount")
+	require.EqualValues(t, 1, p.Total)
+	assert.Equal(t, "mount", p.Items[0].Client)
+	assert.Equal(t, "Mounted drive", p.Items[0].ClientLabel)
+	assert.Len(t, p.Clients, len(activity.Clients))
 	p, _ = read(acme, "user=ALICE")
 	assert.EqualValues(t, 2, p.Total, "part of the address, any case")
 	p, _ = read(acme, "path=q1")
@@ -152,6 +163,7 @@ func TestFileActivity_TenantScope(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, recs, 4, "a header and acme's three rows: %s", body)
 	assert.Equal(t, "id", recs[0][0])
+	assert.Equal(t, "client", recs[0][len(recs[0])-1])
 	assert.NotContains(t, string(body), "/Plans/")
 	assert.Contains(t, string(body), "acme-docs")
 

@@ -16,6 +16,8 @@ param(
   [Parameter(Mandatory)] [string]$Filex,
   [Parameter(Mandatory)] [string]$Cfspike,
   [ValidateSet('1', '0')] [string]$Auto = '1',
+  # 'edit': stop once an edited file has been looked at.
+  [string]$Until = '',
   [string]$Base = (Join-Path $env:GITHUB_WORKSPACE 'e2e'),
   [string]$Out = (Join-Path $env:GITHUB_WORKSPACE 'out')
 )
@@ -64,6 +66,7 @@ function Run([string]$File, [object[]]$ArgList, [int]$Seconds = 120, [string]$St
   $psi.RedirectStandardInput = $true
   $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
   $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+  $psi.StandardInputEncoding = [System.Text.UTF8Encoding]::new($false)
   $p = [System.Diagnostics.Process]::Start($psi)
   if ($Stdin) { $p.StandardInput.WriteLine($Stdin) }
   $p.StandardInput.Close()
@@ -267,11 +270,11 @@ Check 'where a crashed cfspike stopped (Application log, minidumps)' -Info {
   "$($ev.Count) crash report(s): $($lines -join ' | '); $($dmp.Count) dump(s); cdb=$([bool]$cdb); $stack"
 }
 Remove-Item -Force -Path $wer -ErrorAction SilentlyContinue
-Check 'filex serve starts (SQLite, a local storage)' {
+function StartServer {
   foreach ($k in $serverEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $serverEnv[$k]) }
   try {
     $script:server = Start-Process -FilePath $Filex -ArgumentList 'serve' -PassThru -NoNewWindow `
-      -RedirectStandardOutput (Join-Path $Out 'serve.stdout') -RedirectStandardError (Join-Path $Out 'serve.stderr')
+      -RedirectStandardOutput (Join-Path $Out 'serve$($procs.Count).stdout') -RedirectStandardError (Join-Path $Out 'serve$($procs.Count).stderr')
   } finally {
     foreach ($k in $serverEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $null) }
   }
@@ -280,6 +283,7 @@ Check 'filex serve starts (SQLite, a local storage)' {
   Assert $up 'no /healthz 200 within 90 s'
   'up'
 }
+Check 'filex serve starts (SQLite, a local storage)' { StartServer }
 $env:FILEX_URL = $url
 $env:FILEX_SYNC_DIR = Join-Path $Base 'sync-admin'
 $env:FILEX_ONDEMAND = '1'
@@ -297,6 +301,7 @@ Check 'the server gets its files' {
   $files = [ordered]@{
     'hello.txt' = 'hello from the server'; 'docs/a.txt' = 'a'; 'team/t.txt' = 'team'; 'other/o.txt' = 'other'
     'free1.txt' = 'one'; 'free2.txt' = 'two'; 'free3.txt' = 'three'; 'free4.txt' = 'four'; 'free5.txt' = 'five'; 'never.txt' = 'never opened'
+    'edit.txt' = 'to be changed'
   }
   foreach ($d in 'docs', 'team', 'other') { [void](Fx client mkdir "files://$d") }
   foreach ($rel in $files.Keys) {
@@ -352,6 +357,17 @@ Check 'a file made here reaches the server' {
   $s = State (Join-Path $f 'new-here.txt')
   "placeholder=$($s.placeholder) in_sync=$($s.in_sync)"
 }
+Check 'and what is changed in it and in a file of the server reaches the server too' {
+  foreach ($n in 'new-here.txt', 'edit.txt') {
+    [void](Hash (Join-Path $f $n))
+    Start-Sleep -Seconds 4
+    Set-Content -LiteralPath (Join-Path $f $n) -Value "edited $n" -NoNewline
+    $back = Join-Path $Base "back-$n"
+    Assert (WaitUntil { [void](Fx client download "files://$n" $back); (Get-Content -LiteralPath $back -Raw) -eq "edited $n" } 60) "$n on the server: $(Get-Content -LiteralPath $back -Raw)"
+  }
+  'both'
+}
+if ($Until -eq 'edit') { StopRun $run; if (@($results | Where-Object { $_.required -and -not $_.ok }).Count) { exit 1 }; exit 0 }
 
 # ---- free up space: Explorer, attrib, another program (#432) --------------------
 foreach ($n in 'free1.txt', 'free2.txt', 'free3.txt', 'free4.txt', 'free5.txt') { [void](Hash (Join-Path $f $n)) }
@@ -420,12 +436,95 @@ Check 'paused: a file made here waits' {
   Assert (-not (ServerHas 'files://while-paused.txt')) 'uploaded while paused'
   'not uploaded after 15 s'
 }
+Check 'paused: the list of what waits has the new and the changed file' {
+  [void](Hash (Join-Path $f 'docs\a.txt'))
+  Add-Content -LiteralPath (Join-Path $f 'docs\a.txt') -Value 'changed' -NoNewline
+  $t = [System.Diagnostics.Stopwatch]::StartNew()
+  $l = Fx sync pending --json | Out-String | ConvertFrom-Json
+  $ms = $t.ElapsedMilliseconds
+  $said = @($l.items | ForEach-Object { "$($_.kind) $($_.path)" })
+  Assert ($said -contains 'new while-paused.txt') "not listed: $($said -join ', ')"
+  Assert ($said -contains 'changed docs/a.txt') "not listed: $($said -join ', ')"
+  "$($said.Count) listed in $ms ms"
+}
 StopRun $run
 $run = StartRun
 Check 'resumed: what was made while paused goes up' {
   [void](WaitEvent 'ondemand.connected')
   Assert (WaitUntil { ServerHas 'files://while-paused.txt' } 90) 'not on the server 90 s after resuming'
   'uploaded'
+}
+
+# ---- the server is away: what the desktop app's window does (filex sync do) ----------------
+# A new folder, a file added, a rename, a move and a deletion, in names Windows
+# and the server have to keep; the run is killed before the server is back.
+function RemoteId([string]$Dir, [string]$Name) {
+  # A folder that is not there yet has nothing in it.
+  $l = try { Fx client ls --json $Dir | Out-String | ConvertFrom-Json } catch { return '' }
+  $items = if ($l.PSObject.Properties['files']) { @($l.files) } elseif ($l -is [array]) { @($l) } else { @() }
+  "$($items | Where-Object { $_.PSObject.Properties['basename'] -and $_.PSObject.Properties['id'] -and $_.basename -eq $Name } | ForEach-Object { $_.id } | Select-Object -First 1)"
+}
+function DoOp([hashtable]$Op) {
+  $a = Run $Filex @('sync', 'do', $script:pairId, '--json') 60 ($Op | ConvertTo-Json -Compress) | ConvertFrom-Json
+  Assert $a.ok "$($Op.op) $($Op.path): $($a | ConvertTo-Json -Compress)"
+  $a
+}
+# As code points: how this file is read depends on the PowerShell.
+$newDir = "Yeni klas$([char]0xF6)r $([char]0x11F)$([char]0x15F)$([char]0x130)"
+$added = "Ek $([char]0x15F)a$([char]0x11F) $([char]0x130)$([char]0x131).txt"
+$renamed = "$([char]0x130)lk $([char]0x15F)ey.txt"
+$ids = @{ hello = (RemoteId 'files://' 'hello.txt'); team = (RemoteId 'files://team' 't.txt') }
+# A file that is here in name only stays where it is while the server is away.
+Check 'what is to be moved without the server is on this computer' {
+  foreach ($p in 'hello.txt', 'team\t.txt', 'free1.txt') { [void](Hash (Join-Path $f $p)) }
+  Assert ($ids.hello -and $ids.team) "no ids: $($ids | ConvertTo-Json -Compress)"
+  "ids $($ids.hello), $($ids.team)"
+}
+Stop-Process -Id $script:server.Id -Force; [void]$script:server.WaitForExit(30000)
+Check 'the server is away: a folder, a file, a rename, a move and a deletion' {
+  $extra = Join-Path $seed 'extra.txt'
+  Set-Content -LiteralPath $extra -Value 'added without the server' -NoNewline
+  [void](DoOp @{ op = 'mkdir'; path = $newDir })
+  [void](DoOp @{ op = 'add'; path = $added; local = $extra })
+  [void](DoOp @{ op = 'move'; path = 'hello.txt'; to = $renamed })
+  [void](DoOp @{ op = 'move'; path = 'team/t.txt'; to = "$newDir/t.txt" })
+  $gone = DoOp @{ op = 'remove'; path = 'free1.txt' }
+  $bin = (New-Object -ComObject Shell.Application).Namespace(10)
+  $n = $bin.Items().Count
+  Add-Type -AssemblyName Microsoft.VisualBasic
+  [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($gone.local, 'OnlyErrorDialogs', 'SendToRecycleBin')
+  foreach ($p in $newDir, $added, $renamed, "$newDir\t.txt") { Assert (Test-Path -LiteralPath (Join-Path $f $p)) "$p is not here" }
+  foreach ($p in 'hello.txt', 'team\t.txt', 'free1.txt') { Assert (-not (Test-Path -LiteralPath (Join-Path $f $p))) "$p is still here" }
+  "recycle bin: $n, then $($bin.Items().Count)"
+}
+Check 'and the list of what waits has all of it, each once' {
+  $l = Fx sync pending --json | Out-String | ConvertFrom-Json
+  $said = @($l.items | ForEach-Object { "$($_.kind) $(if ($_.PSObject.Properties['from']) { "$($_.from) > " })$($_.path)" })
+  # A new folder is said by what is in it.
+  foreach ($want in "new $added", "move hello.txt > $renamed", "move team/t.txt > $newDir/t.txt") { Assert ($said -contains $want) "no '$want' in: $($said -join ', ')" }
+  Assert (@($said | Where-Object { $_ -match 'free1\.txt$' }).Count -eq 1) "free1.txt is not in: $($said -join ', ')"
+  $said -join ', '
+}
+StopRun $run
+$run = StartRun
+Start-Sleep -Seconds 5
+[void](StartServer)
+Check 'killed, started again and the server back: all of it is there' {
+  Assert (WaitUntil { (RemoteId 'files://' $renamed) -eq $ids.hello } 120) "the renamed file is not the same file there: $(RemoteId 'files://' $renamed), was $($ids.hello)"
+  Assert (WaitUntil { (RemoteId "files://$newDir" 't.txt') -eq $ids.team } 60) 'the moved file is not the same file there'
+  Assert (WaitUntil { ServerHas "files://$added" } 60) 'the added file is not there'
+  Assert (WaitUntil { -not (ServerHas 'files://free1.txt') } 60) 'the deleted file is still there'
+  Assert (-not (ServerHas 'files://hello.txt')) 'the old name is still there'
+  Assert (WaitUntil { @((Fx sync pending --json | Out-String | ConvertFrom-Json).items).Count -eq 0 } 60) "still waiting: $(Fx sync pending --json)"
+  Assert ((Hash (Join-Path $f $renamed)) -eq $seedHash['hello.txt']) 'the renamed file differs'
+  'all five'
+}
+# Back to the names the checks below look for.
+Check 'and back, with the server there' {
+  [void](DoOp @{ op = 'move'; path = $renamed; to = 'hello.txt' })
+  [void](DoOp @{ op = 'move'; path = "$newDir/t.txt"; to = 'team/t.txt' })
+  Assert (WaitUntil { (RemoteId 'files://' 'hello.txt') -eq $ids.hello -and (RemoteId 'files://team' 't.txt') -eq $ids.team } 90) 'not moved back'
+  'ok'
 }
 StopRun $run
 

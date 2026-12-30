@@ -1026,6 +1026,9 @@ func (l *liveLoop) Run(ctx context.Context) error {
 			continue
 		}
 		if check {
+			if l.planner != nil {
+				l.planner.reconnected()
+			}
 			l.tick(ctx, true)
 			continue
 		}

@@ -54,6 +54,15 @@ import (
 // included.
 var replaceWindow = 2 * time.Minute
 
+// deleteFirst is how long after a document was deleted a new file that is
+// renamed onto its name is still the one it was deleted for. macOS makes two
+// requests over SMB of a rename onto a taken name, one right after the other:
+// a delete and a rename (filex-windows-lab run 52545298747). Taken as they
+// came, they put the document in the trash with its history, its shares and
+// whatever somebody else had saved in it. A person who deletes a document and
+// gives another its name takes longer.
+const deleteFirst = 5 * time.Second
+
 type processKey struct{}
 
 // asProcess marks ctx as a call of the program pid; 0 is one nobody could name.
@@ -179,12 +188,30 @@ type ledger struct {
 	// kept is the last version kept beside each document: a program that has
 	// to try its save again makes no second copy of it.
 	kept map[string]*copied
+	// own is the last version of each document that was saved here.
+	own map[string]*ownSave
+	// binned is a document a program here had, deleted here a moment ago.
+	binned map[string]binned
+	// asides are the names documents were given to make room for their next
+	// version, which has come since.
+	asides map[string]time.Time
+}
+
+type binned struct {
+	id int64
+	at time.Time
+}
+
+type ownSave struct {
+	ver cliclient.FileVersion
+	at  time.Time
 }
 
 func newLedger() *ledger {
 	return &ledger{
 		based: map[string]map[int][]*basis{}, made: map[string]*made{},
-		left: map[string]*departed{}, kept: map[string]*copied{},
+		left: map[string]*departed{}, kept: map[string]*copied{}, own: map[string]*ownSave{},
+		binned: map[string]binned{}, asides: map[string]time.Time{},
 	}
 }
 
@@ -240,6 +267,39 @@ func (l *ledger) saved(p string, pid int, r *reading) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.put(p, pid, []*basis{{of: r, since: time.Now()}})
+	l.saves(p, r)
+}
+
+func (l *ledger) saves(p string, r *reading) {
+	oldest(l.own, func(o *ownSave) time.Time { return o.at })
+	l.own[p] = &ownSave{r.ver, time.Now()}
+}
+
+// isOurs reports whether ver of the document p was saved here.
+func (l *ledger) isOurs(p string, ver cliclient.FileVersion) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	o := l.own[p]
+	return o != nil && (o.ver.Same(ver) || o.ver.SameBytes(ver))
+}
+
+// documentsIn are the documents in the folder d programs here have had, and
+// the versions they had of them.
+func (l *ledger) documentsIn(d string) map[string][]cliclient.FileVersion {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := map[string][]cliclient.FileVersion{}
+	for p, programs := range l.based {
+		if path.Dir(p) != d {
+			continue
+		}
+		for _, had := range programs {
+			for _, b := range had {
+				out[p] = append(out[p], b.of.ver)
+			}
+		}
+	}
+	return out
 }
 
 func (l *ledger) put(p string, pid int, had []*basis) {
@@ -366,6 +426,7 @@ func (l *ledger) uploaded(p string, by []int, r *reading, sent time.Time) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.saves(p, r)
 	if m := l.made[p]; m != nil {
 		m.of, m.sent, m.landed = r, sent, time.Now()
 	}
@@ -419,8 +480,12 @@ func (l *ledger) aside(p string, at time.Time) bool {
 // settled: something has the name p again.
 func (l *ledger) settled(p string) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
+	if d := l.left[p]; d != nil {
+		oldest(l.asides, func(at time.Time) time.Time { return at })
+		l.asides[d.to] = time.Now()
+	}
 	delete(l.left, p)
-	l.mu.Unlock()
 }
 
 // about answers what is known before from is renamed to to: how the file was
@@ -519,6 +584,46 @@ func (l *ledger) removed(p string) {
 	}
 }
 
+// madeBeside reports whether a program that has had the document p has made a
+// file beside it, or in a folder beside it (macOS makes one for a save): its
+// next version, maybe. ⚠ Not of an editor's backup, the
+// document's former self under another name: the document will be renamed to
+// that name again at the next save, and does not replace the backup.
+func (l *ledger) madeBeside(p string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if time.Since(l.asides[p]) <= replaceWindow {
+		return false
+	}
+	for q, m := range l.made {
+		in := path.Dir(q)
+		if q != p && (in == path.Dir(p) || path.Dir(in) == path.Dir(p)) && len(l.based[p][m.by]) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *ledger) bins(p string, id int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	oldest(l.binned, func(b binned) time.Time { return b.at })
+	l.binned[p] = binned{id, time.Now()}
+}
+
+// replacedInTwo answers the document that was deleted to make room for the
+// file at from, whose rename to its name was asked for at at; 0 for none.
+func (l *ledger) replacedInTwo(from, p string, at time.Time) int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, was := l.binned[p]
+	delete(l.binned, p)
+	if !was || l.made[from] == nil || at.Sub(b.at) > deleteFirst {
+		return 0
+	}
+	return b.id
+}
+
 // keeps records that c is kept beside p; copyOf answers the last one.
 func (l *ledger) keeps(p string, c *copied) {
 	l.mu.Lock()
@@ -535,6 +640,9 @@ func (l *ledger) copyOf(p string) *copied {
 
 // sees records that this open file's program has the version it reads.
 func (h *File) sees() {
+	if h.own != nil {
+		return
+	}
 	c := h.c
 	c.mu.Lock()
 	r, p, own := c.now, c.path, c.dirty || !c.there

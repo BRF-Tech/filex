@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
+	"github.com/brf-tech/filex/backend/internal/mountfs/e2etest"
 )
 
 var bg = context.Background()
@@ -70,7 +71,8 @@ func write(t *testing.T, h *File, s string, off int64) {
 // faults is a transport between one client and the server.
 type faults func(req *http.Request, next http.RoundTripper) (*http.Response, error)
 
-func (f faults) on(c *cliclient.Client) {
+func (f faults) on(s cliclient.Server) {
+	c := e2etest.Conn(s)
 	next := http.DefaultTransport
 	if c.HTTP != nil && c.HTTP.Transport != nil {
 		next = c.HTTP.Transport
@@ -117,10 +119,14 @@ func TestOpen_ReadsTheSavedVersionWhateverTheListingSays(t *testing.T) {
 // date, and other bytes.
 func TestOpen_TwoSavesWithOneDateAreTwoVersions(t *testing.T) {
 	r := newRig(t)
-	at := time.Now().Truncate(time.Second)
+	// ⚠ Ahead, not now: a date that is three seconds old names its bytes for good
+	// (FileVersion.Settled), and a busy machine needs longer than that to get to
+	// the first read.
+	at := time.Now().Add(time.Minute).Truncate(time.Second)
+	r.save("plan.txt", "")
 	put := func(s string) {
 		p := r.disk("plan.txt")
-		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		if err := os.WriteFile(p, r.e2e.Bytes(t, s), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chtimes(p, at, at); err != nil {
@@ -155,6 +161,10 @@ func TestOpen_Costs(t *testing.T) {
 		ask,
 		"GET /api/files/manager download bytes=0-4194303",
 		"GET /api/files/manager download bytes=4194304-7340031",
+	}
+	if r.e2e != nil {
+		// Its header, and then whole chunks, a few blocks of them at a time.
+		want = []string{ask, "GET /api/files/manager download bytes=0-96", "GET /api/files/manager download bytes=0-7340144"}
 	}
 	if !slices.Equal(first, want) {
 		t.Errorf("first read asked\n%s\nwant\n%s", strings.Join(first, "\n"), strings.Join(want, "\n"))
@@ -203,7 +213,13 @@ func TestOpen_Costs(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if !slices.Equal(replace, []string{ask, ask, "POST /api/files/manager upload"}) {
+	if r.e2e != nil {
+		// Beside those the folder's key is asked about, before and after.
+		replace = slices.DeleteFunc(replace, func(q string) bool { return q == ask })
+		if !slices.Equal(replace, []string{"POST /api/files/manager upload"}) {
+			t.Errorf("replacing a file asked\n%s", strings.Join(replace, "\n"))
+		}
+	} else if !slices.Equal(replace, []string{ask, ask, "POST /api/files/manager upload"}) {
 		t.Errorf("replacing a file asked\n%s", strings.Join(replace, "\n"))
 	}
 	same(t, "replaced", r.onServer("film.bin"), "short")
@@ -226,7 +242,8 @@ func TestRead_AnOpenFileIsOneVersionOrAnError(t *testing.T) {
 		later()
 		r.save("film.bin", now)
 		got, err := rest(h)
-		if Classify(err) != ErrStale {
+		// An encrypted chunk is larger than this file: all of it was read.
+		if whole := r.e2e != nil && err == nil && got == old; !whole && Classify(err) != ErrStale {
 			t.Errorf("reading on over a change to %d bytes: %v", len(now), err)
 		}
 		same(t, "what was read before the error", got, old[:len(got)])
@@ -321,7 +338,7 @@ func TestSave_KeepsBothWhenTheServerHasAnotherVersion(t *testing.T) {
 			old := pattern("old", 9716)
 			r.save("plan.txt", old)
 			var said []string
-			f := r.fs(func(cfg *Config) { cfg.Notice = func(m string) { said = append(said, m) } })
+			f := r.fs(func(cfg *Config) { cfg.Notice = func(m Notice) { said = append(said, m.Text) } })
 			mine := "MINE" + old[4:]
 			if c.flags&os.O_TRUNC != 0 {
 				mine = "MINE"
@@ -373,7 +390,7 @@ func TestSave_AFileDeletedMeanwhileComesBack(t *testing.T) {
 	f := r.fs(nil)
 	h := open(t, f, "plan.txt", os.O_RDWR)
 	write(t, h, "NEW", 0)
-	if _, err := r.client().Remove(bg, "docs://plan.txt"); err != nil {
+	if _, err := r.program().Remove(bg, "docs://plan.txt"); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Close(bg); err != nil {
@@ -405,10 +422,11 @@ func TestSave_AFileDatedAnewIsNotAConflict(t *testing.T) {
 // that dates files in whole seconds.
 func TestSave_TheSameSizeAndTheSameSecondIsStillAConflict(t *testing.T) {
 	r := newRig(t)
+	r.save("plan.txt", "")
 	p := r.disk("plan.txt")
-	at := time.Now().Truncate(time.Second)
+	at := time.Now().Add(time.Minute).Truncate(time.Second) // ahead: see TestOpen_TwoSavesWithOneDateAreTwoVersions
 	put := func(s string) {
-		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		if err := os.WriteFile(p, r.e2e.Bytes(t, s), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chtimes(p, at, at); err != nil {
@@ -462,8 +480,8 @@ func TestSave_WhatCannotBeUploadedIsKeptHere(t *testing.T) {
 	r := newRig(t)
 	r.save("plan.txt", "old")
 	dir := filepath.Join(t.TempDir(), "unsaved")
-	var said string
-	f := r.fs(func(c *Config) { c.UnsavedDir = dir; c.Notice = func(m string) { said = m } })
+	var said Notice
+	f := r.fs(func(c *Config) { c.UnsavedDir = dir; c.Notice = func(m Notice) { said = m } })
 	faults(func(req *http.Request, next http.RoundTripper) (*http.Response, error) {
 		if isUpload(req) {
 			return nil, errors.New("no route to host")
@@ -478,14 +496,13 @@ func TestSave_WhatCannotBeUploadedIsKeptHere(t *testing.T) {
 	if err := h.Close(bg); err == nil {
 		t.Error("release said it was saved")
 	}
-	kept, err := filepath.Glob(filepath.Join(dir, "*plan.txt"))
+	kept, err := filepath.Glob(filepath.Join(dir, "2*"))
 	if err != nil || len(kept) != 1 {
 		t.Fatalf("kept: %v, %v", kept, err)
 	}
-	b, _ := os.ReadFile(kept[0])
-	same(t, "kept", string(b), "NEW")
-	if !strings.Contains(said, kept[0]) || !strings.Contains(said, "no route to host") {
-		t.Errorf("the person was told %q", said)
+	same(t, "kept", r.e2e.Kept(t, kept[0], "plan.txt"), "NEW")
+	if said.Copy != kept[0] || !strings.Contains(said.Text, "/plan.txt") || !strings.Contains(said.Text, "no route to host") || strings.Contains(said.Text, "`") {
+		t.Errorf("the person was told %+v", said)
 	}
 	same(t, "on the server", r.onServer("plan.txt"), "old")
 }
@@ -692,6 +709,7 @@ func TestSave_AnEmptiedFileIsNotSavedBeforeItIsWritten(t *testing.T) {
 // A file the account may see and not download: it is there, its reads are
 // refused, and it can still be renamed, deleted and replaced.
 func TestOpen_AFileThatMayNotBeDownloaded(t *testing.T) {
+	e2etest.Skip(t, "its key file cannot be read then either, so nothing is written")
 	r := newRig(t)
 	r.save("plan.txt", "secret")
 	f := r.fs(nil)

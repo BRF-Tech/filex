@@ -20,6 +20,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/syspath"
@@ -205,16 +206,26 @@ func FindRootAsking(ctx context.Context, lk NodeByPathLookup, storageID int64, d
 	return root, ok, failed
 }
 
-// findRoot walks up from dir until marked says yes or fails.
+// findRoot walks up from dir until marked says yes or fails, and does it again
+// for dir's other reading (leafname.OtherReading): in an encrypted folder by
+// either is in it.
 func findRoot(dir string, marked func(rel string) (bool, error)) (string, bool) {
+	root, ok, err := walkUp(dir, marked)
+	if other, two := leafname.OtherReading(dir); two && !ok && err == nil {
+		root, ok, _ = walkUp(other, marked)
+	}
+	return root, ok
+}
+
+func walkUp(dir string, marked func(rel string) (bool, error)) (string, bool, error) {
 	rel := strings.Trim(path.Clean("/"+strings.Trim(dir, "/")), "/")
 	for {
 		there, err := marked(rel)
 		if there {
-			return rel, true
+			return rel, true, nil
 		}
 		if err != nil || rel == "" {
-			return "", false
+			return "", false, err
 		}
 		idx := strings.LastIndex(rel, "/")
 		if idx == -1 {
@@ -230,11 +241,6 @@ func findRoot(dir string, marked func(rel string) (bool, error)) (string, bool) 
 // directories carries the marker. Used by the thumb pipeline and the
 // content extractor to skip work on ciphertext.
 func UnderEncrypted(ctx context.Context, lk NodeByPathLookup, storageID int64, nodePath string) bool {
-	rel := strings.Trim(path.Clean("/"+strings.Trim(nodePath, "/")), "/")
-	parent := ""
-	if idx := strings.LastIndex(rel, "/"); idx != -1 {
-		parent = rel[:idx]
-	}
-	_, ok := FindRoot(ctx, lk, storageID, parent)
+	_, ok := FindRoot(ctx, lk, storageID, leafname.Folder(path.Clean("/"+nodePath)))
 	return ok
 }

@@ -71,8 +71,9 @@ class FakeStaged {
         if (this.beginStatus !== 200) return { status: this.beginStatus, json: { error: 'quota exceeded' } };
         return { status: 200, json: { id: 'u1', chunk_size: this.chunk, offset: 0, total_size: this.total } };
       },
-      put: async (_id, start, end, total, body) => {
+      put: async (_id, start, end, total, body, digest) => {
         this.puts.push({ start, end, total });
+        assert.equal(digest, 'sha256:' + crypto.createHash('sha256').update(body).digest('hex'), 'a part declares its own bytes');
         if (this.down) throw new Error('ECONNRESET');
         if (this.putStatus) return { status: this.putStatus, json: { error: 'no' } };
         assert.equal(start % this.chunk, 0, 'a part starts on the grid the server handed out');
@@ -261,14 +262,14 @@ test('the ceiling is the server\'s own upload limit, not 256 MB', () => {
   // The way up is sendDocument's (measured in openwith-stream.test.ts), read
   // from the file a part at a time; the way back pours into a spool.
   assert.match(io, /await sendDocument\(/);
-  assert.match(io, /const src = await openDocument\(doc\.path, doc\.version\)/);
+  assert.match(io, /const src = await openForServer\(doc\.path, doc\.version, opts\.placeOf\)/);
   assert.match(io, /await downloadRangedTo\(get, w\)/);
   assert.doesNotMatch(io, /downloadRanged\(get,|MAX_LENGTH/, 'no download into memory');
   // Every working copy goes up the one way.
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main.ts'), 'utf8');
   assert.doesNotMatch(main, /\buploadFile\(/);
   assert.equal(
-    main.match(/sendWorkingCopy\(ctx, dir, basename, \{ path: (?:localPath|live\.record\.localPath), version \}, \{ limitBytes: serverUploadLimit\(acc\.id\) \}\)/g)?.length,
+    main.match(/sendWorkingCopy\(ctx, dir, basename, \{ path: (?:localPath|live\.record\.localPath), version \}, \{ limitBytes: serverUploadLimit\(acc\.id\), placeOf: placeOnThisComputer \}\)/g)?.length,
     2,
     'the opening and an outside change\'s copy',
   );

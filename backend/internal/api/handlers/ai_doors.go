@@ -74,6 +74,8 @@ type AIDoors struct {
 	Meta          *Meta
 	Comments      *Comments
 	Grants        *Grants
+	// Rules is what happens to files by itself (ai_doors_rules.go).
+	Rules *Rules
 	// ACL answers the per-route permission the explorer's route asks before
 	// its handler (plugins.run on an app's action).
 	ACL *acl.Resolver

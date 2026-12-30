@@ -446,6 +446,10 @@ func (h *Storages) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	// Its pages on the S3 address: only on a public storage, and turned on by
 	// the install's operator alone (storages_public_access.go, task #506).
+	if err := checkProtocolVersions(&st); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	if err := settlePublicActiveContent(&st); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -527,6 +531,7 @@ func (h *Storages) Create(w http.ResponseWriter, r *http.Request) {
 	if publicActiveContentOn(created) {
 		auditPublicActiveContent(r.Context(), created, false)
 	}
+	auditProtocolVersions(r.Context(), false, created)
 	writeJSON(w, http.StatusOK, h.savedAnswer(r.Context(), created))
 }
 
@@ -595,6 +600,10 @@ func (h *Storages) Update(w http.ResponseWriter, r *http.Request) {
 	// Its pages on the S3 address (storages_public_access.go, task #506):
 	// dropped from a storage that is not public; turning it on is the
 	// install's operator's, turning it off anybody's who may save the storage.
+	if err := checkProtocolVersions(cur); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	if err := settlePublicActiveContent(cur); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -652,6 +661,7 @@ func (h *Storages) Update(w http.ResponseWriter, r *http.Request) {
 	if activeChanged {
 		auditPublicActiveContent(r.Context(), cur, activeBefore)
 	}
+	auditProtocolVersions(r.Context(), storage.ProtocolVersionsIn(before.ConfigJSON), cur)
 	writeJSON(w, http.StatusOK, h.savedAnswer(r.Context(), cur))
 }
 
@@ -798,14 +808,13 @@ func (h *Storages) applyLive(ctx context.Context, before, st *model.Storage) {
 // resolver's driver were built from. The name, read-only, access control and
 // the mount path are read from the row where they are used, and none of them
 // changes what a scan walks. The replica pairing changes the driver but not
-// the scan: replicaPairingChanged. Neither does `public_active_content`, which
-// lives in the config but only the S3 gateway reads, from the row, on every
-// request: turning it on or off must not cut a running scan off.
+// the scan: replicaPairingChanged. Neither do `public_active_content` and
+// `protocol_versions`, which live in the config but only the S3 gateway and
+// the SFTP, FTPS and NFS servers read, from the row: turning one on or off
+// must not cut a running scan off.
 func scanSettingsChanged(a, b *model.Storage) bool {
-	ac, _ := storage.WithoutPublicActiveContent(a.ConfigJSON)
-	bc, _ := storage.WithoutPublicActiveContent(b.ConfigJSON)
 	return a.Driver != b.Driver ||
-		!sameJSON(ac, bc) ||
+		!sameJSON(storage.WithoutServingSwitches(a.ConfigJSON), storage.WithoutServingSwitches(b.ConfigJSON)) ||
 		a.SyncMode != b.SyncMode ||
 		a.SyncIntervalS != b.SyncIntervalS ||
 		a.Enabled != b.Enabled

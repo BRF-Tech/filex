@@ -31,7 +31,7 @@ func TestTagItems_CarryTheServersKey(t *testing.T) {
 // B16: the rule behind "this event cannot happen here", once, on the server
 // (it was lib/webhookEvents eventOffReason + eventFixableBy).
 func TestEventsOff_TheRule(t *testing.T) {
-	everything := eventFacts{antivirus: true, escrow: true, appPlugins: true, approval: true, accountAdmin: true, callerAdmin: true}
+	everything := eventFacts{antivirus: true, escrow: true, appPlugins: true, approval: true, rules: true, accountAdmin: true, callerAdmin: true}
 	assert.Empty(t, eventsOff(everything), "with every service on, every event can happen")
 
 	nothing := eventsOff(eventFacts{})
@@ -41,6 +41,8 @@ func TestEventsOff_TheRule(t *testing.T) {
 		"plugin.notice":       "app_plugins",
 		"e2e.request_created": "e2e_approval",
 		"e2e.request_decided": "e2e_approval",
+		"rule.notice":         "rules",
+		"rule.paused":         "rules",
 	} {
 		require.Contains(t, nothing, ev)
 		assert.Equal(t, reason, nothing[ev].Reason, ev)
@@ -49,7 +51,9 @@ func TestEventsOff_TheRule(t *testing.T) {
 
 	// A new request is sent to administrator accounts alone: a member is not
 	// offered it even where the policy asks for approval.
-	member := eventsOff(eventFacts{antivirus: true, escrow: true, appPlugins: true, approval: true})
+	member := eventsOff(eventFacts{antivirus: true, escrow: true, appPlugins: true, approval: true, rules: true})
+	assert.NotContains(t, member, "rule.paused")
+	assert.Contains(t, member, "rule.approval_requested", "administrators alone are told that a rule waits")
 	assert.Contains(t, member, "e2e.request_created")
 	assert.NotContains(t, member, "e2e.request_decided", "the answer reaches the person who asked")
 

@@ -20,6 +20,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
+	"github.com/brf-tech/filex/backend/internal/storage"
 )
 
 /* wiring:e2 — escrow use, and telling the owner about it.
@@ -121,6 +122,9 @@ type E2E struct {
 	cleanTrash    E2ECleanupTrash
 	cleanThumbs   E2ECleanupThumbs
 	cleanIndex    E2ECleanupIndex
+	// resolve opens a storage (e2e_original.go). Nil: no encrypted file is
+	// taken for verified.
+	resolve func(int64) (storage.Driver, error)
 }
 
 // NewE2E constructs the handler. escrow may be nil.

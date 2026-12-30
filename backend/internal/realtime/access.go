@@ -131,10 +131,10 @@ func (h *Hub) flushAccess() {
 		_, named := p.users[c.UserID]
 		switch {
 		case p.everywhere || (c.Tenant > 0 && tenantTold):
-			trySend(c, all)
+			c.tellAccess(all)
 			c.told, told = true, true
 		case named:
-			trySend(c, one)
+			c.tellAccess(one)
 			c.told, told = true, true
 		}
 	}

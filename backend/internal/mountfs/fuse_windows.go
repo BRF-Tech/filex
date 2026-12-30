@@ -4,6 +4,7 @@ package mountfs
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path"
@@ -57,6 +58,11 @@ func Mount(fsys *FS, mountpoint string, debug bool) (*Server, error) {
 	host.SetCapReaddirPlus(true)
 
 	srv := &Server{host: host, mountpoint: mountpoint, done: make(chan struct{})}
+	srv.untold = fsys.OnChange(func(c Change) {
+		for _, n := range notifications(c) {
+			host.Notify(n.path, n.action)
+		}
+	})
 
 	opts := []string{
 		// The label shown next to the drive in Explorer. Without it the mount
@@ -82,10 +88,16 @@ func Mount(fsys *FS, mountpoint string, debug bool) (*Server, error) {
 		opts = append(opts, "-d")
 	}
 
+	var why error // read once srv.done is closed
 	go func() {
 		defer close(srv.done)
-		if !host.Mount(mountpoint, opts) {
-			srv.failed.Store(true)
+		why = winfsp.hosted(func() bool { return host.Mount(mountpoint, opts) })
+	}()
+	// The caller may attach fsys another way after a failure.
+	up := false
+	defer func() {
+		if !up {
+			srv.untold()
 		}
 	}()
 
@@ -93,21 +105,65 @@ func Mount(fsys *FS, mountpoint string, debug bool) (*Server, error) {
 	// and the honest test is whether the path can be listed.
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		if srv.failed.Load() {
-			return nil, ErrMountFailed
-		}
 		select {
 		case <-srv.done:
-			return nil, ErrMountFailed
+			if why == nil {
+				why = ErrMountFailed
+			}
+			return nil, why
 		default:
 		}
 		if _, err := os.Stat(ensureSlash(mountpoint)); err == nil {
+			up = true
 			return srv, nil
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
 	_ = host.Unmount()
 	return nil, ErrMountTimeout
+}
+
+// driver is what this process knows about WinFsp.
+type driver struct {
+	mu   sync.Mutex
+	gone error // why it cannot be used, once that is known
+}
+
+var winfsp driver
+
+// hosted runs the mount and says why it did not come up, nil when it did and is
+// over.
+//
+// ⚠⚠ cgofuse PANICS where WinFsp is not installed, which is most computers, and
+// it does so on the goroutine of the mount: that ends the whole process, before
+// the drive could be attached another way.
+//
+// ⚠⚠ And after a panic it is never asked again in this process. It looks for
+// its library once: at the second call it takes a library without the functions
+// it needs for a good one, and calls what it did not find. That is no panic but
+// an access violation, which Windows reports on the goroutine's own stack, and
+// where that has no room left the process ends with "exception dispatched below
+// goroutine stack bottom" (windows-2025, 1 of 5 runs). WinFsp that is installed
+// meanwhile is found when filex starts again, as before.
+func (d *driver) hosted(mount func() bool) (err error) {
+	d.mu.Lock()
+	gone := d.gone
+	d.mu.Unlock()
+	if gone != nil {
+		return gone
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%w (%v)", ErrNoDriver, r)
+			d.mu.Lock()
+			d.gone = err
+			d.mu.Unlock()
+		}
+	}()
+	if !mount() {
+		return ErrMountFailed
+	}
+	return nil
 }
 
 // ensureSlash turns `Z:` into `Z:\` — os.Stat on a bare drive letter asks
@@ -125,7 +181,7 @@ type Server struct {
 	host       *fuse.FileSystemHost
 	mountpoint string
 	done       chan struct{}
-	failed     atomicBool
+	untold     func()
 }
 
 // Wait blocks until the filesystem is unmounted.
@@ -136,7 +192,32 @@ func (s *Server) Unmount() error {
 	if !s.host.Unmount() {
 		return ErrUnmountFailed
 	}
+	s.untold()
 	return nil
+}
+
+type notification struct {
+	path   string
+	action uint32
+}
+
+// notifications is c as Windows is told of it: Explorer and every program that
+// watches a folder hear it as if it had been done on this computer. WinFsp has
+// no word for a rename that it did not make itself.
+func notifications(c Change) []notification {
+	created, removed := uint32(fuse.NOTIFY_CREATE), uint32(fuse.NOTIFY_UNLINK)
+	if c.Dir {
+		created, removed = fuse.NOTIFY_MKDIR, fuse.NOTIFY_RMDIR
+	}
+	switch c.Kind {
+	case Created:
+		return []notification{{c.Path, created}}
+	case Removed:
+		return []notification{{c.Path, removed}}
+	case Renamed:
+		return []notification{{c.Path, removed}, {c.To, created}}
+	}
+	return []notification{{c.Path, fuse.NOTIFY_TRUNCATE | fuse.NOTIFY_UTIME}}
 }
 
 // Mountpoint is where it is attached.
@@ -173,7 +254,7 @@ func errc(err error) int {
 		return 0
 	case ErrNotFound:
 		return -fuse.ENOENT
-	case ErrDenied:
+	case ErrDenied, ErrEncrypted:
 		return -fuse.EACCES
 	case ErrExists:
 		return -fuse.EEXIST
@@ -382,14 +463,14 @@ func (w *winFS) Unlink(p string) int {
 	if w.fs.ReadOnly() {
 		return -fuse.EROFS
 	}
-	return errc(w.fs.Remove(w.ctx(), p))
+	return errc(w.fs.RemoveOnClose(w.ctx(), p))
 }
 
 func (w *winFS) Rmdir(p string) int {
 	if w.fs.ReadOnly() {
 		return -fuse.EROFS
 	}
-	return errc(w.fs.Remove(w.ctx(), p))
+	return errc(w.fs.RemoveOnClose(w.ctx(), p))
 }
 
 func (w *winFS) Rename(oldpath, newpath string) int {
@@ -433,12 +514,3 @@ func (w *winFS) take(fh uint64) *File {
 	delete(w.handles, fh)
 	return h
 }
-
-// atomicBool is a tiny stand-in so this file needs no extra import.
-type atomicBool struct {
-	mu sync.Mutex
-	v  bool
-}
-
-func (a *atomicBool) Store(v bool) { a.mu.Lock(); a.v = v; a.mu.Unlock() }
-func (a *atomicBool) Load() bool   { a.mu.Lock(); defer a.mu.Unlock(); return a.v }

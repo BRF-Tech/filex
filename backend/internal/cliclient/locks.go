@@ -28,6 +28,9 @@ type FileLock struct {
 	// without that.
 	RenewSeconds int `json:"renew_seconds"`
 	LeaseSeconds int `json:"lease_seconds"`
+	// ReleaseSeconds is how long to keep it after the last program closed the
+	// file. 0: the server does not say (an older one).
+	ReleaseSeconds int `json:"release_seconds"`
 }
 
 // FileLockHolder is who has a file.

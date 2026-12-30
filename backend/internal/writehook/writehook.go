@@ -436,7 +436,10 @@ func emit(ctx context.Context, e notify.Event) {
 			e.Actor = &notify.ActorRef{ID: id}
 		}
 	}
-	if e.UserID == nil && e.Actor != nil && e.Actor.ID != 0 {
+	// What a rule did is no news to its owner file by file: the rule tells
+	// them once for a pass, or of what went wrong (internal/rules tell).
+	byRule := activity.SourceFrom(ctx).Rule > 0 && notify.Personal(e.Event)
+	if e.UserID == nil && e.Actor != nil && e.Actor.ID != 0 && !byRule {
 		// Scope the in-app bell entry to the acting user so routine file
 		// activity doesn't broadcast to every account; admins still see
 		// every row through the admin-global list.

@@ -24,6 +24,7 @@ import { useLocale } from '../composables/useLocale';
 import { rowMark, type RowMark } from '../lib/appLock';
 import { linkWordsFor } from '../lib/symlink'; /* issue #34 — a link that will not open */
 import { unavailableWordsFor } from '../lib/unavailable'; /* issue #104 - an entry the storage could not answer for */
+import { plaintextWordsFor } from '../lib/plaintextRow'; /* #630 - in an encrypted folder, not encrypted */
 import { thumbNoteWords } from '../lib/thumbNote'; /* 0.50 - why a file has no thumbnail */
 import { checkMod, clickMod, useRowTouch, type ClickMod } from '../composables/useRowTouch';
 import ItemCheck from './ItemCheck.vue';
@@ -65,7 +66,7 @@ const props = withDefaults(defineProps<{
   thumbSrc?: (n: FileNode) => string | null;
   /** Desktop selective sync: availability badge per tile. Absent on the
    *  web — no badge renders at all. */
-  keepBadgeFor?: (n: FileNode) => 'kept' | 'syncing' | 'cloud' | 'partial' | null;
+  keepBadgeFor?: (n: FileNode) => 'kept' | 'syncing' | 'cloud' | 'partial' | 'waiting' | null;
   /**
    * Starring on a card. Same contract as ListView: the id set the explorer
    * keeps, plus the API wiring StarButton needs. Absent apiBase → no star is
@@ -136,7 +137,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: 'click-card', node: FileNode, mod: ClickMod): void;
-  (e: 'dbl-card', node: FileNode): void;
+  (e: 'dbl-card', node: FileNode, ev: MouseEvent): void;
   (e: 'context-card', node: FileNode, ev: MouseEvent): void;
   (e: 'item-drag-start', node: FileNode, ev: DragEvent): void;
   (e: 'item-drop-into', target: FileNode, ev: DragEvent): void;
@@ -205,6 +206,12 @@ function linkOf(n: FileNode) {
    the details panel and the refused-open toast read too. */
 function unavailableOf(n: FileNode) {
   return unavailableWordsFor(n, { t });
+}
+
+/* #630 - a file of an encrypted folder that is not encrypted: the server says
+   which, lib/plaintextRow has the words. */
+function plaintextOf(n: FileNode) {
+  return plaintextWordsFor(n, { t });
 }
 /** Why the file has no thumbnail, when the reason is its own (lib/thumbNote,
  *  the same rule in the list, the grid and the gallery). */
@@ -353,8 +360,8 @@ function onClick(n: FileNode, ev: MouseEvent) {
   emit('click-card', n, clickMod(ev, touch.isTap(ev)));
 }
 
-function onDbl(n: FileNode) {
-  emit('dbl-card', n);
+function onDbl(n: FileNode, ev: MouseEvent) {
+  emit('dbl-card', n, ev);
 }
 
 function onCtx(n: FileNode, ev: MouseEvent) {
@@ -395,7 +402,7 @@ const touch = useRowTouch<FileNode>(
     emit('context-card', n, { ...at, preventDefault: () => {}, stopPropagation: () => {} } as unknown as MouseEvent),
   {
     // A finger lifted on the item, off its controls, opens at touchend — see useRowTouch.
-    onTap: (n) => emit('click-card', n, { ctrl: false, shift: false, touch: true }),
+    onTap: (n, at) => emit('click-card', n, { ctrl: false, shift: false, touch: true, at }),
   },
 );
 
@@ -420,10 +427,11 @@ function captionFor(n: FileNode): string {
   return when ? `${size} • ${when}` : size;
 }
 
-function keepGlyph(b: 'kept' | 'syncing' | 'cloud' | 'partial'): string {
+function keepGlyph(b: 'kept' | 'syncing' | 'cloud' | 'partial' | 'waiting'): string {
   if (b === 'kept') return '\u2713';
   if (b === 'syncing') return '\u27f3';
   if (b === 'partial') return '\u25d0';
+  if (b === 'waiting') return '\u25f7';
   return '\u2601';
 }
 
@@ -532,7 +540,7 @@ defineExpose({ revealPath });
       :data-fe-path="u.n.path /* wiring:d1 — middle-click open-in-new-tab delegation */"
       draggable="true"
       @click="onClick(u.n, $event)"
-      @dblclick="onDbl(u.n)"
+      @dblclick="onDbl(u.n, $event)"
       @contextmenu="onCtx(u.n, $event)"
       @dragstart="onItemDragStart(u.n, $event)"
       @dragover="drop.onDragOver(u.n, $event)"
@@ -726,7 +734,19 @@ defineExpose({ revealPath });
             :aria-label="unavailableOf(u.n)!.full"
             data-testid="unavailable-badge"
             >{{ unavailableOf(u.n)!.badge }}</span>
-            {{ captionFor(u.n) }}
+            <!-- #630 - a file of an encrypted folder that is not encrypted. -->
+            <span
+            v-if="plaintextOf(u.n)"
+            class="fe-plainmark"
+            role="img"
+            :title="plaintextOf(u.n)!.why"
+            :aria-label="plaintextOf(u.n)!.why"
+            data-testid="plaintext-badge"
+            ><span class="fe-plainmark__glyph" aria-hidden="true">&#128275;</span>{{ plaintextOf(u.n)!.badge }}</span>
+            <!-- The badge takes the line: beside it a card has room for two
+                 letters of the size. The line's tooltip and the details panel
+                 still say it. -->
+            <template v-if="!plaintextOf(u.n)">{{ captionFor(u.n) }}</template>
           </div>
           <!-- A card at a storage's root has no parent folder to name: no line,
                not an em dash — the same rule the gallery follows and the list's

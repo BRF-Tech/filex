@@ -143,7 +143,7 @@ func (q *Queue) Drain(ctx context.Context, r Remote, report func(Event)) (done, 
 				code = "ondemand.op_dropped"
 				dropped++
 			}
-			report(Event{Code: code, Path: op.Local, Params: map[string]any{"kind": op.Kind, "from": op.From, "to": op.To, "reason": errText(runErr)}})
+			report(Event{Code: code, Path: op.Local, Params: map[string]any{"kind": op.Kind, "from": op.From, "to": op.To, "reason": errText(runErr)}, Err: runErr})
 		default:
 			q.ops[0].Tries++
 			q.ops[0].LastErr = runErr.Error()

@@ -61,7 +61,9 @@ func waitFor(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-ch:
-	case <-time.After(10 * time.Second):
+	// A failure only: a run of 500 rows took over 10 s under -race on a busy
+	// machine, 224 of them done.
+	case <-time.After(2 * time.Minute):
 		t.Fatalf("timed out waiting for %s", what)
 	}
 }

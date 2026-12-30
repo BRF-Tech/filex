@@ -21,6 +21,7 @@
  * thinks about CSRF vs Bearer vs Basic — it just calls `index(path)`.
  */
 
+import type { RekeyTransport } from '../lib/coeditRekey';
 import type { StorageInfo } from '../lib/catalogCoverage';
 import type { EncryptedKind } from '../lib/encryptedRow';
 import type { MeasuredDrive } from '../lib/storageLine';
@@ -35,6 +36,7 @@ import { csvDeclarationQuery } from '../lib/textDialect';
 import { isPdfPath, pdfPreviewAddress, PDF_PREVIEW_ROUTE } from '../lib/pdfPreview';
 import { localeTag } from './useLocale';
 import { networkFailure, requestFailure } from '../lib/errorWords';
+import { declaredDigest, HASHED_FILE_MAX } from '../lib/partDigest';
 // ⚠ The same folding rule the web app's axios layer applies, applied by the
 // request layer an EMBED uses — one notice for a connection that is down, and
 // no surface-specific copy of the decision (lib/connection).
@@ -85,7 +87,7 @@ export interface PendingOpDto {
 export interface TrashBatchAnswer {
   done: number;
   failed: number;
-  reason_code?: 'exists' | 'not_found' | 'forbidden' | 'failed';
+  reason_code?: 'exists' | 'not_found' | 'forbidden' | 'protected' | 'failed';
   /** The entries a restore found their place taken for. */
   taken?: string[];
   queued?: boolean;
@@ -453,6 +455,7 @@ export function resolveEndpoints(config: ExplorerConfig): EndpointMap {
     e2eEscrowUsed: derive(config.e2eEscrowUsed, '/api/files/e2e/escrow/used'),
     /* wiring:e2 convert — after a folder is encrypted in place. */
     e2eCleanup: derive(config.e2eCleanup, '/api/files/e2e/cleanup'),
+    e2ePurgeOriginal: derive(config.e2ePurgeOriginal, '/api/files/e2e/purge-original'),
     /* wiring:e2 policy — may this account encrypt here, and asking for it. */
     e2eAllowed: derive(config.e2eAllowed, '/api/files/e2e/allowed'),
     e2eRequests: derive(config.e2eRequests, '/api/files/e2e/requests'),
@@ -470,6 +473,8 @@ export function resolveEndpoints(config: ExplorerConfig): EndpointMap {
     pluginUIRead: derive(config.pluginUIRead, '/api/files/plugins/ui/{plugin}/{view}/read'),
     /* 0.56 - editing together (files:co-edit): the relay's routes (#189). */
     pluginUICoEdit: derive(config.pluginUICoEdit, '/api/files/plugins/ui/{plugin}/{view}/coedit'),
+    /* #630 - editing a text together, without an app. */
+    coedit: derive(config.coedit, '/api/files/coedit'),
     /* 0.52.0 - a paid app's license, as the app itself reads it (fx.license.get()). */
     pluginLicense: derive(config.pluginLicense, '/api/files/plugins/license/{plugin}'),
   };
@@ -810,6 +815,15 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
   // `#docs/.filex-open` opened a folder of working copies).
   async function index(path: string): Promise<ManagerResponse> {
     return jsonFetch<ManagerResponse>(managerUrl('index', { path: listingAddress(path) }));
+  }
+
+  /**
+   * One file's row and what its folder's listing says of the folder
+   * (`e2e_root`, `e2e_vault_root`, `perm`), without listing it. `files` is
+   * empty when nothing is there.
+   */
+  async function fileRow(path: string): Promise<ManagerResponse> {
+    return jsonFetch<ManagerResponse>(managerUrl('file', { path }));
   }
 
   /**
@@ -1258,8 +1272,7 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
 
   /**
    * Deletes one version for good (`DELETE /api/admin/versions/{id}`): the
-   * row and the bytes it kept. An operator's action, like purgeTrash; used by
-   * "Delete the original for good" when a file is encrypted (useE2eFiles).
+   * row and the bytes it kept. An operator's action, like purgeTrash.
    */
   async function purgeVersion(id: number): Promise<void> {
     const tpl = endpoints.versionPurge;
@@ -1295,6 +1308,11 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     // server takes `name[]` when it is there and the counts match.
     for (const f of files) {
       fd.append('name[]', f.name);
+    }
+    // One digest per file, in the same order ('' declares nothing): bytes that
+    // are damaged on the way are refused before they replace anything.
+    for (const f of files) {
+      fd.append('hash[]', f.size <= HASHED_FILE_MAX ? await declaredDigest(f) : '');
     }
     const headers = await authHeaders();
     return new Promise<ManagerResponse>((resolve, reject) => {
@@ -1396,9 +1414,11 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
    * binary parsing (utif, ag-psd, pdfjs-dist) get the buffer directly
    * without the extra `Blob → arrayBuffer` round trip.
    */
-  async function fetchArrayBuffer(path: string): Promise<ArrayBuffer> {
+  /** `fresh`: from the server, never the browser's copy of a minute ago. */
+  async function fetchArrayBuffer(path: string, opts: { fresh?: boolean } = {}): Promise<ArrayBuffer> {
     const headers = await authHeaders();
     const res = await fetch(previewUrl(path), {
+      ...(opts.fresh ? { cache: 'no-store' as const } : {}),
       headers,
       credentials: credentialsMode(),
     });
@@ -1697,6 +1717,11 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
    *   coeditBlob* PUT/GET …/coedit/{sid}/blob/{name}?client=&token=
    */
   function coeditBase(plugin: string, view: string): string {
+    // No app: filex's own text editor (#630).
+    if (!plugin) {
+      if (!endpoints.coedit) throw new Error('coedit endpoint not configured');
+      return endpoints.coedit;
+    }
     if (!endpoints.pluginUICoEdit) throw new Error('pluginUICoEdit endpoint not configured');
     return fillTemplate(endpoints.pluginUICoEdit, { plugin, view });
   }
@@ -1706,8 +1731,10 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     view: string,
     path: string,
     /** `e2e`: this page holds the encrypted folder's key; `unsent`: what this
-     *  browser kept of an earlier opening (the answer carries the words). */
-    extra: { e2e?: boolean; unsent?: { count: number } } = {},
+     *  browser kept of an earlier opening (the answer carries the words);
+     *  `lock`: not in while another program has the file open; `watch`: only
+     *  to follow. */
+    extra: { e2e?: boolean; lock?: boolean; watch?: boolean; unsent?: { count: number } } = {},
   ): Promise<Record<string, unknown>> {
     return jsonFetch(`${coeditBase(plugin, view)}/join`, {
       method: 'POST',
@@ -1781,6 +1808,47 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     }
     return res.arrayBuffer();
   }
+
+  /**
+   * filex's own text editor (#630, lib/textSession; docs/BACKEND.md): the
+   * relay's routes without an app, and who has a file open. null where the
+   * host has no such address.
+   */
+  const textTogether = endpoints.coedit
+    ? {
+        join: (path: string, extra?: { e2e?: boolean; unsent?: { count: number } }) => coeditJoin('', '', path, extra),
+        call: (sid: string, op: 'append' | 'lease' | 'ticket' | 'leave' | 'key', body: Record<string, unknown>, opts?: { keepalive?: boolean }) =>
+          coeditCall('', '', sid, op, body, opts),
+        putBlob: (sid: string, name: string, member: { client: string; token: string }, bytes: Uint8Array) => coeditBlobPut('', '', sid, name, member, bytes),
+        getBlob: (sid: string, name: string, member: { client: string; token: string }) => coeditBlobGet('', '', sid, name, member),
+        save: (sid: string, member: { client: string; token: string }, through: number, bytes: Uint8Array, e2e: boolean) =>
+          jsonFetch<Record<string, unknown>>(
+            `${endpoints.coedit}/${encodeURIComponent(sid)}/save?client=${encodeURIComponent(member.client)}&token=${encodeURIComponent(member.token)}` +
+              `&through=${through}${e2e ? '&e2e=1' : ''}`,
+            { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: new Blob([bytes as BlobPart]) },
+          ),
+        status: (path: string) => jsonFetch<{ active: boolean; app?: string }>(`${endpoints.coedit}/status?path=${encodeURIComponent(path)}`),
+      }
+    : null;
+
+  /** What a change of an encrypted folder's key asks of its files' editing sessions (lib/coeditRekey). */
+  const coeditRekey: RekeyTransport | null = endpoints.coedit
+    ? {
+        state: (path) => jsonFetch(`${endpoints.coedit}/rekey?path=${encodeURIComponent(path)}`),
+        folder: (op, path) =>
+          jsonFetch(`${endpoints.coedit}/rekey/${op}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path }),
+          }),
+        reseal: (sid, body) =>
+          jsonFetch(`${endpoints.coedit}/rekey/${encodeURIComponent(sid)}/reseal`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }),
+      }
+    : null;
 
   /** `GET /api/files/plugins/actions` — what applies to the caller, and the
    *  administrator's open rules by kind (Default apps, 0.50).
@@ -1945,12 +2013,28 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
    */
   async function e2eCleanup(payload: { path: string; versions: boolean; trash: boolean }): Promise<{
     versions_deleted: number;
+    /** Of files that are still readable, while the protection period is on. */
+    versions_held?: number;
     trash_purged: number;
     thumbnails_dropped: number;
     index_cleared: number;
   }> {
     if (!endpoints.e2eCleanup) throw new Error('e2e cleanup endpoint not configured');
     return jsonFetch(endpoints.e2eCleanup, { method: 'POST', body: JSON.stringify(payload) });
+  }
+
+  /**
+   * wiring:e2 fxe — "Delete the original for good": what the server holds of a
+   * file that was encrypted on its own (its trash entry, its versions), once
+   * the original is in the trash. 409 `E2E_COPY_NOT_VERIFIED` when the server
+   * does not find the encrypted copy stored whole.
+   */
+  async function e2ePurgeOriginal(payload: { path: string; node_id: number; encrypted: string }): Promise<{
+    versions_deleted: number;
+    trash_purged: number;
+  }> {
+    if (!endpoints.e2ePurgeOriginal) throw new Error('e2e purge-original endpoint not configured');
+    return jsonFetch(endpoints.e2ePurgeOriginal, { method: 'POST', body: JSON.stringify(payload) });
   }
 
   /**
@@ -2229,6 +2313,7 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     wsTicket,
     // Manager
     index,
+    fileRow,
     search,
     globalSearch /* bul:s3 */,
     globalSearchPage /* #207 */,
@@ -2274,6 +2359,7 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     e2eEscrowChallenge,
     e2eEscrowUsed,
     e2eCleanup,
+    e2ePurgeOriginal,
     /* wiring:e2 policy */
     e2eAllowedAt,
     e2eRequest,
@@ -2293,6 +2379,8 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     pluginUIRead,
     pluginLicense,
     coeditJoin,
+    textTogether,
+    coeditRekey,
     coeditCall,
     coeditBlobPut,
     coeditBlobGet,

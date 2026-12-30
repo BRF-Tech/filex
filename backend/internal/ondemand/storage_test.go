@@ -133,3 +133,24 @@ func TestRemoveTreeNeverListsAFolderNotListedHere(t *testing.T) {
 		t.Fatalf("refresh listed %d folders, want at most 2", got)
 	}
 }
+
+// The list of what waits, at the root of the storages: what lies beside them
+// is not sent, so it does not wait.
+func TestWaitingInAStorage(t *testing.T) {
+	g := newStorageRig(t, "docs")
+	g.r.putKey("docs/a.txt", "a")
+	g.open("")
+	g.open("docs")
+	for _, f := range []string{"docs/new.txt", "beside.txt"} {
+		if err := os.WriteFile(g.path(f), []byte("n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := (&Provider{Root: g.root, P: g.f}).Waiting(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Remote != "docs://new.txt" || !got[0].New {
+		t.Fatalf("waiting: %+v", got)
+	}
+}

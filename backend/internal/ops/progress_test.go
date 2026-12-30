@@ -69,3 +69,21 @@ func TestMeasureSources_SumsTreesAndSkipsBookkeeping(t *testing.T) {
 	require.True(t, ok)
 	require.EqualValues(t, 380, total, "filex's own directories are not transferred, so they are not counted")
 }
+
+// A row that is over carries no counters, also while the worker that ended it
+// has not let go of them yet (task #668).
+func TestAttachLive_AFinishedRowHasNoCounters(t *testing.T) {
+	s := &Service{}
+	lp := &liveProgress{}
+	lp.done.Store(4)
+	lp.total.Store(8)
+	s.live.Store(int64(1), lp)
+	for _, status := range []string{StatusPending, StatusRunning, StatusPausing, StatusCancelling, StatusOK, StatusFailed, StatusPartial, StatusCancelled} {
+		op := &Op{ID: 1, Status: status}
+		s.attachLive(op)
+		over := status == StatusOK || status == StatusFailed || status == StatusPartial || status == StatusCancelled
+		if (op.BytesTotal == 0) != over {
+			t.Errorf("%s: bytes_total %d", status, op.BytesTotal)
+		}
+	}
+}

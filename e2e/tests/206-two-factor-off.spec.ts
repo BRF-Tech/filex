@@ -1,7 +1,7 @@
-import { createHmac } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { ADMIN_PASSWORD, loginAs, openSignedIn } from '../helpers/auth';
 import { dropStorageByName, newAuthedRequest, seedLocalStorage } from '../helpers/seed';
+import { codeFor } from '../helpers/totp';
 
 /**
  * Two-factor authentication turned off, on the screens a person has: their own
@@ -10,16 +10,6 @@ import { dropStorageByName, newAuthedRequest, seedLocalStorage } from '../helper
  * their authenticator (#207).
  */
 const PASSWORD = 'TwoFactor!2026';
-
-function codeFor(secret: string): string {
-  const bits = [...secret].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
-  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
-  const at = Buffer.alloc(8);
-  at.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
-  const mac = createHmac('sha1', key).update(at).digest();
-  const o = mac[19] & 15;
-  return String((mac.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
-}
 
 async function openSecurity(page: Page) {
   await page.goto('/drive/home?settings=1');

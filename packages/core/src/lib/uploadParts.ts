@@ -12,16 +12,20 @@
  *    where the file stands before it sends again: a part can fail after its
  *    bytes landed (the answer was lost), and re-sending is merely slow while
  *    assuming success is wrong.
- *  - **Retried, but not for ever.** A dropped body (400 SHORT_CHUNK), a
+ *  - **Retried, but not for ever.** A dropped body (400 SHORT_CHUNK), one that
+ *    arrived damaged (400 CHECKSUM_MISMATCH), a
  *    conflict (409) and a server's 5xx are tried again, four times with a
  *    growing pause; a refusal (403, 404, 413) will not become true by being
  *    repeated, and ends the upload.
- *  - **One part in memory.** Safari can receive the whole response yet never
- *    finish a PUT whose body is a disk-backed File slice, so each part is
- *    read into memory once per retry group (`read`), and only that part.
+ *  - **Two parts in memory, never more.** Safari can receive the whole
+ *    response yet never finish a PUT whose body is a disk-backed File slice,
+ *    so each part is read into memory once per retry group (`read`). The part
+ *    after it is read and hashed while it travels, so that a digest never
+ *    holds the upload up; where no digest is made, one part at a time.
  */
 import { noteRequestFailed, noteRequestSucceeded } from './connection';
 import { networkFailure, requestFailure, wordsIn } from './errorWords';
+import { canDigest, declaredDigest } from './partDigest';
 
 /** What a part's answer says. */
 export interface PartAnswer {
@@ -40,8 +44,9 @@ export interface PartLoop {
   acked: number;
   /** The bytes [start, end) of the file, as one part's body. */
   read(start: number, end: number): Promise<Blob>;
-  /** Sends one part; resolves with the offset the server answered. */
-  put(blob: Blob, start: number, end: number): Promise<number>;
+  /** Sends one part; resolves with the offset the server answered. `digest`
+   *  is what to declare about its bytes (lib/partDigest `withDigest`). */
+  put(blob: Blob, start: number, end: number, digest: string): Promise<number>;
   /** Where the file stands on the server now. */
   status(): Promise<{ offset?: number }>;
   /** True once the person gave up: the loop stops with an AbortError. */
@@ -66,14 +71,37 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** A part ready to send: its bytes, and what to declare about them. */
+interface ReadyPart {
+  start: number;
+  bytes: Promise<{ blob: Blob; digest: string }>;
+}
+
+function getReady(o: PartLoop, start: number): ReadyPart {
+  const bytes = o
+    .read(start, Math.min(start + o.chunkSize, o.total))
+    .then(async (blob) => ({ blob, digest: await declaredDigest(blob) }));
+  // Its failure is heard when its turn comes (or never, if the upload ended).
+  bytes.catch(() => undefined);
+  return { start, bytes };
+}
+
 /** Sends every part from `acked` to the end; resolves with the final offset. */
 export async function sendParts(o: PartLoop): Promise<number> {
   let acked = o.acked;
+  let ahead: ReadyPart | null = null;
   while (acked < o.total) {
     abortIf(o.cancelled);
     const end = Math.min(acked + o.chunkSize, o.total);
-    const blob = await o.read(acked, end);
+    if (ahead && ahead.start !== acked) {
+      // The grid moved. A source is read by one call at a time.
+      await ahead.bytes.catch(() => undefined);
+      ahead = null;
+    }
+    const { blob, digest } = await (ahead ?? getReady(o, acked)).bytes;
     abortIf(o.cancelled);
+    // Without a digest to make there is nothing to do beside the transfer.
+    ahead = end < o.total && canDigest() ? getReady(o, end) : null;
 
     let next = -1;
     let lastErr: Error | null = null;
@@ -101,7 +129,7 @@ export async function sendParts(o: PartLoop): Promise<number> {
       }
       try {
         abortIf(o.cancelled);
-        next = await o.put(blob, acked, end);
+        next = await o.put(blob, acked, end, digest);
         break;
       } catch (err) {
         const e = err instanceof Error ? err : new Error(String(err));

@@ -4,6 +4,7 @@
 //
 //	GET   /api/files/quota/me                            (auth)
 //	GET   /api/files/quota/storages                      (auth, quota_storages.go)
+//	GET   /api/admin/quota/breakdown, …/quota/uploads    (admin, quota_breakdown.go)
 //	GET   /api/admin/users/{id}/quota                    (admin)
 //	POST  /api/admin/users/{id}/quota                    (admin)
 //	PATCH /api/admin/users/{id}/quota                    (admin)
@@ -55,6 +56,14 @@ type Quota struct {
 	// Lazy says when a storage's catalogue — and so its usage figure — covers
 	// only part of it (docs/LAZY-CATALOGUE.md). nil: a figure is a figure.
 	Lazy LazyCatalogue
+
+	// breakdown memoises what fills a quota, per tenant (0: the whole server).
+	breakdown breakdownCaches
+	// Uploads are the staged uploads the open-uploads list is about, and
+	// SweepEvery how often an idle one is looked for (AttachUploads). nil:
+	// this server has none.
+	Uploads    *StagedUpload
+	SweepEvery time.Duration
 }
 
 // AttachLazy wires the catalogue-coverage source.
@@ -64,8 +73,9 @@ func (h *Quota) AttachLazy(l LazyCatalogue) { h.Lazy = l }
 func NewQuota(svc *quota.Service, store db.Store) *Quota {
 	return &Quota{
 		Service: svc, Store: store,
-		usage:   newStorageUsageCache(storageUsageTTL),
-		tenants: memcache.New[tenantUsageKey, quota.TenantSnapshot](memcache.Options{TTL: tenantUsageTTL}),
+		usage:     newStorageUsageCache(storageUsageTTL),
+		breakdown: newBreakdownCaches(),
+		tenants:   memcache.New[tenantUsageKey, quota.TenantSnapshot](memcache.Options{TTL: tenantUsageTTL}),
 	}
 }
 

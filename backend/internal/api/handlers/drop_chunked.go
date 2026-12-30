@@ -552,6 +552,9 @@ func (h *Drop) writePartState(w http.ResponseWriter, f dropPart, m *staging.Mani
 // (`code: SHORT_CHUNK`, as the staged protocol says it), a full disk is the
 // storage's, and nothing the staging says about itself reaches the visitor.
 func (h *Drop) partRefused(w http.ResponseWriter, r *http.Request, err error) {
+	if h.refuseChecksum(w, r, http.StatusBadRequest, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, staging.ErrNotFound), errors.Is(err, staging.ErrBadID):
 		h.refuse(w, r, http.StatusNotFound, map[string]any{"error": "not_found"})

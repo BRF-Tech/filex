@@ -79,7 +79,25 @@ func (h *Users) List(w http.ResponseWriter, r *http.Request) {
 		users = kept
 	}
 	withEmailChanges(r.Context(), h.Store, users)
+	h.withTwoFactor(r.Context(), users...)
 	writeJSON(w, http.StatusOK, users)
+}
+
+// withTwoFactor fills in the two-factor state of the accounts an administrator
+// is shown. Roles that cannot be read leave it out: an account is not called
+// "off" because the server does not know.
+func (h *Users) withTwoFactor(ctx context.Context, users ...*model.User) {
+	for _, u := range users {
+		if u == nil {
+			continue
+		}
+		state, err := auth.TwoFactorState(ctx, h.Store, u)
+		if err != nil {
+			slog.Warn("users: could not read what the roles require", slog.String("err", err.Error()))
+			return
+		}
+		u.TwoFactor = state
+	}
 }
 
 // tenantGate resolves the target user and reports whether the caller may act
@@ -135,6 +153,7 @@ func (h *Users) Get(w http.ResponseWriter, r *http.Request) {
 	for _, i := range bound {
 		u.LinkedBy = append(u.LinkedBy, i.Provider)
 	}
+	h.withTwoFactor(r.Context(), u)
 	writeJSON(w, http.StatusOK, u)
 }
 

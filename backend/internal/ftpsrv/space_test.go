@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/diskfree"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
@@ -56,7 +55,7 @@ func avblSession(t *testing.T, names ...string) (*fs, diskfree.Usage) {
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
-	hash, err := authlocal.HashPassword("FtpPass!1")
+	hash, err := dbtest.HashPassword("FtpPass!1")
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

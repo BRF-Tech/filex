@@ -52,6 +52,7 @@ import {
   MAX_RUN_CHARS,
   measureJobs,
   measureTimes,
+  scaleTimes,
   median,
   MODEL_TOLERANCE_MIN,
   modelAgainstJobs,
@@ -737,6 +738,11 @@ describe('times: what a run measured, per test file and per package', () => {
     ]);
     expect(MODEL_TOLERANCE_MIN).toBe(1);
     expect(modelMisfits(rows, 35).map((r: { job: string }) => r.job)).toEqual(['big-1 (run 2)', 'big-2 (run 1)']);
+  });
+
+  it("turns another machine's seconds into the runner's, and leaves the counts alone (times --scale)", () => {
+    const got = { files: { './internal/big': { 'a_test.go': [20, 2] } }, packages: { './internal/db': 10.1 }, logs: 2, skipped: [], unknownTests: {} };
+    expect(scaleTimes(got, 1.5)).toEqual({ ...got, files: { './internal/big': { 'a_test.go': [30, 2] } }, packages: { './internal/db': 15.2 } });
   });
 
   it('rebalance cuts the units from the times: every file placed, the rest the lightest', () => {

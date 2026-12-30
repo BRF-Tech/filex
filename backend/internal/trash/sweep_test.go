@@ -40,6 +40,7 @@ const fullBatch = 501
 func sweepFixture(t *testing.T) (*sql.DB, db.Store, int64) {
 	t.Helper()
 	conn, store := dbtest.NewTestDB(t)
+	dbtest.NoProtection(t, store)
 	st, err := store.CreateStorage(context.Background(), &model.Storage{
 		Name: "s", Driver: "local", MountPath: "s", Enabled: true, ConfigJSON: []byte(`{}`),
 	})

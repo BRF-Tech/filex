@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"mime/multipart"
 	"net/http"
 	"os"
 	"path"
@@ -20,11 +19,13 @@ import (
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
@@ -360,7 +361,8 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 	}
 	// …and the new name must not make downloadable what is not where it is:
 	// a role's rule on a path or a name is about the bytes (downloadLift).
-	if refuseDownloadLift(w, r, h.ACL, h.Store, h.StorageResolver, current.ID, srcRel, current.ID, path.Join(path.Dir(srcRel), body.Name)) {
+	if refuseDownloadLift(w, r, h.ACL, h.Store, h.StorageResolver, current.ID, srcRel, current.ID, path.Join(path.Dir(srcRel), body.Name)) ||
+		refuseLanding(w, r, h.ACL, h.Store, h.StorageResolver, current.ID, srcRel, current.ID, path.Join(path.Dir(srcRel), body.Name), false, perm.FilesRename) {
 		return
 	}
 
@@ -595,7 +597,8 @@ func (h *Manager) vfMove(w http.ResponseWriter, r *http.Request) {
 		if srcRel == "" || pathHasDotDot(srcRel) || !aclCanID(r.Context(), h.ACL, h.Store, current.ID, srcRel, perm.FilesMove).ok {
 			continue
 		}
-		if refuseDownloadLift(w, r, h.ACL, h.Store, h.StorageResolver, current.ID, srcRel, current.ID, path.Join(destRel, path.Base(srcRel))) {
+		if refuseDownloadLift(w, r, h.ACL, h.Store, h.StorageResolver, current.ID, srcRel, current.ID, path.Join(destRel, path.Base(srcRel))) ||
+			refuseLanding(w, r, h.ACL, h.Store, h.StorageResolver, current.ID, srcRel, current.ID, path.Join(destRel, path.Base(srcRel)), false, perm.FilesMove) {
 			return
 		}
 	}
@@ -719,6 +722,18 @@ func (h *Manager) vfDelete(w http.ResponseWriter, r *http.Request) {
 	for _, it := range body.Items {
 		_, srcRel := splitAdapterPath(it.Path)
 		if gate(w, r, h.ACL, current.ID, writegate.Writes(srcRel).As(syspath.DropWorkCopy)) {
+			return
+		}
+	}
+	// What is in a folder goes with it: asked over the whole batch before
+	// anything is deleted (landing_rule.go). A path, or an item, the loop
+	// below refuses is left to it.
+	for _, it := range body.Items {
+		_, srcRel := splitAdapterPath(it.Path)
+		if srcRel == "" || pathHasDotDot(srcRel) || !aclCanID(r.Context(), h.ACL, h.Store, current.ID, srcRel, perm.FilesDelete).ok {
+			continue
+		}
+		if refuseRemoval(w, r, h.ACL, h.Store, h.StorageResolver, current.ID, srcRel) {
 			return
 		}
 	}
@@ -991,14 +1006,26 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 	// would leave some of its files there.
 	ask := h.uploadAsk(r.Context(), current)
 	for i, fh := range files {
-		head, err := partHead(fh)
+		part, err := fh.Open()
 		if err != nil {
 			writeInternal(w, r, "open part", err)
 			return
 		}
-		if refuseUpload(w, r, uploadRefusal(r.Context(), h.Store, ask, current.ID, path.Join(destRel, names[i]), head)) {
+		refusal := contentRefusal(r.Context(), h.Store, ask, drv, current.ID, path.Join(destRel, names[i]), part)
+		_ = part.Close()
+		if refuseUpload(w, r, refusal) {
 			return
 		}
+	}
+
+	// What the client declared about its bytes, over the whole batch, before
+	// anything is made or written.
+	sums, err := verifyDeclaredParts(r.MultipartForm, files)
+	if err != nil {
+		if !refuseChecksum(w, r, http.StatusUnprocessableEntity, err) {
+			writeInternal(w, r, "upload: checksum", err)
+		}
+		return
 	}
 
 	// ⚠ ENSURE rather than look up: a destination whose directories have no
@@ -1080,12 +1107,16 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 		// `expect` is asked after every other refusal and in the file's turn:
 		// no save slips between the check and the bytes.
 		done, err := writehook.Overwrite(guardCtx, current.ID, fullRel,
-			expectStill(h.Store, h.StorageResolver, current.ID, fullRel, expect))
+			expectStill(h.Store, h.StorageResolver, current.ID, fullRel, expect),
+			keyStill(h.Store, ask, drv, current.ID, fullRel, r.FormValue(uploadKeyParam)))
 		defer done() // every way out; the next file does not wait for it
 		if err != nil {
 			_ = src.Close()
 			if errors.Is(err, errChanged) {
 				writePreconditionFailed(w)
+				return
+			}
+			if refuseKeyStill(w, r, err) {
 				return
 			}
 			writeSnapshotFailed(w, r, "upload: snapshot", err,
@@ -1094,12 +1125,14 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Asked again: the files before this one took their time.
-		if refuseUpload(w, r, uploadRefusal(r.Context(), h.Store, h.uploadAsk(r.Context(), current), current.ID, fullRel, sniff[:n])) {
+		if refuseUpload(w, r, contentRefusal(r.Context(), h.Store, h.uploadAsk(r.Context(), current), drv, current.ID, fullRel, src)) {
 			_ = src.Close()
 			return
 		}
 		started := time.Now()
-		if err := wr.Write(r.Context(), fullRel, src, fh.Size); err != nil {
+		// This file's own context, for its row: it carries its checksum.
+		wctx, err := filesum.Write(r.Context(), wr, fullRel, filesum.Verified(src, sums[i], fh.Size), fh.Size)
+		if err != nil {
 			_ = src.Close()
 			// Before this, a failed write logged only
 			// method=POST path=/api/files/manager status=500 -- no storage, no
@@ -1143,7 +1176,7 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 			// What landed — never `existing.Etag`, the etag of the file this
 			// upload just replaced (see storage.Landed).
 			size, etag, mtime := storage.Landed(r.Context(), drv, fullRel, fh.Size)
-			_ = h.Store.UpdateNodeMeta(r.Context(), existing.ID, size, mime, etag, mtime)
+			_ = h.Store.UpdateNodeMeta(wctx, existing.ID, size, mime, etag, mtime)
 			// Refresh the row pointer so the index entry carries the
 			// new size/mime — IndexNode keys off node fields.
 			if fresh, _ := h.Store.GetNode(r.Context(), existing.ID); fresh != nil {
@@ -1175,7 +1208,7 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 			BackendMtime: &mtime,
 			SyncState:    model.SyncStateSynced,
 		}
-		if created, err := h.Store.CreateNode(r.Context(), n2); err != nil {
+		if created, err := h.Store.CreateNode(wctx, n2); err != nil {
 			slog.Warn("manager: upload db create",
 				slog.String("path", clean),
 				slog.String("err", err.Error()))
@@ -1191,21 +1224,6 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 	// Live: new/updated files in this directory.
 	emitFolderChange(current.ID, destRel, realtime.ChangeEvent{Action: "upload"})
 	h.vfIndex(w, r, current, destRel, storageNames, false)
-}
-
-// partHead is the first bytes of an uploaded file, enough to tell ciphertext.
-func partHead(fh *multipart.FileHeader) ([]byte, error) {
-	f, err := fh.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	head := make([]byte, len(e2e.MagicPrefix))
-	n, err := io.ReadFull(f, head)
-	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		return nil, err
-	}
-	return head[:n], nil
 }
 
 // resolveAdapterDir is the shared first half of every mutation: split
@@ -1739,11 +1757,19 @@ func (h *Manager) ingestFile(ctx context.Context, st *model.Storage, destRel, fi
 	}
 	defer done()
 	// The caller asked about the folder before the bytes came.
-	if err := uploadRefusal(ctx, h.Store, h.uploadAsk(ctx, st), st.ID, fullRel, sniff[:n]); err != nil {
+	if s, ok := body.(io.ReadSeeker); ok {
+		err = contentRefusal(ctx, h.Store, h.uploadAsk(ctx, st), drv, st.ID, fullRel, s)
+	} else {
+		held, letGo := context.WithCancel(ctx)
+		defer letGo()
+		body, err = plaindoor.Door{Store: h.Store, Resolve: h.StorageResolver}.Take(held, st.ID, fullRel, body)
+	}
+	if err != nil {
 		return nil, err
 	}
 	started := time.Now()
-	if err := wr.Write(ctx, fullRel, body, size); err != nil {
+	ctx, err = filesum.Write(ctx, wr, fullRel, body, size)
+	if err != nil {
 		return nil, err
 	}
 	throughput.Observe(st.ID, throughput.Write, size, time.Since(started))

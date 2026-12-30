@@ -80,6 +80,10 @@ export interface ProtectionAntivirus {
 }
 
 export interface ProtectionSettings {
+  /** The protection period in days, 0 = off: until it is over nothing deleted
+   *  or replaced goes for good. Absent on a server from before it. */
+  recovery_days?: number;
+  recovery_days_choices?: number[];
   /** Days a soft-deleted node survives in the trash before the purge job
    *  hard-deletes it. Backend floor is 1 (values <= 0 fall back to 30). */
   trash_retention_days: number;
@@ -147,9 +151,13 @@ export interface ProtectionDamagedFile {
   found: string;
   found_at: string;
   checked_at: string;
+  /** A kept version that can be restored; absent when there is none. `same`:
+   *  its recorded SHA-256 is the one the file should have. */
+  version?: { version_n: number; created_at: string; same: boolean };
 }
 
 export interface ProtectionPatch {
+  recovery_days?: number;
   trash_retention_days?: number;
   versions_keep_n?: number;
   share_max_ttl_days?: number;

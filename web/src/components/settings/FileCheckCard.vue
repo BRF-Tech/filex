@@ -87,10 +87,11 @@ const counts = computed(() =>
 );
 
 const columns = computed<DataColumn<ProtectionDamagedFile>[]>(() => [
-  { id: 'name', label: t('protection.fileCheck.colFile'), sortable: true, width: 260 },
-  { id: 'storage', label: t('protection.fileCheck.colStorage'), sortable: true, width: 130 },
-  { id: 'size', label: t('protection.fileCheck.colSize'), sortable: true, align: 'right', width: 100 },
-  { id: 'found_at', label: t('protection.fileCheck.colFound'), sortable: true, width: 130 },
+  { id: 'name', label: t('protection.fileCheck.colFile'), sortable: true, width: 180 },
+  { id: 'storage', label: t('protection.fileCheck.colStorage'), sortable: true, width: 90 },
+  { id: 'size', label: t('protection.fileCheck.colSize'), sortable: true, align: 'right', width: 70 },
+  { id: 'found_at', label: t('protection.fileCheck.colFound'), sortable: true, width: 100 },
+  { id: 'version', label: t('protection.fileCheck.colVersion'), width: 160 },
 ]);
 </script>
 
@@ -174,9 +175,23 @@ const columns = computed<DataColumn<ProtectionDamagedFile>[]>(() => [
           <span class="tabular-nums whitespace-nowrap">{{ formatBytes(row.size, locale) }}</span>
         </template>
         <template #cell-found_at="{ row }">
-          <span class="whitespace-nowrap" :title="formatDateFull(row.found_at, locale)">{{
+          <span :title="formatDateFull(row.found_at, locale)">{{
             formatRelative(row.found_at, locale)
           }}</span>
+        </template>
+        <template #cell-version="{ row }">
+          <template v-if="row.version">
+            <span :title="formatDateFull(row.version.created_at, locale)">{{
+              t('protection.fileCheck.version', {
+                n: row.version.version_n,
+                when: formatRelative(row.version.created_at, locale),
+              })
+            }}</span>
+            <span class="tbl-sub">{{
+              t(row.version.same ? 'protection.fileCheck.versionSame' : 'protection.fileCheck.versionOlder')
+            }}</span>
+          </template>
+          <span v-else class="text-zinc-500 dark:text-zinc-400">{{ t('protection.fileCheck.versionNone') }}</span>
         </template>
       </DataTable>
     </div>

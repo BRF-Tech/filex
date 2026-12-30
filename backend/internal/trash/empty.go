@@ -29,6 +29,9 @@ type EmptyJob struct {
 	// single-tenant install, the supertenant, the platform), otherwise the
 	// caller's tenant's storages — and an empty, non-nil slice is none.
 	Reach []int64
+	// Override: the run also takes what the protection period still holds
+	// (protected.go). The platform's operator asked for it, with a reason.
+	Override bool
 }
 
 // ErrNotStarted is RunEmpty's answer when `started` declined: the run was
@@ -106,13 +109,13 @@ func (l *sweepLock) acquire(ctx context.Context) error {
 func (l *sweepLock) release() { <-l.ch }
 
 // Tally counts what the job will walk: the rows in its scope deleted before
-// its cutoff, and the bytes their files hold. One grouped read; the same
+// its cutoff and out of the protection period (bound), and the bytes their files hold. One grouped read; the same
 // reaches() the sweep asks decides what is counted.
 func (s *Service) Tally(ctx context.Context, job EmptyJob) (int, int64, error) {
 	if s == nil || s.Store == nil {
 		return 0, 0, errors.New("trash: service not initialised")
 	}
-	per, err := s.Store.CountTrashedExpired(ctx, job.Before)
+	per, err := s.Store.CountTrashedExpired(ctx, s.bound(ctx, job))
 	if err != nil {
 		return 0, 0, fmt.Errorf("trash: count: %w", err)
 	}
@@ -146,5 +149,5 @@ func (s *Service) RunEmpty(ctx context.Context, job EmptyJob, started func() boo
 	if started != nil && !started() {
 		return PurgeResult{}, ErrNotStarted
 	}
-	return s.purgeOlderThan(ctx, job.Before, job.scope(), progress)
+	return s.purgeOlderThan(ctx, s.bound(ctx, job), job.scope(), progress)
 }

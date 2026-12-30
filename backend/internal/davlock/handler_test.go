@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -366,4 +367,88 @@ func TestAFileReadInTheSecondItWasSavedIsReadAgain(t *testing.T) {
 		t.Fatalf("Last-Modified stays %s", settled)
 	}
 	c.want(http.StatusNotModified, http.MethodGet, "/a.txt", "", "If-Modified-Since", settled)
+}
+
+// macOS renames over a file without the header (RFC 4918 §10.6).
+func TestAMoveReplacesUnlessItIsToldNotTo(t *testing.T) {
+	c := newClient(t, webdav.NewMemFS(), filelock.NewMemory())
+	c.want(http.StatusCreated, http.MethodPut, "/new", "new")
+	c.want(http.StatusCreated, http.MethodPut, "/doc", "old")
+	c.want(http.StatusPreconditionFailed, "MOVE", "/new", "", "Destination", "/dav/doc", "Overwrite", "F")
+	c.want(http.StatusNoContent, "MOVE", "/new", "", "Destination", "/dav/doc")
+	if got := c.do(http.MethodGet, "/doc", "").Body.String(); got != "new" {
+		t.Errorf("it holds %q", got)
+	}
+}
+
+// slowMkdir holds every Mkdir until gate is closed; begun says one is running.
+type slowMkdir struct {
+	webdav.FileSystem
+	begun chan struct{}
+	gate  chan struct{}
+	once  sync.Once
+}
+
+func (f *slowMkdir) Mkdir(ctx context.Context, name string, perm os.FileMode) error {
+	f.once.Do(func() { close(f.begun) })
+	<-f.gate
+	return f.FileSystem.Mkdir(ctx, name, perm)
+}
+
+// A program that copies files side by side makes their folder once for each:
+// rclone sends as many MKCOLs of one new folder as it copies files into it.
+// The second waits for the first and hears that the folder is there; it got a
+// 423, which says that somebody has locked it, and the file was not copied.
+func TestTwoRequestsMakeTheSameFolder(t *testing.T) {
+	fs := &slowMkdir{FileSystem: webdav.NewMemFS(), begun: make(chan struct{}), gate: make(chan struct{})}
+	c := newClient(t, fs, filelock.NewMemory())
+	codes := make(chan int, 3)
+	mk := func() { codes <- c.do("MKCOL", "/new", "").Code }
+	go mk()
+	<-fs.begun
+	go mk()
+	go mk()
+	select {
+	case code := <-codes:
+		t.Fatalf("a second MKCOL answered %d while the first was running", code)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(fs.gate)
+	got := map[int]int{}
+	for range 3 {
+		got[<-codes]++
+	}
+	if got[http.StatusCreated] != 1 || got[http.StatusMethodNotAllowed] != 2 {
+		t.Fatalf("answers = %v, want one 201 and two 405", got)
+	}
+	if n := c.h.Locks.Running(); n != 0 {
+		t.Fatalf("%d holds left", n)
+	}
+}
+
+// A lock somebody took is still a 423 at once, and a client that hangs up does
+// not go on waiting.
+func TestAFolderSomebodyLockedIsNotWaitedFor(t *testing.T) {
+	c := newClient(t, webdav.NewMemFS(), filelock.NewMemory())
+	c.lock("/new")
+	began := time.Now()
+	c.want(http.StatusLocked, "MKCOL", "/new", "")
+	if d := time.Since(began); d > 2*time.Second {
+		t.Fatalf("answered after %s", d)
+	}
+
+	fs := &slowMkdir{FileSystem: webdav.NewMemFS(), begun: make(chan struct{}), gate: make(chan struct{})}
+	c = newClient(t, fs, filelock.NewMemory())
+	first := make(chan struct{})
+	go func() { defer close(first); c.do("MKCOL", "/new", "") }()
+	<-fs.begun
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w := httptest.NewRecorder()
+	c.h.ServeHTTP(w, httptest.NewRequest("MKCOL", "/dav/new", nil).WithContext(ctx))
+	if w.Code != http.StatusLocked {
+		t.Fatalf("after the client hung up = %d, want 423", w.Code)
+	}
+	close(fs.gate)
+	<-first
 }

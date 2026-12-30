@@ -61,10 +61,14 @@ const WORDS = new Map<string, ThumbNoteWords>();
 
 /** The note of a file that has no thumbnail, or null. */
 export function thumbNoteOf(
-  node: Pick<FileNode, 'type' | 'thumb_note' | 'thumb_url'> | null | undefined,
+  node: Pick<FileNode, 'type' | 'thumb_note' | 'thumb_url' | 'plaintext'> | null | undefined,
 ): ThumbNote | null {
   if (!node || node.type !== 'file' || node.thumb_url) return null;
   const n = node.thumb_note;
+  // #630 - the server draws nothing for a file of an encrypted folder and notes
+  // it `encrypted`. A file there that is NOT encrypted must not wear a padlock
+  // beside the badge that says so (lib/plaintextRow).
+  if (n === 'encrypted' && node.plaintext === true) return null;
   return n && (THUMB_NOTES as readonly string[]).includes(n) ? n : null;
 }
 
@@ -75,7 +79,7 @@ export function thumbNoteOf(
  * scans the source for them and skips anything computed.
  */
 export function thumbNoteWords(
-  node: Pick<FileNode, 'type' | 'thumb_note' | 'thumb_url'> | null | undefined,
+  node: Pick<FileNode, 'type' | 'thumb_note' | 'thumb_url' | 'plaintext'> | null | undefined,
   host: ThumbNoteHost,
 ): ThumbNoteWords | null {
   const note = thumbNoteOf(node);

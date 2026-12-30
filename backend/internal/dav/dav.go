@@ -42,6 +42,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/basepath"
 	"github.com/brf-tech/filex/backend/internal/clientip"
 	"github.com/brf-tech/filex/backend/internal/davlock"
+	"github.com/brf-tech/filex/backend/internal/davlogin"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
@@ -225,8 +226,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, unavailText, http.StatusServiceUnavailable)
 			return
 		}
-		w.Header().Set("WWW-Authenticate", `Basic realm="`+h.cfg.Realm+`", charset="UTF-8"`)
-		http.Error(w, "authentication required", http.StatusUnauthorized)
+		davlogin.Refuse(w, r, h.cfg.Realm, "authentication required")
 		return
 	}
 
@@ -520,6 +520,11 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 	if status, msg := h.gateWrite(ctx, p, st, rel, r.Method, false); status != 0 {
 		return status, msg
 	}
+	if r.Method == http.MethodDelete {
+		if status, msg := h.gateRemoved(ctx, p, st, rel); status != 0 {
+			return status, msg
+		}
+	}
 
 	// ⚠⚠ The quota, which /dav did not enforce at all until 2026-08-16. Every
 	// write surface asks it before the bytes land: the manager and the staged
@@ -660,7 +665,7 @@ func (h *Handler) preGate(r *http.Request, p *principal) (int, string) {
 		}
 		// Either one puts the source's bytes at the destination: not where
 		// they would become downloadable while they are not where they are.
-		if status, msg := h.gateDownloadLift(ctx, p, st, rel, dst, drel); status != 0 {
+		if status, msg := h.gateCarried(ctx, p, r.Method, st, rel, dst, drel, r.Header.Get("Overwrite") != "F"); status != 0 {
 			return status, msg
 		}
 	}
@@ -743,13 +748,18 @@ func (h *Handler) newNameRefused(ctx context.Context, st *model.Storage, rel str
 	return err
 }
 
-// gateDownloadLift refuses a COPY or a MOVE that would put bytes the caller
+// gateCarried refuses a COPY or a MOVE that would put bytes the caller
 // may not download where they could: files.download refused on the source -
 // on a folder, on any file below it - and allowed at the same place under the
 // destination (protoperm.TreeDownloadLifted). Without it a role's part that
 // refuses files.download on a path or a name is undone by copying the file,
 // or renaming it, to a path the part does not name.
-func (h *Handler) gateDownloadLift(ctx context.Context, p *principal, st *model.Storage, rel string, dst *model.Storage, drel string) (int, string) {
+//
+// It refuses as well a folder that would put a file where the caller may not
+// write one (protoperm.TreeLandingRefused); the two paths themselves are the
+// pre-gate's. A COPY is refused whole here, before its first file, rather than
+// at the file the FileSystem would stop at.
+func (h *Handler) gateCarried(ctx context.Context, p *principal, method string, st *model.Storage, rel string, dst *model.Storage, drel string, replaces bool) (int, string) {
 	srcSet, err := p.ACL(ctx, st)
 	if err != nil || srcSet == nil {
 		return http.StatusServiceUnavailable, unavailText
@@ -770,6 +780,42 @@ func (h *Handler) gateDownloadLift(ctx context.Context, p *principal, st *model.
 	}
 	if lifted {
 		return http.StatusForbidden, lacksPermission(perm.FilesDownload)
+	}
+	copied, needs := method == "COPY", []perm.Perm{perm.FilesCreate}
+	if !copied {
+		needs = perm.RelocateNeeds(st.ID, rel, dst.ID, drel)
+	}
+	kept, err := protoperm.TreeLandingRefused(ctx, drv, srcSet, rel, dstSet, drel, copied, needs...)
+	if err != nil {
+		return http.StatusInternalServerError, "could not list the source folder"
+	}
+	if kept.Refused() {
+		return lacksAt(ctx, kept.Set, kept.At, kept.Lacks)
+	}
+	if !replaces {
+		return 0, ""
+	}
+	// Overwrite: T deletes the folder that has the name, and what is in it.
+	return h.gateRemoved(ctx, p, dst, drel)
+}
+
+// gateRemoved refuses to delete the folder rel for an account that may not
+// delete something in it (protoperm.TreeRefused); rel itself is gateWrite's.
+func (h *Handler) gateRemoved(ctx context.Context, p *principal, st *model.Storage, rel string) (int, string) {
+	set, err := p.ACL(ctx, st)
+	if err != nil || set == nil {
+		return http.StatusServiceUnavailable, unavailText
+	}
+	drv, err := h.cfg.Resolver(st.ID)
+	if err != nil {
+		return http.StatusInternalServerError, "storage driver unavailable"
+	}
+	kept, err := protoperm.TreeRefused(ctx, drv, set, rel, perm.FilesDelete)
+	if err != nil {
+		return http.StatusInternalServerError, "could not list the folder"
+	}
+	if kept.Refused() {
+		return lacksAt(ctx, kept.Set, kept.At, kept.Lacks)
 	}
 	return 0, ""
 }

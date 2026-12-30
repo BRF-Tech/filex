@@ -24,6 +24,7 @@ import {
   encryptFile,
   escrowKeyId,
   finishRekey,
+  keyIdSlot,
   importEscrowPrivateKey,
   parseMarker,
   passwordChangeNeedsRekey,
@@ -272,4 +273,22 @@ describe('re-keying a folder from before v0.31 (the key IS the password)', () =>
     const start = await startRekey(wire(a.marker), { password: OLD }, NEW);
     await expect(rewrapFileKey(alien, start.previous, start.fmk)).rejects.toBeInstanceOf(E2eDecryptError);
   }, SLOW);
+});
+
+// Programs that save into the folder without looking at it (`filex mount`) tell
+// a new folder key from a new password by it. The values are the ones the Go
+// side is tested with (backend/internal/e2e/keyid_test.go).
+describe('the id of the folder key', () => {
+  it('is what filex on a computer computes', async () => {
+    const key = Uint8Array.from({ length: 32 }, (_, i) => i);
+    expect(await keyIdSlot(key, 'verify')).toEqual({ id: 'wRwPEc4SqpU', of: 'oS3Tp_0yA6Q' });
+  });
+
+  it('stays when only the password changes, and says which password wrote it', async () => {
+    const made = await createEncryptedFolder('first password');
+    const next = await changePassword(made.marker, { password: 'first password' }, 'second password');
+    expect(made.marker.key_id?.id).toBeTruthy();
+    expect(next.key_id?.id).toBe(made.marker.key_id?.id);
+    expect(next.key_id?.of).not.toBe(made.marker.key_id?.of);
+  });
 });

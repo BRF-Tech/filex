@@ -75,6 +75,9 @@ type LockHolder struct {
 	PID   int       `json:"pid"`
 	Exe   string    `json:"exe,omitempty"`
 	Since time.Time `json:"since"`
+	// Shares: the holder lets go of the pair's folder between its steps
+	// (Store.lockWork). A filex from before that says nothing.
+	Shares bool `json:"shares,omitempty"`
 }
 
 // String is "process 1234, C:\…\filex.exe", or "" when nothing is known.
@@ -149,6 +152,46 @@ func (s *Store) LockPair(id string) (*PairLock, error) {
 	return l, nil
 }
 
+// HoldFile locks the file at path, made when it is missing, until release or
+// the end of this process, however it ends. One another process holds is
+// ErrPairBusy. A file system that cannot lock is no error: held is false then.
+func HoldFile(path string) (release func(), held bool, err error) {
+	return hold(path, os.O_RDWR|os.O_CREATE, lockFile)
+}
+
+// HoldNew is HoldFile for a file that must not be there yet.
+func HoldNew(path string) (release func(), held bool, err error) {
+	return hold(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, lockFile)
+}
+
+// Look is refused with ErrPairBusy while somebody holds the file at path with
+// HoldFile or HoldNew, and keeps them from it until release. Any number of
+// callers look at once: they do not take each other for the holder. The file
+// is not made.
+func Look(path string) (release func(), held bool, err error) {
+	return hold(path, os.O_RDWR, lockFileShared)
+}
+
+func hold(path string, how int, lock func(*os.File) error) (release func(), held bool, err error) {
+	f, err := os.OpenFile(path, how, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	err = lock(f)
+	if errors.Is(err, errLockUnsupported) {
+		_ = f.Close()
+		return func() {}, false, nil
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, false, err
+	}
+	return func() {
+		_ = unlockFile(f)
+		_ = f.Close()
+	}, true, nil
+}
+
 // Unenforced reports a lock taken on a file system that cannot lock: nothing
 // stops a second engine on this pair.
 func (l *PairLock) Unenforced() bool {
@@ -197,7 +240,7 @@ func (l *PairLock) covers(s *Store, id string) error {
 // already held, and a note that could not be written only makes "busy" less
 // specific.
 func (l *PairLock) writeHolder() {
-	h := LockHolder{PID: os.Getpid(), Since: time.Now().UTC().Truncate(time.Second)}
+	h := LockHolder{PID: os.Getpid(), Since: time.Now().UTC().Truncate(time.Second), Shares: true}
 	if exe, err := os.Executable(); err == nil {
 		h.Exe = exe
 	}

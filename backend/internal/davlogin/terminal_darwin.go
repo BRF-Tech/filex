@@ -11,7 +11,7 @@ import (
 )
 
 // RunInTerminal runs a program that asks for the login on a terminal and
-// nowhere else, as `mount_webdav -i` does, and answers it.
+// nowhere else, as `mount_webdav -i` and mount_smbfs do, and answers it.
 func (l *Login) RunInTerminal(cmd *exec.Cmd) (string, error) {
 	return l.runInTerminal(cmd, openTerminal)
 }

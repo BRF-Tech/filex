@@ -517,14 +517,14 @@ func (h *Share) serveSharedThumb(w http.ResponseWriter, r *http.Request, storage
 	if err != nil || n == nil || n.Type != model.NodeTypeFile {
 		return false
 	}
-	if !h.thumbReady(ctx, n.ID) {
+	if !h.thumbReady(ctx, n) {
 		if size > sharedThumbMaxSource {
 			return false
 		}
 		if err := h.Thumbs.GenerateThumb(ctx, n); err != nil {
 			return false
 		}
-		if !h.thumbReady(ctx, n.ID) {
+		if !h.thumbReady(ctx, n) {
 			return false
 		}
 	}
@@ -543,9 +543,12 @@ func (h *Share) serveSharedThumb(w http.ResponseWriter, r *http.Request, storage
 	return true
 }
 
-func (h *Share) thumbReady(ctx context.Context, nodeID int64) bool {
-	t, err := h.Store.GetThumbnail(ctx, nodeID)
-	return err == nil && t != nil && t.State == "ready"
+// thumbReady: n has a picture, and it is of what the file holds now. ⚠ A visitor
+// may be the first to look at a folder whose files were put back (a rewind) or
+// changed on the storage: the picture there still shows what was replaced.
+func (h *Share) thumbReady(ctx context.Context, n *model.Node) bool {
+	t, err := h.Store.GetThumbnail(ctx, n.ID)
+	return err == nil && t != nil && t.State == "ready" && (t.SourceSig == "" || t.SourceSig == thumb.SourceSig(n))
 }
 
 // zipWarmTimeout bounds a share-creation warm. Generous — a folder share can
@@ -639,7 +642,7 @@ func (h *Share) warmFolderThumbs(node *model.Node) {
 					continue
 				}
 				n, err := h.Store.GetNodeByPath(ctx, storageID, pathkey.Hash(storageID, child))
-				if err != nil || n == nil || n.Type != model.NodeTypeFile || h.thumbReady(ctx, n.ID) {
+				if err != nil || n == nil || n.Type != model.NodeTypeFile || h.thumbReady(ctx, n) {
 					continue
 				}
 				if err := h.Thumbs.GenerateThumb(ctx, n); err == nil {

@@ -2,16 +2,11 @@ package sftpsrv
 
 import (
 	"context"
-	"crypto/md5"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"mime"
 	"os"
-	"path"
-	"strings"
 	"sync"
 	"time"
 
@@ -19,12 +14,12 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
 	"github.com/brf-tech/filex/backend/internal/storage"
-	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // Reading and writing, written for the concurrency the library actually has.
@@ -315,6 +310,7 @@ type writer struct {
 	high    int64 // the highest offset written, i.e. the object's size
 	aborted error
 	closed  bool
+	judged  bool // the first bytes were seen (WriteAt)
 }
 
 func (w *writer) WriteAt(p []byte, off int64) (int, error) {
@@ -322,6 +318,15 @@ func (w *writer) WriteAt(p []byte, off int64) (int, error) {
 	defer w.mu.Unlock()
 	if w.aborted != nil {
 		return 0, w.aborted
+	}
+	// A readable file for an encrypted folder is refused at its first bytes,
+	// not after the whole upload. Close asks again, of the file as it is then.
+	if off == 0 && len(p) >= len(e2e.MagicPrefix) && !w.judged {
+		w.judged = true
+		if err := w.fs.encryptedOnly(w.fs.srv.door().Upload(w.fs.ctx, w.target.Storage.ID, w.target.Rel, p[:len(e2e.MagicPrefix)])); err != nil {
+			w.aborted = err
+			return 0, err
+		}
 	}
 	if off+int64(len(p)) > w.fs.srv.cfg.MaxSpool {
 		w.aborted = fmt.Errorf("sftp: upload exceeds the %d byte limit", w.fs.srv.cfg.MaxSpool)
@@ -363,6 +368,11 @@ func (w *writer) Close() error {
 	}
 
 	ctx := context.WithoutCancel(w.fs.ctx)
+	// Into an encrypted folder only what is encrypted (internal/plaindoor), and
+	// what is at the path stays as it was.
+	if err := w.fs.encryptedOnly(w.fs.srv.door().Whole(ctx, w.target.Storage.ID, w.target.Rel, io.NewSectionReader(w.spool, 0, w.high))); err != nil {
+		return err
+	}
 	// The per-user ceiling, before the bytes reach the storage rather than
 	// after — checking afterwards means the disk already holds what the quota
 	// was meant to prevent.
@@ -371,44 +381,9 @@ func (w *writer) Close() error {
 			return mapStorageErr(err)
 		}
 	}
-	if _, err := w.spool.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-
-	digest := md5.New()
-	body := io.TeeReader(io.LimitReader(w.spool, w.high), digest)
 	writer, _ := w.drv.(storage.Writer)
-	// One writer of a file at a time (writehook.Turn): not between the version
-	// another surface takes of it and that surface's own write.
-	done, err := writehook.Turn(ctx, w.target.Storage.ID, w.target.Rel)
-	if err != nil {
+	if err := w.fs.srv.syncer.StoreUpload(protocolsync.UploadBegan(ctx, w.began), w.target.Storage, writer, w.target.Rel, w.spool, w.high); err != nil {
 		return mapStorageErr(err)
 	}
-	defer done()
-	if err := writer.Write(ctx, w.target.Rel, body, w.high); err != nil {
-		return mapStorageErr(err)
-	}
-
-	// The same bookkeeping every other protocol does — node row, parent chain,
-	// search index, thumbnail, write hook — through the shared syncer rather
-	// than a copy of it.
-	w.fs.srv.syncer.Write(protocolsync.UploadBegan(ctx, w.began), w.target.Storage, w.target.Rel, w.high, mimeOf(w.target.Rel))
-	_ = hex.EncodeToString(digest.Sum(nil))
 	return nil
-}
-
-// mimeOf guesses a content type from the name.
-//
-// SFTP carries none — there is no Content-Type in the protocol — so the
-// extension is all there is. The same guess the WebDAV surface makes, for the
-// same reason: the node row wants one, and "application/octet-stream" for every
-// file uploaded over SFTP would make the explorer show every one of them as an
-// unknown blob.
-func mimeOf(rel string) string {
-	if ext := path.Ext(rel); ext != "" {
-		if ct := mime.TypeByExtension(strings.ToLower(ext)); ct != "" {
-			return ct
-		}
-	}
-	return "application/octet-stream"
 }

@@ -94,6 +94,10 @@ type Handler struct {
 	// presents a token. The library then answers 500, which this may turn into
 	// a 503. ⚠ A request without a token goes on (Session.hold).
 	Unavailable func(ctx context.Context)
+	// OwnDates: FileSystem never shows two versions of a file with the same
+	// second, so its dates go out as they are, the same in a GET as in a
+	// PROPFIND (unsettled).
+	OwnDates bool
 }
 
 // settleWait bounds how long a request may spend asking which locked resources
@@ -108,6 +112,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r = r.Clone(r.Context())
 		r.Header.Set("Timeout", cappedTimeout(r.Header.Get("Timeout")))
 	}
+	if r.Method == "MOVE" && r.Header.Get("Overwrite") == "" {
+		// RFC 4918 §10.6: without the header it is as if T had been sent. The
+		// library takes that for a COPY and not for a MOVE. macOS sends none,
+		// so nothing could be renamed over a file on a Mac: "invalid argument"
+		// (filex-windows-lab run 52397717463).
+		r = r.Clone(r.Context())
+		r.Header.Set("Overwrite", "T")
+	}
 	q := &request{FileSystem: h.FileSystem, h: h, r: r}
 	q.Session = &Session{sys: h.Locks, ctx: r.Context(), place: h.Place, who: h.Holder, storage: q.ownStorage}
 	switch others, err := q.othersInTheWay(); {
@@ -121,7 +133,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, foreignLockText, http.StatusLocked)
 		return
 	}
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+	if !h.OwnDates && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		w = &unsettled{ResponseWriter: w}
 	}
 	(&webdav.Handler{Prefix: h.Prefix, FileSystem: q, LockSystem: q, Logger: h.Logger}).ServeHTTP(w, r)
@@ -386,6 +398,9 @@ func (q *request) Create(now time.Time, details webdav.LockDetails) (string, err
 	if q.r.Method == "LOCK" {
 		token, err := q.Session.Create(now, details)
 		return token, q.asked(err)
+	}
+	if q.r.Method == "MKCOL" {
+		return q.holdInTurn(now, details.Root)
 	}
 	return q.hold(now, details.Root)
 }

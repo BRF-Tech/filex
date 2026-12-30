@@ -263,7 +263,7 @@ func TestConfineDoors_EncryptedFolderDoorsStayInTheRoot(t *testing.T) {
 	f := newStagedFixtureWith(t, withVersions)
 	for _, dir := range []string{"Disari", "Kutu"} {
 		f.stagedAt(t, dir, "a.txt", []byte("one"), false)
-		f.stagedAt(t, dir, "a.txt", []byte("two"), false)
+		f.stagedAt(t, dir, "a.txt", cipherBody("a"), false)
 		f.stagedAt(t, dir, ".filex-e2e.json", []byte(kfConvDone), false)
 		require.Len(t, versionsOf(t, f, dir+"/a.txt"), 1)
 	}
@@ -273,6 +273,7 @@ func TestConfineDoors_EncryptedFolderDoorsStayInTheRoot(t *testing.T) {
 		for _, s := range []struct{ label, route, body string }{
 			{"cleanup", "/api/files/e2e/cleanup", `{"path":"main://Disari","versions":true,"trash":true}`},
 			{"a password change", "/api/files/e2e/password-changed", `{"path":"main://Disari","via":"password"}`},
+			{"an original deleted for good", "/api/files/e2e/purge-original", `{"path":"main://Disari/a.txt","node_id":1,"encrypted":"main://Kutu/a.txt.fxe"}`},
 		} {
 			code, raw := confRaw(t, f.srv.URL, tok, http.MethodPost, s.route, ct, []byte(s.body))
 			assert.Equal(t, http.StatusForbidden, code, "%s (%q): %s", s.label, ct, raw)

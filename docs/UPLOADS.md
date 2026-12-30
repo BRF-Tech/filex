@@ -173,6 +173,16 @@ upload is refused instead of silently replaced, and the next pass keeps both
 versions ([Folder sync](SYNC.md#when-both-sides-change-the-same-file-at-once)).
 An older server ignores the field and writes unconditionally.
 
+### Encrypted folders (`e2e_key`)
+
+An upload into an [end-to-end encrypted folder](E2E-ENCRYPTION.md#uploads-say-which-key)
+can say which folder key its file was encrypted with, in the same two places:
+`e2e_key` is the `key_id.id` of the key file. When the folder has another key by
+then, the answer is `409`, `{"code":"E2E_KEY_CHANGED"}`, and nothing is written.
+If the key file cannot be read it is `503`, `{"code":"E2E_UNKNOWN"}`.
+Without the field, and for a key file without `key_id`, nothing is compared. For a
+staged upload it is checked at the commit. `filex mount` sends it.
+
 ---
 
 ## The protocol
@@ -208,7 +218,7 @@ without a translation layer.
 | `name` | file name (basename only; `..`, `/`, `\` are refused) |
 | `size` | exact byte length. It is verified before anything reaches the driver |
 | `mime` | optional. Advisory only - the mime actually stored is sniffed from the bytes, as on the direct path |
-| `hash` | optional `sha256:<hex>` or `md5:<hex>`, verified at commit |
+| `hash` | optional `sha256:<hex>` or `md5:<hex>` of the whole file, verified at commit ([Checksums](#checksums)) |
 | `chunk_size` | optional. The server's answer is binding - use the `chunk_size` it returns |
 
 Refusals worth knowing:
@@ -231,6 +241,11 @@ A body shorter than the announced range - the shape a dropped connection takes -
 is refused with `400 SHORT_CHUNK` and **the offset does not move**. Accepting a
 partial chunk is how a resumable upload silently corrupts a file.
 
+`?hash=sha256:<hex>` declares the chunk's own bytes. A chunk that arrived
+damaged is refused with `400 CHECKSUM_MISMATCH` and the offset does not move:
+send the same chunk again. The web app, the desktop app and the CLI declare
+every chunk.
+
 A chunk's body is read with no lock held on the upload. A client that gives up
 on a slow chunk and sends it again, or commits, is answered at once; the
 abandoned request's bytes are dropped when they finally arrive (`409`: the
@@ -244,20 +259,17 @@ from that byte. See *the offset contract* below for what it is not.
 
 ### commit
 
-Filex records a SHA-256 checksum for new staged uploads. The inspector shows
-it when available and lets you copy the full value. Older files get one only
-from the [damaged file check](PROTECTION.md#damaged-file-check), which is off
-by default. An unverified change invalidates the recorded value.
-
-The commit does not read the file again to compute it. Chunks that arrive in
+The file's SHA-256 is recorded ([Checksums](#checksums)), and the commit does
+not read the file again to compute it. Chunks that arrive in
 order (the web app sends them one after another) are hashed as they land, so
 the checksum is on the file the moment the commit is accepted.
 When chunks arrive out of order or in parallel, the checksum is computed from
-the staged bytes after the commit, beside the transfer to the storage, and
+the bytes the transfer sends to the storage after the commit, and
 appears when the file is stored: a short delay, never a wrong value. A
 declared `sha256:` hash is checked at the commit against the running checksum;
 an `md5:` hash, or a declared hash for chunks that came out of order, makes the
-commit read the staged bytes once to check it, as before.
+commit read the staged bytes once to check it, as before. Bytes that are not
+the declared ones answer `422 CHECKSUM_MISMATCH`, and nothing is replaced.
 
 Verifies the size (and the hash, when one was declared), then:
 
@@ -347,7 +359,88 @@ form fields).
 Deletes the staging directory and the session row. Refused with `409` while a
 transfer is running; wait for the op or let it fail.
 
+### An administrator cancels an upload
+
+**Admin → Storage space → Open uploads** (since 0.76) lists the uploads of
+every account the administrator manages - a tenant's administrator their own
+tenant's, the platform operator all of them - with the bytes each reserves, the
+bytes that have arrived in one piece, its last activity and when an idle one is
+due to be removed ([GC](#quota-the-disk-guard-and-gc)).
+
+**Cancel upload** takes one that is still arriving, after a confirmation. What
+has arrived is deleted, the reservation is free at once, and the upload
+**cannot be resumed**: its next request is answered `404` `upload not found`,
+as after its own abort, and the client has to begin again. It is recorded in
+the audit log as `upload.cancel` with the owner, the path and the sizes.
+
+An upload that is being checked or stored is refused with `409`
+`upload_being_stored`, and one that is already listed as a file (its transfer
+failed, or is about to start) with `409` `upload_already_file`. The commit and
+the cancel are settled by the upload's row in the database, so exactly one of
+them wins, also when two filex instances on one database take one request
+each: either the file appears whole, or the commit answers `404` and nothing is
+written.
+
+What a visitor sends through a [file request](SHARING.md) link reserves
+nothing while it arrives, belongs to no account, and is not in this list.
+
 ---
+
+## Checksums
+
+filex records the SHA-256 of every file it writes, on every surface: the web
+app, the API and MCP, the sync and the CLI, WebDAV, SFTP, FTPS, NFS, S3, an
+app, the office editor, a copy, an import. It is computed from the bytes while
+they go to the storage, so no file is read a second time for it.
+
+**Where to read it.** The details panel shows it with a copy button. `sha256` is
+on every row of the explorer's listing, on an upload's answer and in
+`file_info` (`GET /api/ai/info`). A file without one says why in
+`sha256_state`:
+
+| `sha256_state` | Meaning |
+|---|---|
+| `none` | None was ever recorded: a file from before this version, or one that was put on the storage without filex |
+| `outdated` | There was one, and the file changed outside filex since. The old value is not shown |
+
+Updating filex reads nothing. An older file gets its checksum when it is
+written again, or when the [damaged file check](PROTECTION.md#damaged-file-check)
+reads it, if you turn that on.
+
+A checksum belongs to one state of the file: its ETag where the storage has
+one, else its size and time. filex keeps the checksum through a rename, a move,
+a copy and a change of the file's date that it makes itself. Two cases lose it
+until the file is read or written again: files inside a folder that was
+**copied within one storage** say `none`, and on an object store files that
+were uploaded in parts and whose **folder** was renamed can say `outdated`,
+because the store gives the copy another ETag.
+
+**Declaring one.** An upload that says what its bytes are is refused when others
+arrive, before anything is replaced:
+
+| Door | How to declare |
+|---|---|
+| `POST /api/files/upload/begin` | `hash` in the body: the whole file, checked at the commit |
+| `PUT /api/files/upload/{id}` (a chunk), also of a file request | `?hash=` or `Content-Digest`: this chunk |
+| `POST /api/files/upload/resumable` | `?hash=`: the whole file |
+| `POST /api/files/manager?action=upload`, a file request's form | `hash[]`, one per `file[]` in the same order, empty for none. A batch with one damaged file is refused whole |
+| `POST /api/ai/upload` | `hash` in the JSON body or the form |
+| `PUT /u/{ticket}`, `POST /api/uploads` | `?hash=`, `Content-Digest`, or a form field `hash` |
+| The [S3 API](PROTOCOLS.md) | `Content-MD5` and `x-amz-checksum-*`, as S3 clients send them |
+
+The value is `sha256:<hex>`, `md5:<hex>` or a bare SHA-256 in hex;
+`Content-Digest` is RFC 9530's `sha-256=:<base64>:`. The answer to a mismatch is
+`422` with `error: checksum_mismatch`, `code: CHECKSUM_MISMATCH`, `declared` and
+`received` (`400` for a chunk, which is sent again), and `400` with
+`checksum_invalid` for a value that is not a checksum.
+
+A browser hashes only on `https://` (or localhost); on a plain `http://` address
+the web app uploads without declaring, and filex still records the checksum of
+what arrived.
+
+**Encrypted folders.** The checksum is of the encrypted bytes, which are what
+the storage holds. The checksum of the readable content is never sent to the
+server.
 
 ## Resumable uploads an operating system speaks
 
@@ -428,8 +521,8 @@ protocol sends the file in ONE request. Caddy passes both.
   "chunk_size": 8388608,
   "hash": "sha256:…",          // optional, as declared at begin
   "parts": [                    // sorted by n
-    { "n": 1, "size": 8388608, "md5": "…" },
-    { "n": 2, "size": 8388608, "md5": "…" }
+    { "n": 1, "size": 8388608, "md5": "", "sha256": "…" }, // its client declared a SHA-256
+    { "n": 2, "size": 8388608, "md5": "…" }                 // and here it did not
   ],
   "created_at": "…",
   "updated_at": "…"             // the mtime the sweeper ages by
@@ -513,7 +606,9 @@ blocks every upload because it cannot read a number is worse than no guard.
 (default 24 h) is swept, together with its row, and every removal is logged with
 its id, path and staged size. `committing` rows are never swept - their bytes are
 being read right now. `failed` rows are, once they too have been idle for a full
-TTL, so a permanently failing upload does not keep its bytes forever. Directories
+TTL, so a permanently failing upload does not keep its bytes forever. The sweeper
+runs at the start and then every `sweep_interval` (an hour by default), so an
+idle upload goes at the first pass after its TTL, not on the minute. Directories
 with no row at all (a crash between `mkdir` and the `INSERT`) age out by their
 own mtime.
 

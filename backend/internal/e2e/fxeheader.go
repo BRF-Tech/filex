@@ -41,6 +41,18 @@ func ReadFileHeader(b []byte) (map[string]json.RawMessage, bool) {
 	return h, true
 }
 
+// FileSizes says, from the first bytes of a `.fxe` (its whole header at least),
+// how many bytes the content has and how many the file is long. ok=false when
+// the header does not say.
+func FileSizes(head []byte) (content, whole int64, ok bool) {
+	h, isFxe := ReadFileHeader(head)
+	form, _, err := readSealedForm(head)
+	if !isFxe || err != nil || json.Unmarshal(h["size"], &content) != nil {
+		return 0, 0, false
+	}
+	return content, form.atMost, true
+}
+
 // FileHeaderDiff says what changed between two headers of the same `.fxe`.
 type FileHeaderDiff struct {
 	// Valid: the new bytes carry a readable `.fxe` header.

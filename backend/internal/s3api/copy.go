@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
@@ -200,6 +202,9 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 		})
 		return
 	}
+	if h.refusesPlaintext(w, r, h.door().Carried(ctx, srcSt.ID, src.Key, dstSt.ID, dstKey)) {
+		return
+	}
 	// A copy is a new file on this protocol (spec, clarification 2): onto a
 	// key file's or a `.fxe`'s name where there is none, it is a new
 	// encryption. Asked only now, when every check that would refuse the copy
@@ -218,7 +223,7 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 		}
 	}
 
-	etag, err := h.performCopy(ctx, srcSt, dstSt, srcDrv, dstDrv, src.Key, dstKey, stat)
+	etag, sum, err := h.performCopy(ctx, srcSt, dstSt, srcDrv, dstDrv, src.Key, dstKey, stat)
 	if err != nil {
 		var refused *overwriteRefusedError
 		if errors.As(err, &refused) {
@@ -235,17 +240,21 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, p *protocol
 	}
 
 	sctx := context.WithoutCancel(ctx)
-	h.sync().Write(sctx, dstSt, dstKey, stat.Size, stat.Mime)
+	h.sync().Write(db.WithWrittenDigest(sctx, dstKey, stat.Size, sum), dstSt, dstKey, stat.Size, stat.Mime)
 	// A copy carrying REPLACE metadata sets the new object's timestamp too —
 	// same rule as a PUT, so a client cannot get a different answer depending on
 	// which verb it used to put the bytes there.
+	// Without it the source's goes along, as all of an object's metadata does.
+	mtime := stat.Mtime
 	if replaceRequested(r.Header) {
-		if applied := h.applyMtime(sctx, dstDrv, dstSt, dstKey, r.Header); !applied.IsZero() {
-			stat.Mtime = applied
-		}
+		mtime, _ = parseAmzMtime(r.Header)
 	}
-	if s2, serr := dstDrv.Stat(sctx, dstKey); serr == nil && etag != "" {
-		h.etags.put(etagKey(dstSt.ID, dstKey, s2.Size, s2.Mtime), etag)
+	h.setMtime(sctx, dstDrv, dstSt, dstKey, mtime)
+	if s2, serr := dstDrv.Stat(sctx, dstKey); serr == nil {
+		stat.Mtime = s2.Mtime
+		if etag != "" {
+			h.etags.put(etagKey(dstSt.ID, dstKey, s2.Size, s2.Mtime), etag)
+		}
 	}
 
 	WriteXML(w, r, http.StatusOK, CopyObjectResult{
@@ -269,7 +278,10 @@ type overwriteRefusedError struct{ err error }
 func (e *overwriteRefusedError) Error() string { return e.err.Error() }
 func (e *overwriteRefusedError) Unwrap() error { return e.err }
 
-func (h *Handler) performCopy(ctx context.Context, srcSt, dstSt *model.Storage, srcDrv, dstDrv storage.Driver, srcKey, dstKey string, stat storage.Object) (string, error) {
+// sum is the copy's SHA-256: of the bytes that were streamed, or the source's
+// own when the driver made the copy and the source is still what it was
+// recorded for.
+func (h *Handler) performCopy(ctx context.Context, srcSt, dstSt *model.Storage, srcDrv, dstDrv storage.Driver, srcKey, dstKey string, stat storage.Object) (etag, sum string, err error) {
 	// The last moment at which the bytes this copy is about to replace still
 	// exist -- see writehook/overwrite.go. One call here covers BOTH branches
 	// below: the driver Copier fast path and the stream fallback are equally a
@@ -278,34 +290,35 @@ func (h *Handler) performCopy(ctx context.Context, srcSt, dstSt *model.Storage, 
 	done, err := writehook.Overwrite(ctx, dstSt.ID, dstKey)
 	defer done()
 	if err != nil {
-		return "", &overwriteRefusedError{err}
+		return "", "", &overwriteRefusedError{err}
 	}
 	if srcSt.ID == dstSt.ID {
 		if c, ok := srcDrv.(storage.Copier); ok {
 			if err := c.Copy(ctx, srcKey, dstKey); err != nil {
-				return "", err
+				return "", "", err
 			}
 			// The driver moved the bytes without showing them to us, so the
 			// digest is unknown here. Leave it to the read path, which computes
 			// one on demand — reporting a guess would be the wrong-ETag failure
 			// etag.go exists to avoid.
-			return "", nil
+			return "", h.sync().DigestOf(ctx, srcSt.ID, srcDrv, srcKey), nil
 		}
 	}
 
 	writer, ok := dstDrv.(storage.Writer)
 	if !ok {
-		return "", storage.ErrUnsupported
+		return "", "", storage.ErrUnsupported
 	}
 	body, err := srcDrv.Read(ctx, srcKey)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer body.Close()
 
 	digest := newMD5()
-	if err := storage.WriteWithMime(ctx, writer, dstKey, io.TeeReader(body, digest), stat.Size, stat.Mime); err != nil {
-		return "", err
+	wctx, err := filesum.WriteWithMime(ctx, writer, dstKey, io.TeeReader(body, digest), stat.Size, stat.Mime)
+	if err != nil {
+		return "", "", err
 	}
-	return hexOf(digest), nil
+	return hexOf(digest), db.WrittenDigest(wctx, dstKey, stat.Size), nil
 }

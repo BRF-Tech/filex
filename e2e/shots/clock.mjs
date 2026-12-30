@@ -118,6 +118,8 @@ export function sceneShift(startMs, now = SCENE_NOW) {
   const days = dayOf(now) - dayOf(startMs);
   return {
     shift,
+    // The version stamps handed to the page, moved -> as the server said them.
+    stamps: new Map(),
     toScene(ms, { day = false } = {}) {
       if (ms < startMs - WINDOW.realBefore || ms > startMs + WINDOW.after) return null;
       return ms + (day ? days : shift);
@@ -215,6 +217,32 @@ export function shiftJson(value, move, key = '') {
     return out;
   }
   return shiftValue(value, move, key);
+}
+
+/**
+ * A file's version as the server names it, `<size>:<ms>` (the X-Filex-Version
+ * header, a save's `expect`), moved like the row's own last_modified: the text
+ * editor compares the two, and with only the row moved it said "changed
+ * elsewhere" over a file nobody else had touched. The page sends it back, and
+ * a fixture's own time is never moved, so what goes back is looked up
+ * (realStamp), not calculated.
+ */
+export function sceneStamp(stamp, move) {
+  const m = /^(\d+):(\d{12,14})$/.exec(String(stamp));
+  const moved = m ? move.toScene(Number(m[2])) : null;
+  if (moved === null) return stamp;
+  const out = `${m[1]}:${Math.round(moved)}`;
+  move.stamps?.set(out, stamp);
+  return out;
+}
+
+export function realStamp(stamp, move) {
+  return move.stamps?.get(stamp) ?? stamp;
+}
+
+/** A parsed JSON object with its own `expect`, if it has one, put through `fn`. */
+function withStamp(doc, fn) {
+  return doc && typeof doc === 'object' && typeof doc.expect === 'string' ? { ...doc, expect: fn(doc.expect) } : doc;
 }
 
 /** A URL's query moved by `move`; the same string when nothing in it is a time. */
@@ -366,7 +394,7 @@ export function sceneRequest(req, move) {
     const raw = req.postData();
     if (raw) {
       try {
-        options.postData = JSON.stringify(shiftJson(JSON.parse(raw), move.toReal));
+        options.postData = JSON.stringify(withStamp(shiftJson(JSON.parse(raw), move.toReal), (s) => realStamp(s, move)));
       } catch {
         /* not JSON after all: sent as it is */
       }
@@ -378,12 +406,12 @@ export function sceneRequest(req, move) {
 /** The answer the page gets: the server's, a JSON body moved to scene time. */
 export async function sceneAnswer(res, move) {
   const headers = {};
-  for (const [k, v] of Object.entries(res.headers())) if (!DROP_HEADERS.has(k.toLowerCase())) headers[k] = v;
+  for (const [k, v] of Object.entries(res.headers())) if (!DROP_HEADERS.has(k.toLowerCase())) headers[k] = k.toLowerCase() === 'x-filex-version' ? sceneStamp(v, move) : v;
   const raw = await res.body();
   let body = raw;
   if (/json/i.test(res.headers()['content-type'] ?? '') && raw.length) {
     try {
-      body = JSON.stringify(shiftJson(JSON.parse(raw.toString('utf8')), move.toScene));
+      body = JSON.stringify(withStamp(shiftJson(JSON.parse(raw.toString('utf8')), move.toScene), (s) => sceneStamp(s, move)));
     } catch {
       body = raw;
     }

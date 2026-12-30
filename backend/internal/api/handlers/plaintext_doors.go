@@ -5,10 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path"
 
 	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/plaindoor"
+	"github.com/brf-tech/filex/backend/internal/storage"
+	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
 // The files the SERVER writes in plaintext: a new document from its template,
@@ -39,6 +42,7 @@ var (
 	askStorages        = plaindoor.AskStorages
 	guardTransfer      = plaindoor.GuardTransfer
 	uploadRefusal      = plaindoor.UploadRefusal
+	contentRefusal     = plaindoor.ContentRefusal
 	belongsInEncrypted = plaindoor.BelongsInEncrypted
 	peekHead           = plaindoor.PeekHead
 
@@ -91,10 +95,46 @@ func refuseUpload(w http.ResponseWriter, r *http.Request, err error) bool {
 		return false
 	case errors.Is(err, errUploadNotEncrypted):
 		writeError(w, r, http.StatusConflict, "upload_not_encrypted", nil, "code", codeE2EPlaintextRefused)
+	case errors.Is(err, e2e.ErrOtherKey):
+		writeError(w, r, http.StatusConflict, "encryption_key_changed", nil, "code", codeE2EKeyChanged)
 	default:
 		refuseEncryptionUnknown(w, r, err)
 	}
 	return true
+}
+
+// uploadKeyParam is where a client says which folder key it encrypted an upload
+// under (e2e.KeyIDOf): a field of the multipart form, a query parameter of a
+// staged commit. An older client sends none, an older server ignores it.
+const uploadKeyParam = "e2e_key"
+
+// keyStill is e2e.SameKey as the condition of a write: the folder rel is in has
+// the key id, or none that is known of. Without an id nothing is asked. It
+// answers e2e.ErrOtherKey, or an error of encryptionUnknown.
+func keyStill(store any, ask askMarker, drv storage.Driver, storageID int64, rel, id string) writehook.Still {
+	return func(ctx context.Context) error {
+		if id == "" {
+			return nil
+		}
+		root, enc, err := encryptedRootAt(ctx, store, ask, storageID, path.Dir(rel))
+		if err != nil || !enc {
+			return err
+		}
+		if err := e2e.SameKey(ctx, drv, root, id); errors.Is(err, e2e.ErrUnknown) {
+			return encryptionUnknown(err)
+		} else if err != nil {
+			return err
+		}
+		return nil
+	}
+}
+
+// refuseKeyStill answers what keyStill refused; false for any other error.
+func refuseKeyStill(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, e2e.ErrOtherKey) && !errors.Is(err, e2e.ErrUnknown) {
+		return false
+	}
+	return refuseUpload(w, r, err)
 }
 
 // uploadAsk is askStorage for the upload doors: a folder the catalogue vouches
@@ -133,5 +173,6 @@ func writeTransferRefusal(w http.ResponseWriter, r *http.Request, err error) {
 		refuseEncryptionUnknown(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+	// `error` is the sentence, as it always was; the code is for a program.
+	writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": codeE2EBoundary})
 }

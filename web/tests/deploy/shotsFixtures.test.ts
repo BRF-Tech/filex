@@ -331,14 +331,15 @@ describe('the scenes run on one clock', () => {
 
   it('starts the browser at SCENE_NOW and lets it run - a frozen clock swallows every click after the first open', () => {
     // FilePane's open guard ignores a click within 500 ms of an open, measured
-    // with Date.now(): on a clock that never moves that is every later click.
+    // by the events' own times (the page's clock drives those too): on a clock
+    // that never moves that is every later click.
     const clock = readFileSync(path.join(SHOTS, 'clock.mjs'), 'utf8');
     expect(clock).toContain('await context.clock.setSystemTime(now);');
     expect(clock).not.toMatch(/clock\.setFixedTime\(/);
     expect(clock).toContain("await context.route('**/api/**', (route) => sceneRoute(route, move));");
     expect(clock).toContain('await context.addInitScript(installSceneDisplay, now);');
     const pane = readFileSync(path.join(REPO, 'packages', 'core', 'src', 'components', 'FilePane.vue'), 'utf8');
-    expect(pane).toMatch(/return Date\.now\(\) - openedAt < OPEN_GUARD_MS;/);
+    expect(pane).toMatch(/return at - openedAt < OPEN_GUARD_MS;/);
   });
 
   describe('the server times move into scene time, and the page time back', () => {
@@ -468,6 +469,39 @@ describe('the scenes run on one clock', () => {
       const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
       const image = await sceneAnswer({ status: () => 200, headers: () => ({ 'content-type': 'image/png' }), body: async () => png }, move);
       expect(image.body).toBe(png);
+    });
+
+    it("moves a file's version stamp with its row, and hands the server its own back", async () => {
+      // The row's last_modified was moved and the X-Filex-Version of the same
+      // file was not: the text editor said "changed elsewhere" in a picture.
+      const answer = (stamp: string) => ({
+        status: () => 200,
+        headers: () => ({ 'content-type': 'application/json', 'x-filex-version': stamp }),
+        body: async () => Buffer.from(JSON.stringify({ expect: stamp })),
+      });
+      const back = (expected: string) =>
+        JSON.parse(
+          sceneRequest(
+            {
+              resourceType: () => 'fetch',
+              url: () => 'http://127.0.0.1:5212/api/files/save-text',
+              method: () => 'POST',
+              headers: () => ({ 'content-type': 'application/json' }),
+              postData: () => JSON.stringify({ path: 'Docs://a.txt', expect: expected }),
+            },
+            move,
+          ).options.postData,
+        ).expect;
+      const real = `12:${start - 1000}`;
+      const out = await sceneAnswer(answer(real), move);
+      const moved = `12:${SCENE_NOW - 1000}`;
+      expect(out.headers['x-filex-version']).toBe(moved);
+      expect(JSON.parse(String(out.body)).expect).toBe(moved);
+      expect(back(moved)).toBe(real);
+      // A fixture's own time is not moved, in either direction.
+      const fixture = `12:${fixtureTime('Photos/aurora.png')}`;
+      expect((await sceneAnswer(answer(fixture), move)).headers['x-filex-version']).toBe(fixture);
+      expect(back(fixture)).toBe(fixture);
     });
   });
 

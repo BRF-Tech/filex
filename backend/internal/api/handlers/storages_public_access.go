@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
@@ -42,39 +43,63 @@ import (
 // ⚠ Fails closed: a scope present but empty, or a link table that cannot be
 // read, refuses.
 func publicAccessRefusal(ctx context.Context, store db.Store, storageID int64) string {
-	scope, scoped := tenant.FromContext(ctx)
-	if !scoped {
-		// Single-tenant mode: the route has already required an administrator.
+	switch ownsAlone(ctx, store, storageID) {
+	case ownedAlone:
 		return ""
+	case ownedByNobodyHere:
+		return "supertenant_only"
+	case ownedElsewhere:
+		return "public_access_unlinked"
 	}
-	if scope != nil && scope.IsSupertenant {
-		return ""
+	return "public_access_shared"
+}
+
+// ownership is ownsAlone's answer.
+type ownership int
+
+const (
+	// ownedAlone: the caller decides about the whole storage.
+	ownedAlone ownership = iota
+	// ownedByNobodyHere: the caller has no tenant that could own one.
+	ownedByNobodyHere
+	// ownedElsewhere: the storage is not the caller's tenant's.
+	ownedElsewhere
+	// ownedTogether: it is another tenant's too, or that could not be told.
+	ownedTogether
+)
+
+// ownsAlone reports whether the storage belongs to the caller's tenant and to
+// no other one: the install's operator (no scope, or the supertenant) owns
+// every storage. Making one public asks it, and going back to an earlier
+// moment (rewind.go): both are about every file in it, whoever put it there.
+//
+// ⚠ Fails closed: see publicAccessRefusal.
+func ownsAlone(ctx context.Context, store db.Store, storageID int64) ownership {
+	scope, scoped := tenant.FromContext(ctx)
+	if !scoped || (scope != nil && scope.IsSupertenant) {
+		// Single-tenant mode: the route has already required an administrator.
+		return ownedAlone
 	}
 	if scope == nil || scope.ProviderID == 0 {
-		return "supertenant_only"
+		return ownedByNobodyHere
 	}
 	if storageID == 0 || !scope.CanAccessStorage(storageID) {
-		return "public_access_unlinked"
+		return ownedElsewhere
 	}
 	providers, err := store.ListProviders(ctx)
 	if err != nil {
-		return "public_access_shared"
+		return ownedTogether
 	}
 	for _, p := range providers {
 		if p == nil || p.ID == scope.ProviderID {
 			continue
 		}
 		ids, err := store.ListProviderStorageIDs(ctx, p.ID)
-		if err != nil {
-			return "public_access_shared"
-		}
-		for _, id := range ids {
-			if id == storageID {
-				return "public_access_shared"
-			}
+		if err != nil || slices.Contains(ids, storageID) {
+			return ownedTogether
 		}
 	}
-	return ""
+	return ownedAlone
 }
 
 // refusePublicAccessChange answers 403 when the caller may not change whether

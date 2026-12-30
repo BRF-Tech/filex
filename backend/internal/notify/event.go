@@ -327,6 +327,24 @@ const (
 	// else; the node is the request's folder. Meta carries {request_id,
 	// target_kind, storage, decision: "approved"|"rejected", note, decider}.
 	EventE2ERequestDecided EventType = "e2e.request_decided"
+	// The rules (internal/rules, docs/RULES.md). EventRuleNotice is the notice
+	// a rule was asked to send, ONE for all the files of a pass, to its owner;
+	// one that was not asked is sent when files could not be dealt with. Meta
+	// carries {rule, rule_id, count} and then {failed_count, reason,
+	// reason_code}; the node is the first file, of those that failed if any.
+	EventRuleNotice EventType = "rule.notice"
+	// EventRulePaused tells the owner that filex or an administrator stopped
+	// the rule. Meta carries {rule, rule_id, reason, reason_code}.
+	EventRulePaused EventType = "rule.paused"
+	// EventRuleApprovalRequested tells the administrators of the owner's
+	// tenant that a rule which puts files in the trash waits for them. On a
+	// single-tenant install it is one broadcast, which only an
+	// administrator's bell takes (AdminBell); a tenant's administrators are
+	// addressed one by one. Meta carries {rule, rule_id, requester, storage}.
+	EventRuleApprovalRequested EventType = "rule.approval_requested"
+	// EventRuleApprovalDecided is the answer, to the rule's owner. Meta
+	// carries {rule, rule_id, decision: "approved"|"rejected", note, decider}.
+	EventRuleApprovalDecided EventType = "rule.approval_decided"
 	// EventPluginNotice is an app plugin (internal/wasmplugin) speaking to
 	// people through the notify_send host function: a signature request, a
 	// finished conversion, anything the plugin's author phrased. The row's

@@ -76,6 +76,8 @@ test('the quiet-moment update waits for the engine, not only for the human', () 
   assert.equal(quietMomentForUpdate({ ...base, syncBusy: false }), true);
   // Nobody at the keyboard, no window — but a transfer in flight: not now.
   assert.equal(quietMomentForUpdate({ ...base, syncBusy: true }), false);
+  // The restart would lock the folders on a drive, and ask for their passwords again.
+  assert.equal(quietMomentForUpdate({ ...base, syncBusy: false, driveInUse: true }), false);
   assert.equal(quietMomentForUpdate({ ...base, syncBusy: false, windowOpen: true }), false);
   assert.equal(quietMomentForUpdate({ ...base, syncBusy: false, idleSeconds: 60 }), false);
   assert.equal(quietMomentForUpdate({ ...base, syncBusy: false, ready: false }), false);

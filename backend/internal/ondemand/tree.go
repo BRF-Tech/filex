@@ -8,12 +8,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/cloudfiles"
 	"github.com/brf-tech/filex/backend/internal/filesync"
 	"github.com/brf-tech/filex/backend/internal/localname"
+	"github.com/brf-tech/filex/backend/internal/regfile"
 )
 
 // Settle is how long a new or edited file must have been left alone before
@@ -371,6 +373,53 @@ func (p *Provider) scanOne(ctx context.Context, lc local, pinned bool) {
 	}
 }
 
+// Waiting is a file or folder made or changed here that is not on the server.
+type Waiting struct {
+	Remote string
+	Dir    bool
+	New    bool
+	Mod    time.Time
+}
+
+// Waiting lists what the next Scan would send, over the listed folders. It
+// asks nobody but this disk, so a process that does not host the root may
+// call it, on a Provider of Root, Remote, P and Skip alone. A new folder is
+// said by what is in it, an empty one by itself.
+func (p *Provider) Waiting(ctx context.Context) ([]Waiting, error) {
+	var out []Waiting
+	made := map[string]Waiting{} // new folders with nothing in them so far, by path
+	err := p.walkPopulated(ctx, func(dir string, _ bool) error {
+		locals, err := p.readLocal(dir)
+		if err != nil {
+			return nil
+		}
+		for _, lc := range locals {
+			if p.skipped(lc.path) || !lc.st.Placeholder && p.storageLevel(lc.path) {
+				continue
+			}
+			w := Waiting{Dir: lc.info.IsDir(), New: !lc.st.Placeholder, Mod: lc.info.ModTime()}
+			if !w.New && (w.Dir || lc.st.InSync || lc.st.OnDisk == 0) {
+				continue
+			}
+			if w.Remote, err = p.remoteOf(lc.path, nil); err != nil {
+				continue
+			}
+			delete(made, dir)
+			if w.Dir {
+				made[lc.path] = w
+				continue
+			}
+			out = append(out, w)
+		}
+		return nil
+	})
+	for _, w := range made {
+		out = append(out, w)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Remote < out[j].Remote })
+	return out, err
+}
+
 // FreeUnpinned gives back the space of the file at path when it is marked
 // "Free up space" (unpinned), its bytes are here and they are the server's
 // (in sync). Explorer's verb and attrib +U mark files that way, and so does
@@ -479,7 +528,7 @@ func (p *Provider) sameOnServer(ctx context.Context, path, remote string) *Entry
 	if err != nil || e.Dir || e.E2E || e.Size != before.Size() {
 		return nil
 	}
-	f, err := os.Open(path)
+	f, err := regfile.OpenShared(path)
 	if err != nil {
 		return nil
 	}
@@ -513,6 +562,13 @@ func (p *Provider) uploadEdit(ctx context.Context, lc local) {
 	if lc.id == nil {
 		return
 	}
+	// Windows takes the mark off a file that is only renamed or moved.
+	if lc.info.Size() == lc.id.Size && lc.info.ModTime().UnixMilli() == lc.id.MTime {
+		if err := p.P.SetInSync(lc.path, true); err != nil {
+			p.report(Event{Code: "ondemand.update_failed", Path: lc.path, Params: map[string]any{"error": err.Error()}})
+		}
+		return
+	}
 	remote, err := p.remoteOf(lc.path, nil)
 	if err != nil {
 		return
@@ -522,6 +578,8 @@ func (p *Provider) uploadEdit(ctx context.Context, lc local) {
 		if _, serr := p.R.Stat(ctx, remote); errors.Is(serr, ErrNotFound) {
 			// Deleted on the server meanwhile: an edit beats a delete.
 			e, err = p.R.Upload(ctx, lc.path, remote, "none")
+		} else if e = p.sameOnServer(ctx, lc.path, remote); e != nil {
+			err = nil // the same change was made there
 		} else {
 			p.keepBoth(ctx, lc, true)
 			return

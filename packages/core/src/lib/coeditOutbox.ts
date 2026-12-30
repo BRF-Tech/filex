@@ -52,11 +52,18 @@ export interface OutboxRecord {
   /** The change's body: JSON, or (sealed) base64 of IV || AES-GCM. */
   body: string;
   sealed: boolean;
+  /** The member's counter the change is sealed under first: its entry in the
+   *  log has this one or a later one. Absent: an older page's record. */
+  ctr?: number;
+  /** `text`: what a text's editor keeps (lib/textSession). Absent: an app's change. */
+  kind?: 'text';
 }
 
 /** Where the records are kept. */
 export interface OutboxStore {
   add(r: OutboxRecord): Promise<number>;
+  /** The record of this id (`r.id`) as it is now; nothing when it is gone. */
+  put(r: OutboxRecord): Promise<void>;
   remove(id: number): Promise<void>;
   /** The records kept under a path, oldest first. */
   listPath(path: string): Promise<OutboxRecord[]>;
@@ -77,6 +84,9 @@ export function memoryOutbox(): OutboxStore {
       const id = ++seq;
       rows.set(id, { ...r, id });
       return id;
+    },
+    async put(r) {
+      if (r.id !== undefined && rows.has(r.id)) rows.set(r.id, { ...r });
     },
     async remove(id) {
       rows.delete(id);
@@ -166,6 +176,12 @@ export function browserOutbox(): OutboxStore {
       const { id: _drop, ...row } = r;
       void _drop;
       return Number(await request(tx.objectStore(STORE).add(row)));
+    },
+    async put(r) {
+      const d = await db();
+      if (!d) return fallback.put(r);
+      const s = d.transaction(STORE, 'readwrite').objectStore(STORE);
+      if (r.id !== undefined && (await request(s.getKey(r.id))) !== undefined) await request(s.put({ ...r }));
     },
     async remove(id) {
       const d = await db();

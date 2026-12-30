@@ -55,6 +55,8 @@ const role = ref<string>('');
 const groupFilter = ref<string>('');
 /** "" is every account; `waiting` the ones waiting for approval or confirmation (task #400). */
 const stateFilter = ref<string>('');
+/** "" is every account; otherwise a two-factor state (User.two_factor). */
+const twoFactorFilter = ref<string>('');
 /*
  * The tenants (GitHub #189): the platform operator of a multi-tenant install
  * sees every tenant's accounts here, so the list says whose each one is (the
@@ -412,7 +414,7 @@ watch(q, () => {
     void users.fetch({ q: q.value.trim() || undefined, role: undefined, page: 1, page_size: pageSize });
   }, 250);
 });
-watch([role, groupFilter, stateFilter, tenantFilter], () => {
+watch([role, groupFilter, stateFilter, twoFactorFilter, tenantFilter], () => {
   page.value = 1;
 });
 
@@ -454,13 +456,31 @@ const stateOptions = computed(() => [
   { value: 'waiting', label: t('users.filter.waiting', { count: waitingCount.value }) },
 ]);
 
+/* Two-factor authentication, account by account (GitHub #210). The server
+ * decides the state (backend auth.TwoFactorState): whether a role requires it
+ * takes groups, tenants and switched-off roles into account. */
+type TwoFactor = NonNullable<User['two_factor']>;
+const TWO_FACTOR: Record<TwoFactor, { rank: number; tone: 'emerald' | 'zinc' | 'rose' }> = {
+  required: { rank: 0, tone: 'rose' },
+  off: { rank: 1, tone: 'zinc' },
+  on: { rank: 2, tone: 'emerald' },
+};
+const twoFactorTitle = (u: User) =>
+  u.two_factor === 'off' && u.sso_linked ? t('users.twoFactor.offSsoTitle') : t(`users.twoFactor.${u.two_factor}Title`);
+const twoFactorOptions = computed(() => [
+  { value: '', label: t('users.twoFactor.any') },
+  ...(['required', 'off', 'on'] as const).map((v) => ({ value: v, label: t(`users.twoFactor.filter.${v}`) })),
+]);
+
 const visibleRows = computed(() => {
   const f = role.value;
   const gf = groupFilter.value === '' ? null : Number(groupFilter.value);
   const waiting = stateFilter.value === 'waiting';
-  if (!f && gf === null && !waiting && tenantFilter.value === '') return users.page.items;
+  const tf = twoFactorFilter.value;
+  if (!f && gf === null && !waiting && !tf && tenantFilter.value === '') return users.page.items;
   return users.page.items.filter((u) => {
     if (waiting && !isWaiting(u)) return false;
+    if (tf && u.two_factor !== tf) return false;
     if (!ofTenant(u.provider_id)) return false;
     if (gf !== null && !(groupsOf.value.get(u.id) ?? []).some((g) => g.id === gf)) return false;
     if (!f) return true;
@@ -549,6 +569,13 @@ const columns = computed<DataColumn<User>[]>(() => [
     sortable: true,
     width: 200,
     sortValue: (u) => (groupsOf.value.get(u.id) ?? []).map((g) => g.name).join(', ') || null,
+  },
+  {
+    id: 'two_factor',
+    label: t('users.fields.twoFactor'),
+    sortable: true,
+    width: 140,
+    sortValue: (u) => (u.two_factor ? TWO_FACTOR[u.two_factor].rank : null),
   },
   {
     id: 'last_login_at',
@@ -823,6 +850,13 @@ function onRowAction(key: string, row: User) {
           data-testid="users-group-filter"
         />
         <Select
+          v-model="twoFactorFilter"
+          :options="twoFactorOptions"
+          size="sm"
+          :aria-label="t('users.fields.twoFactor')"
+          data-testid="users-two-factor-filter"
+        />
+        <Select
           v-if="waitingCount > 0 || stateFilter"
           v-model="stateFilter"
           :options="stateOptions"
@@ -949,6 +983,19 @@ function onRowAction(key: string, row: User) {
             <Badge tone="zinc" size="xs" class="hover:underline">+{{ (groupsOf.get((row as User).id)?.length ?? 0) - SHOWN_GROUPS }}</Badge>
           </RouterLink>
         </span>
+        <span v-else class="text-xs text-zinc-500">-</span>
+      </template>
+
+      <template #cell-two_factor="{ row }">
+        <Badge
+          v-if="(row as User).two_factor"
+          :tone="TWO_FACTOR[(row as User).two_factor!].tone"
+          size="xs"
+          :title="twoFactorTitle(row as User)"
+          :data-testid="`user-two-factor-${(row as User).id}`"
+        >
+          {{ t(`users.twoFactor.${(row as User).two_factor}`) }}
+        </Badge>
         <span v-else class="text-xs text-zinc-500">-</span>
       </template>
 

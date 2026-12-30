@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/brf-tech/filex/backend/internal/osmount"
 )
 
 // davAsk asks the running server, with a login or ("") without.
@@ -74,15 +76,6 @@ func TestVaultMount_TheLoginFileOpensIt(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(m.spool, "login.txt"))
 }
 
-func TestMountWebdavArgs(t *testing.T) {
-	require.Equal(t, []string{"-i", "-S", "-v", "Kasa_1", "http://127.0.0.1:1/x/", "/tmp/d"}, mountWebdavArgs("Kasa/1", "http://127.0.0.1:1/x/", "/tmp/d"))
-	for goos, asks := range map[string]bool{"darwin": true, "linux": true, "freebsd": true, "windows": false} {
-		l, err := newVaultLogin(goos)
-		require.NoError(t, err)
-		require.Equal(t, asks, l != nil, goos)
-	}
-}
-
 // The real thing: this system's own WebDAV client. FILEX_LIVE_VAULT_MOUNT is
 // the folder to mount at (Linux: davfs2, as root), or "auto".
 func TestLiveVaultMount(t *testing.T) {
@@ -96,10 +89,10 @@ func TestLiveVaultMount(t *testing.T) {
 	m, _, _, _ := newTestMount(t, newFakeVault(t, vaultFixtureDir))
 	require.NoError(t, m.listen())
 	defer m.stopServer()
-	osm, err := mountVaultOS(context.Background(), m.url(), m.login, at, "Kasa", io.Discard)
+	osm, err := osmount.MountDAV(context.Background(), osmount.DAV{URL: m.url(), Login: m.login, Mountpoint: at, Label: "Kasa", Home: "filex-vaults"})
 	require.NoError(t, err)
-	defer func() { require.NoError(t, osm.unmount()) }()
-	dir, _, _ := strings.Cut(osm.where, " (")
+	defer func() { require.NoError(t, osm.Unmount()) }()
+	dir, _, _ := strings.Cut(osm.Where, " (")
 	b, err := os.ReadFile(filepath.Join(dir, "not.txt"))
 	require.NoError(t, err)
 	require.Contains(t, string(b), "Kasadaki")

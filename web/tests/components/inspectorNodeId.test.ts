@@ -91,6 +91,14 @@ describe('the details panel’s Node ID row', () => {
   });
 });
 
+it('says why a file has no SHA-256, and shows no value then', () => {
+  for (const [state, word] of [['none', 'Not recorded'], ['outdated', 'Out of date']] as const) {
+    const w = panel({ nodes: [{ ...NODE, sha256_state: state }] });
+    expect(w.get('[data-testid="inspector-sha256-state"]').text()).toContain(word);
+    w.unmount();
+  }
+});
+
 it('shows the full SHA-256 in the title only when the server knows it', () => {
   const sha256 = 'a1'.repeat(32);
   const w = panel({ nodes: [{ ...NODE, sha256 }] });

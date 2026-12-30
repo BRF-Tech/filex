@@ -6,7 +6,7 @@
 // for one account at call time, which is what `<filex-explorer>`'s
 // `auth: { kind: 'bearer', token: fn }` form is for — the value never has to sit
 // in the page between requests.
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 contextBridge.exposeInMainWorld('filexApp', {
   isDesktop: true,
@@ -46,11 +46,17 @@ contextBridge.exposeInMainWorld('filexApp', {
   openDoc: (accountId: string, remote: string) =>
     ipcRenderer.invoke('doc:open', accountId, remote),
   storages: (accountId: string) => ipcRenderer.invoke('remote:storages', accountId),
-  /** Without a server: the storages to open on (null: nothing is kept here),
+  /** Without a server: the explorer's language as it was last read, the storages to open on (null: nothing is kept here),
    *  a folder as this computer has it, and a file in its own program. */
+  keptLanguage: (accountId: string) => ipcRenderer.invoke('account:keptLanguage', accountId),
   offlineStorages: (accountId: string) => ipcRenderer.invoke('offline:storages', accountId),
   offlineList: (accountId: string, remote: string) => ipcRenderer.invoke('offline:list', accountId, remote),
   offlineOpen: (accountId: string, remote: string) => ipcRenderer.invoke('offline:open', accountId, remote),
+  /** A change in a kept folder without the server, and what waits to be sent.
+   *  ⚠ The path of what is added is read here: the page has none. */
+  offlineDo: (accountId: string, op: unknown, file?: File) =>
+    ipcRenderer.invoke('offline:do', accountId, op, file ? webUtils.getPathForFile(file) : undefined),
+  offlinePending: (accountId: string, everything: boolean) => ipcRenderer.invoke('offline:pending', accountId, everything),
   /** The server's own logo + name (Branding settings), for the account rail. */
   branding: (accountId: string) => ipcRenderer.invoke('remote:branding', accountId),
   /** #47 — ⌘K across accounts: search / download on ANOTHER account's server,
@@ -76,6 +82,8 @@ contextBridge.exposeInMainWorld('filexApp', {
   /** Items the engine holds for a decision: send them, or delete them from
    *  this computer (the main process asks first). */
   syncHoldUpload: (pairId: string) => ipcRenderer.invoke('sync:holdUpload', pairId),
+  /** The folder of a pair is no filex drive, the person says (asked first). */
+  syncAllow: (pairId: string) => ipcRenderer.invoke('sync:allow', pairId),
   syncHoldDiscard: (pairId: string) => ipcRenderer.invoke('sync:holdDiscard', pairId),
   openLocal: (p: string) => ipcRenderer.invoke('shell:openPath', p),
 
@@ -147,6 +155,10 @@ contextBridge.exposeInMainWorld('filexApp', {
   // than one does. Both answer the same state as openWith.
   openWithRefresh: () => ipcRenderer.invoke('openwith:refresh'),
   openWithForgetChoices: () => ipcRenderer.invoke('openwith:forgetChoices'),
+  /** The program documents outside filex are handed to: on or off, and
+   *  choosing it. */
+  openWithOther: (on: boolean) => ipcRenderer.invoke('openwith:other', on),
+  openWithPickOther: () => ipcRenderer.invoke('openwith:pickOther'),
 
   // "Send to filex" — what the system's menu handed over, waiting for a
   // folder (src/send.ts). By id: this page never sees a path and cannot name
@@ -154,20 +166,32 @@ contextBridge.exposeInMainWorld('filexApp', {
   onSendOffer: (fn: () => void) => ipcRenderer.on('send:offer', () => fn()),
   onSendWithdraw: (fn: () => void) => ipcRenderer.on('send:withdraw', () => fn()),
   sendPending: () => ipcRenderer.invoke('send:pending'),
-  sendTake: (id: string) => ipcRenderer.invoke('send:take', id),
+  /** Dropped or picked in the explorer, going into a folder that is not
+   *  encrypted: whether they may (main.ts mayBeReadable asks when they come
+   *  from an encrypted one). ⚠ The paths stay here: the page has none. */
+  uploadAllowed: (files: File[]) => ipcRenderer.invoke('upload:allowed', files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
+  sendTake: (id: string, encrypted: boolean) => ipcRenderer.invoke('send:take', id, encrypted),
   sendFiles: (id: string, from: number) => ipcRenderer.invoke('send:files', id, from),
   sendEnd: (id: string) => ipcRenderer.invoke('send:end', id),
   /** Where the entry stands on this computer, and (macOS) its switch. */
   sendMenu: () => ipcRenderer.invoke('send:menu'),
   sendSetMenu: (on: boolean) => ipcRenderer.invoke('send:setMenu', on),
 
-  // "Mount as a drive" (WebDAV) — attach this account's server (or one storage)
-  // as an OS drive, and detach it. The token never crosses this bridge: the main
-  // process reads it from the account and hands it to the OS mounter on stdin
-  // (src/drive.ts).
+  // "Mount as a drive": attach this account's server (or one storage), take it
+  // off, and what its encrypted folders are. The token never crosses this
+  // bridge, and neither does a folder's password: driveUnlock opens the window
+  // that asks for it (src/preload-unlock.cts).
   driveState: () => ipcRenderer.invoke('drive:state'),
-  driveMount: (accountId: string, storage?: string) => ipcRenderer.invoke('drive:mount', accountId, storage),
+  driveMount: (accountId: string, storage?: string, letter?: string) => ipcRenderer.invoke('drive:mount', accountId, storage, letter),
   driveUnmount: (accountId: string, storage?: string) => ipcRenderer.invoke('drive:unmount', accountId, storage),
+  driveUnlock: (id: string, folder: string) => ipcRenderer.invoke('drive:unlock', id, folder),
+  driveLock: (id: string, folder: string) => ipcRenderer.invoke('drive:lock', id, folder),
+  /** A button of one of its notices. */
+  driveNotice: (id: string, notice: number, action: string) => ipcRenderer.invoke('drive:notice', id, notice, action),
+  /** What becomes of a file that did not reach the server. The main process
+   *  asks where to save it, and before anything is deleted. */
+  driveRecover: (id: string, item: string, action: string) => ipcRenderer.invoke('drive:recover', id, item, action),
+  onDriveChanged: (cb: () => void) => ipcRenderer.on('drive:changed', () => cb()),
 
   /** The log file's path — for a bug report, and for Settings to reveal. */
   logPath: () => ipcRenderer.invoke('app:logPath'),

@@ -25,6 +25,11 @@ import { underBase } from '../helpers/base';
 import { dropStorageByName, newAuthedRequest, seedLocalStorage } from '../helpers/seed';
 import { WEB_PREFS_URL, readWebPrefs, restoreWebPrefs } from '../helpers/prefs';
 
+// This file waits for a quiet network. The panel's service worker fetches its
+// whole precache (some 500 files) behind the first page, and on a loaded
+// machine that alone outlasts the wait (202 in Chromium, 2026-12-29).
+test.use({ serviceWorkers: 'block' });
+
 const STORAGE = `e2e-theme98-${Date.now()}`;
 const MOUNT = `/tmp/filex-${STORAGE}`;
 const FILE_NAME = 'rapor.txt';

@@ -42,6 +42,11 @@ export { containBidi, nameRefusal, onlyDots, visibleName, type NameRefusal } fro
 // fullscreen editor route (e.g. /files/edit) without re-implementing
 // the viewer dispatch logic.
 export { default as PreviewModal } from './modals/PreviewModal.vue';
+/* The same route on a file of an end-to-end encrypted folder: what the page
+   knows of it, and what it shows until the folder's password is typed. */
+export { useE2eDocument, type E2eDocument, type E2eDocumentState } from './composables/useE2eDocument';
+export { editsAsText } from './lib/textKinds';
+export { default as E2eDocumentGate } from './components/E2eDocumentGate.vue';
 // #184 - what a host hands the viewer when the open document changed outside
 // it, and the answer it gets back (the desktop app, the editor tab, the web).
 export {
@@ -820,7 +825,7 @@ export type { GlobalSearchHit, GlobalSearchScope } from './composables/useFileAp
 /* #47 — several accounts in one ⌘K (the desktop rail), and the one place a
    search hit becomes an address. */
 export type { AccountSearchHook, ExplorerAccountSettings, HostSend, HostSendOutcome, SearchAccount, SearchHitItem } from './types/ExplorerConfig';
-export type { OfflineItem, OfflineListing, OfflineOpened } from './lib/offlineListing';
+export type { OfflineDone, OfflineItem, OfflineListing, OfflineOp, OfflineOpened, OfflinePending, OfflineWaiting } from './lib/offlineListing';
 export { groupHitsByAccount, hitItem, hitStorageName, hitToNode } from './lib/searchHit';
 export type { HitDriveContext, HitGroup } from './lib/searchHit';
 /* #491 — a host that downloads one file itself (`config.downloadFile`). */
@@ -1207,6 +1212,9 @@ export type { SSHPublicKey, SSHConnection } from './types/SSHKeys';
 export type { NFSExport, NFSConnection, NFSExportCreated } from './types/NFSExports';
 export type { ApiToken, ApiTokenCreated, ApiTokenRequest } from './types/Tokens';
 export { default as UploadersPanel } from './components/UploadersPanel.vue';
+/* Rules: a person's in their settings, everybody's on the admin page. */
+export { default as RulesPanel } from './components/RulesPanel.vue';
+export { rulesClient, type Rule, type RulesClient } from './lib/rules';
 export { default as DevicesPanel } from './components/DevicesPanel.vue';
 export { connectedApps } from './lib/userSettingsHost';
 export type { DevicePairing, DevicePairingStart, DevicePairingState, PasswordChanged } from './types/Devices';

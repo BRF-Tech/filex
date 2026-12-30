@@ -231,6 +231,34 @@ func (o *NodesUnderSQL) statsStatement(storageID int64, dir string) (subtreeStat
 	return o.statement(files+self+` UNION ALL `+files+a+` UNION ALL `+files+b, selfArgs, aArgs, bArgs), true
 }
 
+// EachFileUnder hands f the live files below dir, one row in memory at a time:
+// for a question about a folder that may be most of a storage.
+func (o *NodesUnderSQL) EachFileUnder(ctx context.Context, storageID int64, dir string, f func(n *model.Node) bool) error {
+	const live = ` AND deleted_at IS NULL AND type='file'`
+	from := `SELECT ` + o.Columns + ` FROM nodes WHERE `
+	st := o.statement(from+`storage_id=?`+live, []any{storageID})
+	if slashed, bare, ok := treeSpellings(dir); ok {
+		a, aArgs := o.below(storageID, slashed)
+		b, bArgs := o.below(storageID, bare)
+		st = o.statement(from+a+live+` UNION ALL `+from+b+live, aArgs, bArgs)
+	}
+	rows, err := Conn(ctx, o.Pool).QueryContext(ctx, st.query, st.args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		n, err := o.Scan(rows)
+		if err != nil {
+			return err
+		}
+		if !f(n) {
+			return nil
+		}
+	}
+	return rows.Err()
+}
+
 func (o *NodesUnderSQL) nodes(ctx context.Context, st subtreeStatement) ([]*model.Node, error) {
 	rows, err := Conn(ctx, o.Pool).QueryContext(ctx, st.query, st.args...)
 	if err != nil {
@@ -343,4 +371,65 @@ func (o *NodesUnderSQL) HasLiveNodesUnder(ctx context.Context, storageID int64, 
 	var has bool
 	err := Conn(ctx, o.Pool).QueryRowContext(ctx, st.query, st.args...).Scan(&has)
 	return has, err
+}
+
+// ─── For going back to an earlier moment (internal/rewind) ───
+
+// NodesByID returns the rows with these ids, the deleted ones too, in no order.
+func (o *NodesUnderSQL) NodesByID(ctx context.Context, ids []int64) ([]*model.Node, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return o.nodes(ctx, subtreeStatement{query: `SELECT ` + o.Columns + ` FROM nodes WHERE id IN (` + intList(ids) + `)`})
+}
+
+// FileIDsUnder pages, by id, through the files below dir: the live ones, or
+// the ones deleted with the folder that is there now, its place in the trash.
+func (o *NodesUnderSQL) FileIDsUnder(ctx context.Context, storageID int64, dir string, deleted bool, after int64, limit int) ([]int64, error) {
+	slashed, bare, ok := treeSpellings(dir)
+	if !ok {
+		return nil, nil
+	}
+	a, aArgs := o.below(storageID, slashed)
+	b, bArgs := o.below(storageID, bare)
+	is := `NULL`
+	if deleted {
+		is = `NOT NULL`
+	}
+	files := `SELECT id FROM nodes WHERE type='file' AND deleted_at IS ` + is + ` AND id>? AND `
+	st := o.statement(`SELECT id FROM (`+files+a+` UNION ALL `+files+b+`) x ORDER BY id LIMIT ?`,
+		append([]any{after}, aArgs...), append([]any{after}, bArgs...), []any{limit})
+	return o.ids(ctx, st)
+}
+
+// UncoveredUnder reports whether a file deleted with the folder at dir is not
+// one that a rewind takes out of the trash.
+func (o *NodesUnderSQL) UncoveredUnder(ctx context.Context, rewindID, storageID int64, dir string) (bool, error) {
+	slashed, bare, ok := treeSpellings(dir)
+	if !ok {
+		return true, nil
+	}
+	a, aArgs := o.below(storageID, slashed)
+	b, bArgs := o.below(storageID, bare)
+	files := `SELECT id FROM nodes WHERE type<>'dir' AND id NOT IN (SELECT i.node_id FROM rewind_items i WHERE i.rewind_id=` + intLiteral(rewindID) +
+		` AND i.action IN ('untrash','untrash_content') AND i.result IN ('pending','started')) AND `
+	ids, err := o.ids(ctx, o.statement(`SELECT id FROM (`+files+a+` UNION ALL `+files+b+`) x LIMIT 1`, aArgs, bArgs))
+	return len(ids) > 0, err
+}
+
+func (o *NodesUnderSQL) ids(ctx context.Context, st subtreeStatement) ([]int64, error) {
+	rows, err := Conn(ctx, o.Pool).QueryContext(ctx, st.query, st.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

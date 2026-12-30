@@ -16,7 +16,11 @@
 //	GET  /api/files/plugins/ui/{plugin}/{view}/coedit/{sid}/blob/{name} — read one
 //	GET  /api/coedit/ws?ticket=                                         — the session's entries, live
 //
-// and a save over the file (UISave) records which part of the log it holds
+// The same under /api/files/coedit is filex's own text editor's
+// (coedit_text.go), and /api/files/coedit/rekey what an encrypted folder's key
+// change asks of its sessions (coedit_rekey.go).
+//
+// A save over the file (UISave) records which part of the log it holds
 // (coeditSaved).
 //
 // ⚠⚠ Every check is made here, whatever the frame decided: the app runs, the
@@ -108,30 +112,49 @@ type coeditTicket struct {
 
 // on answers 503 when editing together is off; true = go on.
 func (h *CoEdit) on(w http.ResponseWriter, r *http.Request) bool {
-	if h == nil || h.Relay == nil || h.Apps == nil || h.Apps.Registry == nil {
+	if h == nil || h.Relay == nil || h.Apps == nil || (chi.URLParam(r, "plugin") != "" && h.Apps.Registry == nil) {
 		writeError(w, r, http.StatusServiceUnavailable, "coedit_off", nil)
 		return false
 	}
 	return true
 }
 
-// app resolves {plugin}/{view} to a running app's interface that holds
-// files:co-edit (and files:read); on failure the answer is written.
-func (h *CoEdit) app(w http.ResponseWriter, r *http.Request) (*wasmplugin.Installed, *wire.View, bool) {
+// coeditDoor is the way a request came in: an installed app's interface, or
+// filex's own text editor (coedit_text.go; p and v are nil then).
+type coeditDoor struct {
+	app string
+	// build is what all members of a session must share: coeditBuild of the
+	// app, textBuild of the text editor.
+	build string
+	p     *wasmplugin.Installed
+	v     *wire.View
+}
+
+func (d coeditDoor) text() bool { return d.p == nil }
+
+// door resolves the request's door: under /files/coedit the text editor,
+// under …/{plugin}/{view}/coedit a running app's interface that holds
+// files:co-edit (and files:read). On failure the answer is written.
+func (h *CoEdit) door(w http.ResponseWriter, r *http.Request) (coeditDoor, bool) {
 	if !h.on(w, r) {
-		return nil, nil, false
+		return coeditDoor{}, false
+	}
+	if chi.URLParam(r, "plugin") == "" {
+		return coeditDoor{app: coedit.TextApp, build: textBuild}, true
 	}
 	p, v, ok := h.Apps.uiView(w, r)
 	if !ok {
-		return nil, nil, false
+		return coeditDoor{}, false
 	}
 	for _, need := range []wasmplugin.Permission{wasmplugin.PermFilesCoEdit, wasmplugin.PermFilesRead} {
-		if !p.Grants.Has(need) {
+		// An app that goes by the text editor's name never gets into its
+		// sessions.
+		if !p.Grants.Has(need) || p.Row.Name == coedit.TextApp {
 			writeError(w, r, http.StatusForbidden, "not_granted", apierr.Params{"permission": string(need)})
-			return nil, nil, false
+			return coeditDoor{}, false
 		}
 	}
-	return p, v, true
+	return coeditDoor{app: p.Row.Name, build: coeditBuild(p), p: p, v: v}, true
 }
 
 // writeCoEditError answers a relay error with a code of its own and the
@@ -170,6 +193,8 @@ func writeCoEditError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusConflict, "coedit_save_order", nil)
 	case errors.Is(err, coedit.ErrNoServerKey):
 		writeError(w, r, http.StatusServiceUnavailable, "coedit_no_secret_key", nil)
+	case errors.Is(err, coedit.ErrKeyChanged):
+		writeError(w, r, http.StatusConflict, "coedit_key_changed", nil)
 	case errors.Is(err, coedit.ErrBusy):
 		writeError(w, r, http.StatusServiceUnavailable, "coedit_busy", nil)
 	case errors.Is(err, coedit.ErrNoIdentity):
@@ -202,6 +227,16 @@ func coeditBuild(p *wasmplugin.Installed) string {
 // file it started from or from its last save.
 func coeditSig(obj *storage.Object) string {
 	return fmt.Sprintf("%d:%d:%s", obj.Size, obj.Mtime.UnixNano(), obj.Etag)
+}
+
+// parseCoEditSig reads coeditSig: the size, the date in Unix milliseconds, as
+// a listing says it, and the etag.
+func parseCoEditSig(sig string) (size, ms int64, etag string, ok bool) {
+	a, rest, _ := strings.Cut(sig, ":")
+	b, etag, found := strings.Cut(rest, ":")
+	size, serr := strconv.ParseInt(a, 10, 64)
+	ns, nerr := strconv.ParseInt(b, 10, 64)
+	return size, time.Unix(0, ns).UnixMilli(), etag, found && serr == nil && nerr == nil
 }
 
 type coeditMemberWire struct {
@@ -242,7 +277,7 @@ func readCoEditBody(w http.ResponseWriter, r *http.Request, limit int64, into an
 // (`blob/base`) before anybody else may join; until then another opener is
 // answered 409 coedit_not_ready, and asks again in a moment.
 func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
-	p, v, ok := h.app(w, r)
+	d, ok := h.door(w, r)
 	if !ok {
 		return
 	}
@@ -256,6 +291,14 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 		// E2E: the explorer holds the folder key of an encrypted folder's
 		// file and seals the session's key with it (filex 0.56).
 		E2E bool `json:"e2e"`
+		// Lock: a member who may change the file does not get in while another
+		// program has it open (409 coedit_locked). The text editor always asks
+		// it; an app's page only when it knows the answer.
+		Lock bool `json:"lock"`
+		// Watch: only follow, although the person may change the file (a
+		// phone's reading view). A watcher starts no session, holds no lock
+		// and never counts as a writer (0.76).
+		Watch bool `json:"watch"`
 		// Unsent: this browser kept changes of an earlier opening that never
 		// reached the relay; the answer carries the question's words.
 		Unsent *struct {
@@ -272,34 +315,11 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 	}
 	name := path.Base(strings.ReplaceAll(target, "\\", "/"))
 	ctx := r.Context()
-	storageID, rels, err := h.Apps.resolvePaths(ctx, 0, []string{target})
-	if errors.Is(err, errOutsideRoot) || errors.Is(err, errSealedPath) {
-		writePathsRefused(w, r, err)
+	st, rel, ok := h.file(w, r, target)
+	if !ok {
 		return
 	}
-	if err != nil || len(rels) != 1 {
-		writeError(w, r, http.StatusBadRequest, "bad_path", nil)
-		return
-	}
-	rel := rels[0]
-	if !ownsStorage(w, r, storageID, "storage") {
-		return
-	}
-	st, err := h.Apps.Store.GetStorage(ctx, storageID)
-	if err != nil || st == nil || !st.Enabled {
-		notFound(w, "storage")
-		return
-	}
-	if !rootAllows(ctx, h.Apps.Store, storageID, rel) {
-		refuseOutsideRoot(w, r)
-		return
-	}
-	// Reading the file is what joining it takes; whoever may not read it is
-	// told nothing about its session.
-	if !aclAllowName(ctx, h.Apps.ACL, h.Apps.Store, st.Name, rel, acl.LevelViewer) {
-		writeErrorSaid(w, r, http.StatusNotFound, "not_found", "path_missing", nil)
-		return
-	}
+	storageID := st.ID
 	// A file the server holds only as ciphertext (filex 0.56): edited
 	// together only by an explorer that holds its folder's key (`e2e`) and an
 	// app the encrypted folder's door lets in (files:e2e-plaintext, the
@@ -316,7 +336,11 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 			refuseEncryptedAtDoor(w, r, kind, rel, false)
 			return
 		}
-		if !h.Apps.e2eDoor(w, r, p, storageID, rel, kind, false) {
+		if d.text() {
+			if !h.textE2E(w, r, storageID, rel, kind) {
+				return
+			}
+		} else if !h.Apps.e2eDoor(w, r, d.p, storageID, rel, kind, false) {
 			return
 		}
 		keyMode = coedit.KeyFolder
@@ -332,7 +356,7 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 	// encrypted names, level 2) the browser chose the app by the decrypted
 	// name (app_ui_e2e.go e2eKindUnreadable).
 	kindUnread := kind == encryptedInFolder && e2eKindUnreadable(ctx, h.Apps.Store, drv, storageID, rel)
-	if !kindUnread && !h.Apps.openAllowed(w, r, p, v, name) {
+	if !kindUnread && !d.text() && !h.Apps.openAllowed(w, r, d.p, d.v, name) {
 		return
 	}
 	obj, err := drv.Stat(ctx, rel)
@@ -342,14 +366,17 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only a file of a kind the view opens: what the app could not save it
 	// could not edit together either.
-	if !kindUnread && !viewSaves(w, r, v, rel, obj.Mime) {
+	if !kindUnread && !d.text() && !viewSaves(w, r, d.v, rel, obj.Mime) {
+		return
+	}
+	if d.text() && !h.textKind(w, r, storageID, rel, obj.Size, kindUnread, kind != "") {
 		return
 	}
 	// An API key without `write` reads along, as the document server's
 	// editor opens in view for it (onlyoffice.go): its appends are refused
 	// at the route, so the others must not be shown an editor whose
 	// edits never land, nor its cursor (auth/token_verbs.go).
-	canEdit := p.Grants.Has(wasmplugin.PermFilesWrite) && !st.ReadOnly &&
+	canEdit := !body.Watch && (d.text() || d.p.Grants.Has(wasmplugin.PermFilesWrite)) && !st.ReadOnly &&
 		auth.TokenAllows(ctx, auth.VerbWrite) &&
 		aclCanID(ctx, h.Apps.ACL, h.Apps.Store, storageID, rel, perm.FilesModify).ok
 	name, _, person := presenceOf(r, u)
@@ -362,15 +389,33 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "Join", err)
 		return
 	}
-	doc := coedit.DocKey(storageID, rel)
+	asksLock := d.text() || body.Lock
+	if canEdit && asksLock {
+		if l := h.Relay.LockedBy(ctx, storageID, rel); l != nil {
+			writeCoEditLocked(w, r, l, u)
+			return
+		}
+	}
 	hello, err := h.Relay.Open(ctx, coedit.OpenRequest{
-		Doc: doc, StorageID: storageID, Path: rel,
-		App: p.Row.Name, Build: coeditBuild(p), FileSig: coeditSig(&obj), KeyMode: keyMode,
+		Doc: coedit.DocKey(storageID, rel), StorageID: storageID, Path: rel,
+		App: d.app, Build: d.build, FileSig: coeditSig(&obj), KeyMode: keyMode,
 	}, coedit.Identity{User: u.ID, Person: who, Name: name, CanEdit: canEdit, TokenHash: coedit.TokenHash(token)})
 	if err != nil {
 		writeCoEditError(w, r, err)
 		return
 	}
+	if hello.LockedBy != nil && asksLock {
+		// Another program got the file between the question and the join.
+		if err := h.Relay.Leave(ctx, hello.SID, hello.Me.Client, "locked"); err != nil && !errors.Is(err, coedit.ErrNotMember) {
+			writeCoEditError(w, r, err)
+			return
+		}
+		writeCoEditLocked(w, r, hello.LockedBy, u)
+		return
+	}
+	// The key the members know the file by: the one it had when the session
+	// began, which its sealed key and a browser's kept changes are bound to.
+	doc := hello.Doc
 	ticket, err := h.tickets.Mint(coeditTicket{SID: hello.SID, Client: hello.Me.Client, UserID: u.ID, CanEdit: hello.Me.CanEdit, SignIn: signInOf(r, h.Apps.Store)}, coeditTicketTTL)
 	if err != nil {
 		writeInternal(w, r, "Join", err)
@@ -378,11 +423,7 @@ func (h *CoEdit) Join(w http.ResponseWriter, r *http.Request) {
 	}
 	// A person who may only read the file follows along (filex 0.56): the
 	// relay refuses their writes, and the audit says they watched.
-	action := AuditActionCoEditJoin
-	if !hello.Me.CanEdit {
-		action = AuditActionCoEditWatch
-	}
-	h.audit(r, p, action, map[string]any{
+	h.audit(r, d, st, rel, !hello.Me.CanEdit, map[string]any{
 		"storage_id": storageID, "path": rel, "session": hello.SID, "client": hello.Me.Client,
 		"can_edit": hello.Me.CanEdit, "created": hello.Created, "e2e": keyMode == coedit.KeyFolder,
 	})
@@ -430,7 +471,7 @@ func (h *CoEdit) socketURL(r *http.Request) string {
 // member resolves the session a request names ({sid}) and the member it
 // speaks for (client + token), checking it is the caller's own and this
 // app's; on failure the answer is written.
-func (h *CoEdit) member(w http.ResponseWriter, r *http.Request, p *wasmplugin.Installed, client, token string) (*model.CoEditSession, *model.CoEditMember, bool) {
+func (h *CoEdit) member(w http.ResponseWriter, r *http.Request, d coeditDoor, client, token string) (*model.CoEditSession, *model.CoEditMember, bool) {
 	u := auth.UserFrom(r.Context())
 	if u == nil {
 		writeError(w, r, http.StatusUnauthorized, "unauthenticated", nil)
@@ -447,7 +488,7 @@ func (h *CoEdit) member(w http.ResponseWriter, r *http.Request, p *wasmplugin.In
 		writeCoEditError(w, r, err)
 		return nil, nil, false
 	}
-	if s.App != p.Row.Name {
+	if s.App != d.app {
 		// Another app's session is not this app's to touch: the same answer
 		// as a session that is not there.
 		writeCoEditError(w, r, coedit.ErrNoSession)
@@ -466,7 +507,7 @@ type coeditCaller struct {
 //	POST …/coedit/{sid}/append {client, token, kind, base, ctr, ct: "<base64>"}
 //	→ 200 {seq} · 409 coedit_conflict {head} · 409 coedit_no_lease · 403 coedit_read_only
 func (h *CoEdit) Append(w http.ResponseWriter, r *http.Request) {
-	p, _, ok := h.app(w, r)
+	d, ok := h.door(w, r)
 	if !ok {
 		return
 	}
@@ -481,7 +522,7 @@ func (h *CoEdit) Append(w http.ResponseWriter, r *http.Request) {
 	if !readCoEditBody(w, r, limit, &body) {
 		return
 	}
-	s, _, ok := h.member(w, r, p, body.Client, body.Token)
+	s, _, ok := h.member(w, r, d, body.Client, body.Token)
 	if !ok {
 		return
 	}
@@ -499,7 +540,7 @@ func (h *CoEdit) Append(w http.ResponseWriter, r *http.Request) {
 //
 //	POST …/coedit/{sid}/lease {client, token, op: acquire|release, changes_seen} → 200 {granted}
 func (h *CoEdit) Lease(w http.ResponseWriter, r *http.Request) {
-	p, _, ok := h.app(w, r)
+	d, ok := h.door(w, r)
 	if !ok {
 		return
 	}
@@ -511,7 +552,7 @@ func (h *CoEdit) Lease(w http.ResponseWriter, r *http.Request) {
 	if !readCoEditBody(w, r, 4<<10, &body) {
 		return
 	}
-	s, _, ok := h.member(w, r, p, body.Client, body.Token)
+	s, _, ok := h.member(w, r, d, body.Client, body.Token)
 	if !ok {
 		return
 	}
@@ -529,7 +570,7 @@ func (h *CoEdit) Lease(w http.ResponseWriter, r *http.Request) {
 //
 //	POST …/coedit/{sid}/key {client, token, sealed} → 200 {stored: true}
 func (h *CoEdit) Key(w http.ResponseWriter, r *http.Request) {
-	p, _, ok := h.app(w, r)
+	d, ok := h.door(w, r)
 	if !ok {
 		return
 	}
@@ -540,7 +581,7 @@ func (h *CoEdit) Key(w http.ResponseWriter, r *http.Request) {
 	if !readCoEditBody(w, r, 16<<10, &body) {
 		return
 	}
-	s, _, ok := h.member(w, r, p, body.Client, body.Token)
+	s, _, ok := h.member(w, r, d, body.Client, body.Token)
 	if !ok {
 		return
 	}
@@ -578,7 +619,7 @@ func coeditUnsentWords(lang string, count int, name string) map[string]string {
 //
 //	POST …/coedit/{sid}/ticket {client, token} → 200 {url, ticket}
 func (h *CoEdit) Ticket(w http.ResponseWriter, r *http.Request) {
-	p, _, ok := h.app(w, r)
+	d, ok := h.door(w, r)
 	if !ok {
 		return
 	}
@@ -586,7 +627,7 @@ func (h *CoEdit) Ticket(w http.ResponseWriter, r *http.Request) {
 	if !readCoEditBody(w, r, 4<<10, &body) {
 		return
 	}
-	s, m, ok := h.member(w, r, p, body.Client, body.Token)
+	s, m, ok := h.member(w, r, d, body.Client, body.Token)
 	if !ok {
 		return
 	}
@@ -602,7 +643,7 @@ func (h *CoEdit) Ticket(w http.ResponseWriter, r *http.Request) {
 //
 //	POST …/coedit/{sid}/leave {client, token} → 200 {left: true}
 func (h *CoEdit) Leave(w http.ResponseWriter, r *http.Request) {
-	p, _, ok := h.app(w, r)
+	d, ok := h.door(w, r)
 	if !ok {
 		return
 	}
@@ -610,7 +651,7 @@ func (h *CoEdit) Leave(w http.ResponseWriter, r *http.Request) {
 	if !readCoEditBody(w, r, 4<<10, &body) {
 		return
 	}
-	s, _, ok := h.member(w, r, p, body.Client, body.Token)
+	s, _, ok := h.member(w, r, d, body.Client, body.Token)
 	if !ok {
 		return
 	}
@@ -625,12 +666,12 @@ func (h *CoEdit) Leave(w http.ResponseWriter, r *http.Request) {
 //
 //	PUT …/coedit/{sid}/blob/{name}?client=&token=  (body: the sealed bytes) → 201 {size}
 func (h *CoEdit) PutBlob(w http.ResponseWriter, r *http.Request) {
-	p, _, ok := h.app(w, r)
+	d, ok := h.door(w, r)
 	if !ok {
 		return
 	}
 	q := r.URL.Query()
-	s, m, ok := h.member(w, r, p, q.Get("client"), q.Get("token"))
+	s, m, ok := h.member(w, r, d, q.Get("client"), q.Get("token"))
 	if !ok {
 		return
 	}
@@ -655,12 +696,12 @@ func (h *CoEdit) PutBlob(w http.ResponseWriter, r *http.Request) {
 //
 //	GET …/coedit/{sid}/blob/{name}?client=&token= → 200 (the sealed bytes)
 func (h *CoEdit) GetBlob(w http.ResponseWriter, r *http.Request) {
-	p, _, ok := h.app(w, r)
+	d, ok := h.door(w, r)
 	if !ok {
 		return
 	}
 	q := r.URL.Query()
-	s, m, ok := h.member(w, r, p, q.Get("client"), q.Get("token"))
+	s, m, ok := h.member(w, r, d, q.Get("client"), q.Get("token"))
 	if !ok {
 		return
 	}
@@ -681,19 +722,67 @@ func (h *CoEdit) GetBlob(w http.ResponseWriter, r *http.Request) {
 // only read). Constants: the audit panel's label check
 // (web/tests/lib/auditLabel.test.ts) reads AuditAction constants and Action
 // literals, and these two are chosen at run time.
+// The file's own are the text editor's: no app is behind them.
 const (
 	AuditActionCoEditJoin  = "app_plugin.coedit_join"
 	AuditActionCoEditWatch = "app_plugin.coedit_watch"
+	AuditActionCoEditSaved = "app_plugin.coedit_saved"
+	AuditActionCoEditLeave = "app_plugin.coedit_leave"
+
+	AuditActionTextJoin  = "file.coedit_join"
+	AuditActionTextWatch = "file.coedit_watch"
+	AuditActionTextSaved = "file.coedit_saved"
+	AuditActionTextLeave = "file.coedit_leave"
 )
 
-func (h *CoEdit) audit(r *http.Request, p *wasmplugin.Installed, action string, meta map[string]any) {
+// coeditAuditTarget is what a row about a session is about: the app, or, for
+// the text editor, the file.
+func coeditAuditTarget(app, storageName, rel string) (kind, id string) {
+	if app == coedit.TextApp {
+		return "file", joinAdapterPath(storageName, rel)
+	}
+	return "app_plugin", app
+}
+
+// CoEditDeparture writes the audit row of a member that left (the relay's
+// OnDeparture): said by its page, or found by the sweep.
+func CoEditDeparture(store db.Store) func(ctx context.Context, d coedit.Departure) {
+	return func(ctx context.Context, d coedit.Departure) {
+		ctx = context.WithoutCancel(ctx)
+		uid := d.Member.UserID
+		action, storageName := AuditActionCoEditLeave, ""
+		if d.App == coedit.TextApp {
+			action = AuditActionTextLeave
+			if st, err := store.GetStorage(ctx, d.StorageID); err == nil && st != nil {
+				storageName = st.Name
+			}
+		}
+		kind, id := coeditAuditTarget(d.App, storageName, d.Path)
+		_ = store.InsertAuditEntry(ctx, &model.AuditEntry{
+			UserID: &uid, Action: action, TargetType: kind, TargetID: id,
+			Metadata: map[string]any{"storage_id": d.StorageID, "path": d.Path, "session": d.SID, "client": d.Member.Client, "reason": d.Reason},
+		})
+	}
+}
+
+func (h *CoEdit) audit(r *http.Request, d coeditDoor, st *model.Storage, rel string, watches bool, meta map[string]any) {
+	action := AuditActionCoEditJoin
+	switch {
+	case d.text() && watches:
+		action = AuditActionTextWatch
+	case d.text():
+		action = AuditActionTextJoin
+	case watches:
+		action = AuditActionCoEditWatch
+	}
 	var uid *int64
 	if u := auth.UserFrom(r.Context()); u != nil {
 		id := u.ID
 		uid = &id
 	}
+	kind, id := coeditAuditTarget(d.app, st.Name, rel)
 	_ = h.Apps.Store.InsertAuditEntry(r.Context(), &model.AuditEntry{
-		UserID: uid, Action: action, TargetType: "app_plugin", TargetID: p.Row.Name, Metadata: meta, IP: clientIP(r),
+		UserID: uid, Action: action, TargetType: kind, TargetID: id, Metadata: meta, IP: clientIP(r),
 	})
 }
 
@@ -746,7 +835,7 @@ func (h *AppPlugins) coeditSaved(r *http.Request, p *wasmplugin.Installed, drv s
 		meta["saved_to"] = to
 	}
 	_ = h.Store.InsertAuditEntry(ctx, &model.AuditEntry{
-		UserID: &u.ID, Action: "app_plugin.coedit_saved", TargetType: "app_plugin", TargetID: p.Row.Name,
+		UserID: &u.ID, Action: AuditActionCoEditSaved, TargetType: "app_plugin", TargetID: p.Row.Name,
 		Metadata: meta, IP: clientIP(r),
 	})
 }
@@ -779,19 +868,46 @@ func (h *AppPlugins) coeditSaveHolds(r *http.Request, p *wasmplugin.Installed, d
 	if err != nil || s.App != p.Row.Name || s.StorageID != storageID || s.Path != rel {
 		return false, false, ""
 	}
-	at := rel
+	return true, coeditHolds(ctx, s, drv), s.SavedTo
+}
+
+// coeditHolds reports whether the file a session's saves go to is still what
+// the session holds: the version it started from, or its last save.
+func coeditHolds(ctx context.Context, s *model.CoEditSession, drv storage.Driver) bool {
+	at := s.Path
 	if s.SavedTo != "" {
 		at = s.SavedTo
 	}
 	obj, err := drv.Stat(ctx, at)
 	if err != nil {
-		return true, false, s.SavedTo
+		return false
 	}
 	current := s.BaseSig
 	if s.SavedSig != "" {
 		current = s.SavedSig
 	}
-	return true, coeditSig(&obj) == current, s.SavedTo
+	return coeditSig(&obj) == current
+}
+
+// coeditRenamed is where a save goes that names the file as its member joined
+// it, when the session's file was renamed or moved since (#630). ok is false
+// for any other save.
+func (h *AppPlugins) coeditRenamed(r *http.Request, p *wasmplugin.Installed, storageID int64, rel string) (int64, string, bool) {
+	q := r.URL.Query()
+	sid := q.Get("coedit")
+	u := auth.UserFrom(r.Context())
+	if h.CoEditRelay == nil || sid == "" || u == nil {
+		return 0, "", false
+	}
+	m, err := h.CoEditRelay.Authorise(r.Context(), sid, q.Get("client"), q.Get("token"), u.ID)
+	if err != nil || m.StorageID != storageID || m.Path != rel {
+		return 0, "", false
+	}
+	s, err := h.CoEditRelay.Session(r.Context(), sid)
+	if err != nil || s.App != p.Row.Name || (s.StorageID == storageID && s.Path == rel) {
+		return 0, "", false
+	}
+	return s.StorageID, s.Path, true
 }
 
 // ---------------------------------------------------------------------------
@@ -807,6 +923,8 @@ type coeditOut struct {
 	CT     []byte        `json:"ct,omitempty"`
 	Reason string        `json:"reason,omitempty"`
 	Head   uint64        `json:"head,omitempty"`
+	// UntilMs: save before then (`rekey`), Unix milliseconds.
+	UntilMs int64 `json:"until_ms,omitempty"`
 }
 
 // coeditIn is a frame the socket reads.
@@ -821,14 +939,17 @@ type coeditIn struct {
 // `{"type":"subscribe","from":N}` it sends every entry after N in order, each
 // once (`{"type":"entry","entry":…}`), then each new one as it lands; the
 // other members' cursors (`{"type":"eph",…}`); and `{"type":"ended",
-// "reason":…}` when the membership ends. It takes the member's own cursors
+// "reason":…}` when the membership ends. `{"type":"rekey","until_ms":…}` asks
+// a member to save: the key of the folder is being changed, and the membership
+// ends (`rekeyed`) once everybody has saved, or then. It takes the member's own cursors
 // (`{"type":"cursor","ctr":…,"ct":…}`, at most ten a second) and pings.
 //
 //	GET /api/coedit/ws?ticket=<from the join or …/ticket>
 //
 // While it is open, the member is kept (Touch, every 15 s) and the person's
 // rights on the file are read again: a person who may no longer read it is
-// taken out (and one who may no longer change it, if it may write).
+// taken out (and one who may no longer change it, if it may write). A
+// writer's socket keeps the session's file lock too (coedit.Relay.HoldLock).
 func (h *CoEdit) Socket(w http.ResponseWriter, r *http.Request) {
 	if h == nil || h.Relay == nil {
 		http.Error(w, "editing together is off", http.StatusServiceUnavailable)
@@ -966,6 +1087,14 @@ func (h *CoEdit) Socket(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	asked := int64(0)
+	askToSave := func(until int64) bool {
+		if until == asked {
+			return true
+		}
+		asked = until
+		return send(coeditOut{Type: "rekey", UntilMs: until})
+	}
 	poll := time.NewTicker(h.Relay.PollEvery())
 	defer poll.Stop()
 	touch := time.NewTicker(coeditTouchEvery)
@@ -1017,6 +1146,10 @@ func (h *CoEdit) Socket(w http.ResponseWriter, r *http.Request) {
 			if !sendCursor(e) {
 				return
 			}
+		case until := <-watcher.Rekey:
+			if !askToSave(until) {
+				return
+			}
 		case why := <-watcher.Ended:
 			if subscribed {
 				deliver()
@@ -1026,12 +1159,25 @@ func (h *CoEdit) Socket(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-touch.C:
 			if err := h.Relay.Touch(ctx, t.SID, t.Client); err != nil {
-				send(coeditOut{Type: "ended", Reason: "gone"})
+				// Another process took the member out. Of a key change it is
+				// told here: the page opens the file again with the new key.
+				why := "gone"
+				if s, err := h.Relay.Session(ctx, t.SID); err == nil && s.RekeyUntilMs > time.Now().UnixMilli() {
+					why = "rekeyed"
+				}
+				send(coeditOut{Type: "ended", Reason: why})
 				conn.Close(websocket.StatusNormalClosure, "")
 				return
 			}
 			if !h.stillAllowed(ctx, t) {
 				_ = h.Relay.Leave(ctx, t.SID, t.Client, "revoked")
+				continue
+			}
+			if t.CanEdit {
+				h.Relay.HoldLock(ctx, t.SID)
+			}
+			if s, err := h.Relay.Session(ctx, t.SID); err == nil && s.RekeyUntilMs > time.Now().UnixMilli() && !askToSave(s.RekeyUntilMs) {
+				return
 			}
 		case <-changed:
 			if t.SignIn.Ended(ctx, h.Apps.Store) {

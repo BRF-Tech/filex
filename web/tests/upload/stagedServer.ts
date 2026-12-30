@@ -288,7 +288,7 @@ export function installXHR(server: FakeStagedServer): () => void {
       this.onabort?.();
     }
     send(blob: Blob) {
-      const id = decodeURIComponent(this.url.split('/').pop() ?? '');
+      const id = decodeURIComponent(this.url.split('?')[0]!.split('/').pop() ?? '');
       void blob.arrayBuffer().then((buf) => {
         const bytes = new Uint8Array(buf);
         this.upload.onprogress?.({ lengthComputable: true, loaded: bytes.length });

@@ -118,7 +118,7 @@ func (s *storageSyncer) rescanFolder(ctx context.Context, dir string) (FolderRes
 	s.inFlight.Store(true)
 	defer s.inFlight.Store(false)
 	// Finding a file is not putting it there — see RunOnce.
-	ctx = quotastore.WithActor(quotastore.WithOwner(ctx, 0), 0)
+	ctx = s.scanned(quotastore.WithActor(quotastore.WithOwner(ctx, 0), 0))
 
 	folder, err := s.store.GetNodeByPath(ctx, s.storage.ID, pathkey.Hash(s.storage.ID, dir))
 	switch {

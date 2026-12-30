@@ -287,6 +287,15 @@ var all = []Setting{
 		},
 		toConfig: func(c *config.Config, v any) { c.FileLocksPerUser = v.(int) },
 	}, dbsetting.IntSpec{Key: "file_locks.per_user", EnvVar: "FILEX_FILE_LOCKS_PER_USER", Default: 500, Min: 10, Max: 10000, Unit: "files"}),
+	// ⚠ The least is what a program needs that closes a document and opens it
+	// again while it saves (mountfs, lockLingerMin).
+	intSetting(Setting{
+		Key: "file_locks.release_seconds", Group: GroupGeneral, EnvVar: "FILEX_FILE_LOCKS_RELEASE_SECONDS", ConfigKey: "file_locks_release_seconds", Unit: "seconds", Restart: true,
+		fromConfig: func(c *config.Config) (any, bool) {
+			return c.FileLocksReleaseSeconds, c.FileLocksReleaseSeconds > 0 && c.FileLocksReleaseSeconds != 30
+		},
+		toConfig: func(c *config.Config, v any) { c.FileLocksReleaseSeconds = v.(int) },
+	}, dbsetting.IntSpec{Key: "file_locks.release_seconds", EnvVar: "FILEX_FILE_LOCKS_RELEASE_SECONDS", Default: 30, Min: 5, Max: 600, Unit: "seconds"}),
 
 	// ── Identity providers ─────────────────────────────────────────────
 	// The trusted return addresses (internal/returnto): where an SSO start's
@@ -325,6 +334,14 @@ var all = []Setting{
 		fromConfig: func(c *config.Config) (any, bool) { return c.Import.AllowPrivate, c.Import.AllowPrivate },
 		toConfig:   func(c *config.Config, v any) { c.Import.AllowPrivate = v.(bool) },
 	}, dbsetting.BoolSpec{Key: "import.allow_private", Default: false}),
+
+	// ── Rules ──────────────────────────────────────────────────────────
+	// Live: rules.Switches (SetLive in server.go).
+	boolSetting(Setting{
+		Key: "rules.enabled", Group: GroupGeneral, EnvVar: "FILEX_RULES_ENABLED", ConfigKey: "rules.enabled", Restart: true,
+		fromConfig: func(c *config.Config) (any, bool) { return c.Rules.Enabled, !c.Rules.Enabled },
+		toConfig:   func(c *config.Config, v any) { c.Rules.Enabled = v.(bool) },
+	}, dbsetting.BoolSpec{Key: "rules.enabled", Default: true}),
 
 	// ── Connections ────────────────────────────────────────────────────
 	// The owner's words for filex's own endpoints: TLS goes off only when the

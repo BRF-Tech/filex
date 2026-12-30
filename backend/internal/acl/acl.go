@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/syspath"
@@ -455,6 +456,11 @@ func (s *Set) effective(rel string) Level {
 	if s.bound != nil && !s.bound.inside(rel) {
 		return LevelNone
 	}
+	// A path that leaves its folder when a backslash separates is inside
+	// nothing anybody was given: the storage may read it so.
+	if (s.bound != nil || !s.user.IsAdmin()) && leafname.LeavesByBackslash(CleanRel(rel)) {
+		return LevelNone
+	}
 	// A drafts area is ONE person's (issue #71, syspath.Drafts): its owner
 	// edits their own drafts, and nobody else — an administrator included,
 	// which is why this comes before the admin short-circuit — reaches it by
@@ -494,6 +500,11 @@ func (s *Set) LockWithin(rel string) *model.AppPluginLock {
 	if s == nil || len(s.locks) == 0 {
 		return nil
 	}
+	if other, two := leafname.OtherReading(rel); two {
+		if l := s.LockWithin(other); l != nil {
+			return l
+		}
+	}
 	rel = CleanRel(rel)
 	if l := s.locks[rel]; l != nil {
 		return l
@@ -512,6 +523,11 @@ func (s *Set) LockWithin(rel string) *model.AppPluginLock {
 func (s *Set) Lock(rel string) *model.AppPluginLock {
 	if s == nil || len(s.locks) == 0 {
 		return nil
+	}
+	if other, two := leafname.OtherReading(rel); two {
+		if l := s.Lock(other); l != nil {
+			return l
+		}
 	}
 	return s.locks[CleanRel(rel)]
 }
@@ -763,10 +779,23 @@ func NeedLevel(p perm.Perm) Level {
 // knowing rules exist. What such a file already there can still do is be
 // read and deleted.
 func (s *Set) Can(rel string, p perm.Perm) bool {
+	return s.canAt(rel, p, s.Effective(rel))
+}
+
+// CanIgnoringLocks is Can without the app-plugin lock cap: for a door that
+// asked the locks itself (writegate) and must not read a frozen file's viewer
+// cap as a missing right - an app writing beside the file it froze, a copy
+// that lands beside a frozen name.
+func (s *Set) CanIgnoringLocks(rel string, p perm.Perm) bool {
+	return s.canAt(rel, p, s.EffectiveIgnoringLocks(rel))
+}
+
+// canAt is Can with the caller's level on rel in hand.
+func (s *Set) canAt(rel string, p perm.Perm, level Level) bool {
 	if s == nil || s.user == nil {
 		return false
 	}
-	if need := NeedLevel(p); need > LevelNone && s.Effective(rel) < need {
+	if need := NeedLevel(p); need > LevelNone && level < need {
 		return false
 	}
 	switch p {
@@ -781,8 +810,13 @@ func (s *Set) Can(rel string, p perm.Perm) bool {
 // AllowsAt is Allows for an action on rel: the same answer, except where a
 // permission rule limited to storages or paths (perm.Result.CanAt) matches
 // this storage and rel. Every check that has the path should ask this one.
+//
+// A path with a backslash is asked about in both readings, and both must allow.
 func (s *Set) AllowsAt(rel string, p perm.Perm) bool {
 	if s == nil || s.user == nil {
+		return false
+	}
+	if other, two := leafname.OtherReading(rel); two && !s.AllowsAt(other, p) {
 		return false
 	}
 	if b := s.bound; b != nil {
@@ -810,6 +844,9 @@ func (s *Set) AllowsAt(rel string, p perm.Perm) bool {
 func (s *Set) WhyAt(rel string, p perm.Perm) perm.Source {
 	if s == nil || s.perms == nil {
 		return perm.Source{}
+	}
+	if other, two := leafname.OtherReading(rel); two && !s.AllowsAt(other, p) {
+		return s.WhyAt(other, p)
 	}
 	return s.perms.WhyAt(s.storageID(), CleanRel(rel), p)
 }

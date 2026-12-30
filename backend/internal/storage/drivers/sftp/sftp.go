@@ -235,6 +235,9 @@ func (d *Driver) join(p string) string {
 
 // List implements storage.Driver.
 func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	abs := d.join(p)
 	var entries []os.FileInfo
 	if err := d.run(ctx, readWork, func(cl *sftp.Client) error {
@@ -300,6 +303,9 @@ func kindOf(mode fs.FileMode) storage.ObjectKind {
 // unknown, not empty. A path that does not exist yet is answered for the
 // storage's root.
 func (d *Driver) Space(ctx context.Context, p string) (storage.Space, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return storage.Space{}, err
+	}
 	var vfs *sftp.StatVFS
 	ask := func(abs string) error {
 		return d.run(ctx, readWork, func(cl *sftp.Client) error {
@@ -332,6 +338,9 @@ func (d *Driver) Space(ctx context.Context, p string) (storage.Space, error) {
 
 // Stat implements storage.Driver.
 func (d *Driver) Stat(ctx context.Context, p string) (storage.Object, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return storage.Object{}, err
+	}
 	var info os.FileInfo
 	if err := d.run(ctx, readWork, func(cl *sftp.Client) error {
 		var err error
@@ -361,6 +370,9 @@ func (d *Driver) Stat(ctx context.Context, p string) (storage.Object, error) {
 
 // Read implements storage.Driver.
 func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	return d.open(ctx, p, 0, -1)
 }
 
@@ -369,6 +381,9 @@ func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
 // transferred. A seek past EOF is accepted and the first Read reports
 // io.EOF, per the contract.
 func (d *Driver) ReadRange(ctx context.Context, p string, off, length int64) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	if off < 0 {
 		return nil, fmt.Errorf("sftp: negative range offset %d", off)
 	}
@@ -431,6 +446,9 @@ func (d *Driver) open(ctx context.Context, p string, off, length int64) (io.Read
 // server: r is the caller's stream (see run). The caller's stream is read
 // only until Write returns, even when it returns early on its context.
 func (d *Driver) Write(ctx context.Context, p string, r io.Reader, _ int64) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	g := &gateReader{r: r}
 	defer g.shut()
 	return d.run(ctx, sendWork, func(cl *sftp.Client) error {
@@ -450,6 +468,9 @@ func (d *Driver) Write(ctx context.Context, p string, r io.Reader, _ int64) erro
 
 // SetMtime implements storage.Toucher.
 func (d *Driver) SetMtime(ctx context.Context, p string, mtime time.Time) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.run(ctx, readWork, func(cl *sftp.Client) error {
 		return cl.Chtimes(d.join(p), mtime, mtime)
 	})
@@ -457,6 +478,9 @@ func (d *Driver) SetMtime(ctx context.Context, p string, mtime time.Time) error 
 
 // Move implements storage.Mover.
 func (d *Driver) Move(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	return d.run(ctx, changeWork, func(cl *sftp.Client) error {
 		a := d.join(src)
 		b := d.join(dst)
@@ -468,6 +492,9 @@ func (d *Driver) Move(ctx context.Context, src, dst string) error {
 // Copy implements storage.Copier - naive download/upload, both directions
 // through this host, so it is watched like an upload.
 func (d *Driver) Copy(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	return d.run(ctx, sendWork, func(cl *sftp.Client) error {
 		in, err := cl.Open(d.join(src))
 		if err != nil {
@@ -490,6 +517,9 @@ func (d *Driver) Copy(ctx context.Context, src, dst string) error {
 
 // Delete implements storage.Deleter.
 func (d *Driver) Delete(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.run(ctx, changeWork, func(cl *sftp.Client) error {
 		abs := d.join(p)
 		if err := cl.Remove(abs); err != nil {
@@ -502,6 +532,9 @@ func (d *Driver) Delete(ctx context.Context, p string) error {
 
 // Mkdir implements storage.Mkdirer.
 func (d *Driver) Mkdir(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.run(ctx, readWork, func(cl *sftp.Client) error {
 		return cl.MkdirAll(d.join(p))
 	})
@@ -519,6 +552,9 @@ func (d *Driver) Close() error {
 
 // IsLink implements storage.LinkTeller: Stat follows a link on the server.
 func (d *Driver) IsLink(ctx context.Context, p string) (bool, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return false, err
+	}
 	var link bool
 	err := d.run(ctx, readWork, func(cl *sftp.Client) error {
 		info, err := cl.Lstat(d.join(p))
@@ -533,5 +569,8 @@ func (d *Driver) IsLink(ctx context.Context, p string) (bool, error) {
 // RemoveEmptyDir implements storage.EmptyDirRemover (SSH_FXP_RMDIR, which
 // refuses a folder that holds anything).
 func (d *Driver) RemoveEmptyDir(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.run(ctx, changeWork, func(cl *sftp.Client) error { return cl.RemoveDirectory(d.join(p)) })
 }

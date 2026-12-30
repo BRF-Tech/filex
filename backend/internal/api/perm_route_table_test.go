@@ -109,6 +109,11 @@ var permRouteTable = map[string]permRoute{
 	"POST /api/ai/archive/create":    gated(perm.AIUse),
 	"POST /api/ai/archive/extract":   gated(perm.AIUse),
 	"POST /api/ai/share/request":     gated(perm.AIUse),
+	// Rules (ai_doors_rules.go): what each action needs is asked inside.
+	"POST /api/ai/rules":             gated(perm.AIUse),
+	"POST /api/ai/rules/preview":     gated(perm.AIUse),
+	"POST /api/ai/rules/{id}/state":  gated(perm.AIUse),
+	"POST /api/ai/rules/{id}/delete": gated(perm.AIUse),
 	// The bell, a star, comments, item permissions (ai_doors_people.go):
 	// comments.write and share.users are asked inside, by the handlers the
 	// explorer's routes run.
@@ -223,6 +228,7 @@ var permRouteTable = map[string]permRoute{
 	"POST /api/files/drafts/{key}/save":     inHandler("files.create on the name it is saved as"),
 	"DELETE /api/files/drafts/{key}":        exemptBecause("discards the caller's own unsaved draft (ownDraft) into their trash — no stored or shared file is touched"),
 	"POST /api/files/e2e/cleanup":           inHandler("files.purge when versions or trash entries are removed; dropping caches needs none"),
+	"POST /api/files/e2e/purge-original":    inHandler("files.purge on the original; its owner or an administrator, and only once its encrypted copy is stored"),
 	"POST /api/files/e2e/password-changed":  exemptBecause("kept for clients older than 0.54: answers and records nothing (the server records a password change itself from the key file it sees rewritten) — writes no file"),
 	"POST /api/files/saved-searches":        exemptBecause("save a personal query, not a storage write"),
 	"PUT /api/files/saved-searches/{id}":    exemptBecause("edit only the caller's saved query"),
@@ -279,6 +285,29 @@ var permRouteTable = map[string]permRoute{
 	"POST /api/files/plugins/ui/{plugin}/{view}/coedit/{sid}/ticket":     gated(perm.PluginsRun),
 	"POST /api/files/plugins/ui/{plugin}/{view}/coedit/{sid}/leave":      gated(perm.PluginsRun),
 	"PUT /api/files/plugins/ui/{plugin}/{view}/coedit/{sid}/blob/{name}": gated(perm.PluginsRun),
+
+	// Editing a text together (handlers/coedit_text.go): filex's own editor,
+	// so no app permission; the file's own is asked.
+	"POST /api/files/coedit/join":               inHandler("a member writes with files.modify on the file, asked again every 15 s; without it they read along"),
+	"POST /api/files/coedit/{sid}/append":       inHandler("the member's own token; files.modify at the join and every 15 s"),
+	"POST /api/files/coedit/{sid}/key":          inHandler("the member's own token; files.modify at the join and every 15 s"),
+	"POST /api/files/coedit/{sid}/ticket":       exemptBecause("a new ticket for the member's own socket - the rights were asked at the join and are asked again while it is open"),
+	"POST /api/files/coedit/{sid}/leave":        exemptBecause(whyWithdraw),
+	"PUT /api/files/coedit/{sid}/save":          inHandler("files.modify on the session's file; files.create for a conflict copy"),
+	"PUT /api/files/coedit/{sid}/blob/{name}":   inHandler("the member's own token; files.modify at the join and every 15 s"),
+	"POST /api/files/coedit/rekey/ask":          inHandler("files.modify on the encrypted folder"),
+	"POST /api/files/coedit/rekey/close":        inHandler("files.modify on the encrypted folder"),
+	"POST /api/files/coedit/rekey/end":          inHandler("files.modify on the encrypted folder"),
+	"POST /api/files/coedit/rekey/{sid}/reseal": inHandler("files.modify on the session's file"),
+
+	// ── rules (handlers/rules.go) ──
+	"POST /api/files/rules":             inHandler("what each action needs in its folder (files.move, files.delete, files.create, files.tag), asked at the save and again for every file"),
+	"PUT /api/files/rules/{id}":         inHandler("what each action needs in its folder, asked at the save and again for every file"),
+	"POST /api/files/rules/{id}/enable": inHandler("asked again for every file, as the owner is then (rules_do.go)"),
+	"POST /api/files/rules/{id}/run":    inHandler("asked again for every file, as the owner is then (rules_do.go)"),
+	"POST /api/files/rules/preview":     exemptBecause("answers what a rule would do with files the caller sees; it changes nothing"),
+	"POST /api/files/rules/{id}/pause":  exemptBecause(whyWithdraw),
+	"DELETE /api/files/rules/{id}":      exemptBecause(whyWithdraw),
 
 	// ── import from another cloud (handlers/imports.go) ──
 	"POST /api/files/imports":                         inHandler("files.create at the destination, asked again for every file (files.modify for one it replaces)"),

@@ -560,6 +560,13 @@ func (b *renameBatch) step(st renameStep, resumed bool) (halfway bool, err error
 	if taken && !(resumed && isFolder(b.work, b.drv, st.from)) {
 		return false, ErrNameTaken
 	}
+	// The account's permissions, as the item leaves the name it had. Not when
+	// an earlier run had begun this step (Service.refuseChange).
+	if op.mayChange != nil && st.from == pair.From && !taken {
+		if err := op.mayChange(pair.From, pair.To); err != nil {
+			return false, err
+		}
+	}
 	if now := b.rows.NodeAt(b.work, op.StorageID, st.from); pair.Node != 0 && now != 0 && now != pair.Node {
 		return false, errOtherItem
 	}

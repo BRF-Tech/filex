@@ -274,7 +274,7 @@ describe('the explorer takes every OS drop through it', () => {
   it('reads the drop synchronously, in the drop handler, through takeDrop', () => {
     const drop = fn('onDropUpload');
     expect(drop).toMatch(/const sources = takeDrop\(ev\.dataTransfer\);/);
-    expect(drop).toMatch(/void uploadDrop\(sources, qualify\(currentPath\.value\)\);/);
+    expect(drop).toMatch(/void uploadDrop\(sources, qualify\(currentPath\.value\), droppedAsOne\(ev\.dataTransfer\)\);/);
     expect(drop, 'the handler must not await before it has taken the drop').not.toMatch(/\bawait\b/);
     // `files` is read nowhere in the explorer any more: it is where Safari's zip is.
     expect(src).not.toMatch(/dataTransfer\??\.files/);

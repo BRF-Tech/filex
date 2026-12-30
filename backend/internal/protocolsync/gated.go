@@ -55,6 +55,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path"
 	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -187,6 +188,30 @@ func (s *Syncer) RelocateInTurn(ctx context.Context, st *model.Storage, srcRel, 
 //
 // It answers trash.Put's outcome and error as they are.
 func (s *Syncer) Discard(ctx context.Context, st *model.Storage, drv storage.Driver, rel string, checks ...Check) (trash.Outcome, error) {
+	return s.DiscardTo(ctx, st, drv, rel, trash.NewKey(path.Base(NormalizePath(rel))), checks...)
+}
+
+// Trashed lets the rows of rel follow bytes that are at key in the trash
+// already: a delete that broke off between the two (DiscardTo).
+func (s *Syncer) Trashed(ctx context.Context, st *model.Storage, drv storage.Driver, rel, key string, checks ...Check) error {
+	named, err := writehook.Names(ctx, writehook.TurnWait, st.ID, NormalizePath(rel))
+	if err != nil {
+		return err
+	}
+	defer named()
+	release, work, cancel, err := hold(ctx, st, s.fenceOf(ctx, st, drv, rel), checks)
+	if err != nil {
+		return err
+	}
+	defer release()
+	defer cancel()
+	s.Trash(work, st, rel, key)
+	return nil
+}
+
+// DiscardTo is Discard under a key the caller chose (trash.NewKey) and wrote
+// down, so that it knows where the bytes are when it is cut off.
+func (s *Syncer) DiscardTo(ctx context.Context, st *model.Storage, drv storage.Driver, rel, key string, checks ...Check) (trash.Outcome, error) {
 	named, err := writehook.Names(ctx, writehook.TurnWait, st.ID, NormalizePath(rel))
 	if err != nil {
 		return trash.Outcome{}, err
@@ -198,7 +223,7 @@ func (s *Syncer) Discard(ctx context.Context, st *model.Storage, drv storage.Dri
 	}
 	defer release()
 	defer cancel()
-	out, err := s.PutInTrash(work, st, drv, rel)
+	out, err := s.putInTrash(work, st, drv, rel, key)
 	s.Left(work, st, out.Left)
 	if err != nil {
 		return out, err
@@ -216,7 +241,11 @@ func (s *Syncer) Discard(ctx context.Context, st *model.Storage, drv storage.Dri
 // second row (SecondRow) answers Missing, so that its rows are dropped and
 // nothing else happens.
 func (s *Syncer) PutInTrash(ctx context.Context, st *model.Storage, drv storage.Driver, rel string) (trash.Outcome, error) {
-	out, err := trash.Put(ctx, drv, rel)
+	return s.putInTrash(ctx, st, drv, rel, trash.NewKey(path.Base(NormalizePath(rel))))
+}
+
+func (s *Syncer) putInTrash(ctx context.Context, st *model.Storage, drv storage.Driver, rel, key string) (trash.Outcome, error) {
+	out, err := trash.PutOrUndo(ctx, drv, rel, key)
 	if err != nil && s.SecondRow(ctx, st, drv, rel, err) {
 		return trash.Outcome{Missing: true}, nil
 	}

@@ -37,6 +37,10 @@ export interface TrashEmptyPreview {
   dry_run: true;
   count: number;
   bytes: number;
+  /** What stays: the protection period still holds it. */
+  protected?: number;
+  /** This administrator may delete that too, with a reason. */
+  can_override?: boolean;
   summary: string;
 }
 
@@ -139,6 +143,12 @@ export interface TrashStrayResult {
   failed: number;
   /** `message` is the server's sentence in the reader's language. */
   failures: Array<{ key: string; error: string; message: string }>;
+  /** Some are `protected`, and this administrator may delete them with a reason. */
+  can_override?: boolean;
+}
+
+function overriding(reason?: string) {
+  return reason ? { params: { override_reason: reason } } : undefined;
 }
 
 export const trashApi = {
@@ -163,10 +173,10 @@ export const trashApi = {
   },
 
   /** Delete such files for good, at most 200 a call. */
-  async deleteStrays(storageId: number, keys: string[]): Promise<TrashStrayResult> {
+  async deleteStrays(storageId: number, keys: string[], reason?: string): Promise<TrashStrayResult> {
     const res = await api.post<TrashStrayResult>(
       '/admin/trash/strays/delete',
-      { storage_id: storageId, keys },
+      { storage_id: storageId, keys, ...(reason ? { override_reason: reason } : {}) },
       { timeout: 120_000 },
     );
     return res.data;
@@ -211,9 +221,10 @@ export const trashApi = {
     return res.data;
   },
 
-  /** Permanently delete a single node (admin or owner). */
-  async purge(nodeId: number) {
-    const res = await api.delete(`/admin/trash/${nodeId}`);
+  /** Permanently delete a single node (admin or owner). `reason`: why it goes
+   *  while the protection period still holds it (lib/protectedDelete). */
+  async purge(nodeId: number, reason?: string) {
+    const res = await api.delete(`/admin/trash/${nodeId}`, overriding(reason));
     return res.data;
   },
 
@@ -228,8 +239,8 @@ export const trashApi = {
   },
 
   /** Permanently delete as a job of the queue (capabilities `queued`: `purge`). */
-  async purgeQueued(nodeId: number): Promise<{ op: PendingOp | null }> {
-    const res = await api.delete<{ op?: PendingOp }>(`/admin/trash/${nodeId}?queued=1`);
+  async purgeQueued(nodeId: number, reason?: string): Promise<{ op: PendingOp | null }> {
+    const res = await api.delete<{ op?: PendingOp }>(`/admin/trash/${nodeId}?queued=1`, overriding(reason));
     return { op: res.data?.op ?? null };
   },
 
@@ -240,7 +251,9 @@ export const trashApi = {
    * true`) while it goes on in the background — follow it with emptyStatus().
    * 409 `BUSY` while another purge holds the trash.
    */
-  async empty(opts: { storage_id?: number; older_than_days?: number } = {}): Promise<TrashEmptyStatus> {
+  async empty(
+    opts: { storage_id?: number; older_than_days?: number; override_reason?: string } = {},
+  ): Promise<TrashEmptyStatus> {
     const res = await api.post<TrashEmptyStatus>('/admin/trash/empty', opts);
     return res.data;
   },
@@ -250,7 +263,9 @@ export const trashApi = {
    * nothing deleted: the server's count over everything the purge reaches,
    * and the confirmation's sentence for it.
    */
-  async emptyPreview(opts: { storage_id?: number; older_than_days?: number } = {}): Promise<TrashEmptyPreview> {
+  async emptyPreview(
+    opts: { storage_id?: number; older_than_days?: number; include_protected?: 1 } = {},
+  ): Promise<TrashEmptyPreview> {
     const res = await api.get<TrashEmptyPreview>('/admin/trash/empty/preview', { params: opts });
     return res.data;
   },

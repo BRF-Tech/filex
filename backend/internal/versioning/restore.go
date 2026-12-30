@@ -8,10 +8,13 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/keylock"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
+	"github.com/brf-tech/filex/backend/internal/recovery"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
@@ -121,7 +124,34 @@ func (s *Service) Restore(ctx context.Context, nodeID, versionID int64, snapshot
 	if s == nil || s.Store == nil || s.Resolver == nil {
 		return errors.New("versioning: service not initialised")
 	}
-	if err := s.restoreHeld(ctx, nodeID, versionID, snapshotCurrent, still); err != nil {
+	return s.restore(ctx, nodeID, versionID, still, func(ctx context.Context, node *model.Node, livePath string, _ storage.Driver) error {
+		return s.keepReplaced(ctx, node, livePath, snapshotCurrent)
+	})
+}
+
+// RestoreKeeping is Restore for a run that replaces many files at a time
+// (internal/rewind): the content it replaces is a version that nothing trims
+// until `until`, or the file is not touched (ErrNotKept). The pre-write guard
+// is not asked: one that is off, or fails open, lets a write through that kept
+// nothing.
+//
+// again, when it is not zero, says that this run began on the file before and
+// did not finish, and when the run began: what is there now may be part of the
+// version, and what the file was is a version already.
+func (s *Service) RestoreKeeping(ctx context.Context, nodeID, versionID int64, until, again time.Time, still ...writehook.Still) error {
+	if s == nil || s.Store == nil || s.Resolver == nil {
+		return errors.New("versioning: service not initialised")
+	}
+	return s.restore(ctx, nodeID, versionID, still, func(ctx context.Context, node *model.Node, livePath string, drv storage.Driver) error {
+		return s.keepUntil(ctx, node, livePath, drv, until, again)
+	})
+}
+
+// keepFn keeps the content a restore is about to replace.
+type keepFn func(ctx context.Context, node *model.Node, livePath string, drv storage.Driver) error
+
+func (s *Service) restore(ctx context.Context, nodeID, versionID int64, still []writehook.Still, keep keepFn) error {
+	if err := s.restoreHeld(ctx, nodeID, versionID, still, keep); err != nil {
 		return err
 	}
 	ctx, cancel := storage.DetachMutation(ctx)
@@ -133,7 +163,7 @@ func (s *Service) Restore(ctx context.Context, nodeID, versionID int64, snapshot
 	return nil
 }
 
-func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, snapshotCurrent bool, still []writehook.Still) error {
+func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, still []writehook.Still, keep keepFn) error {
 	release := s.holds.take(nodeID, versionID)
 	defer release()
 	unlock := s.holds.restores.Lock(nodeKey(nodeID))
@@ -169,8 +199,21 @@ func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, snap
 		return fmt.Errorf("versioning: stat version: %w", err)
 	}
 
-	if err := s.keepReplaced(ctx, node, livePath, snapshotCurrent); err != nil {
+	// A version from before the folder was encrypted is readable, and nothing
+	// readable is put into such a folder (internal/plaindoor).
+	if err := s.encryptedOnly(ctx, drv, node.StorageID, livePath, v.StorageKey); err != nil {
+		return err
+	}
+
+	if err := keep(ctx, node, livePath, drv); err != nil {
 		return fmt.Errorf("%w: %w", ErrNotKept, err)
+	}
+	// Keeping it took as long as the file is large, and what writes on the
+	// storage itself waits for no turn.
+	for _, holds := range still {
+		if err := holds(ctx); err != nil {
+			return err
+		}
 	}
 
 	// The last moment to leave with nothing changed.
@@ -194,6 +237,16 @@ func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, snap
 		return fmt.Errorf("versioning: update node meta: %w", err)
 	}
 	return nil
+}
+
+// encryptedOnly judges the version at key as a file written at livePath.
+func (s *Service) encryptedOnly(ctx context.Context, drv storage.Driver, storageID int64, livePath, key string) error {
+	rc, err := drv.Read(ctx, key)
+	if err != nil {
+		return fmt.Errorf("versioning: read version: %w", err)
+	}
+	defer rc.Close()
+	return plaindoor.Door{Store: s.Store, Resolve: plaindoor.Resolver(s.Resolver)}.Kept(ctx, storageID, livePath, rc)
 }
 
 // turnOf waits for the file's turn (writehook.Turn) and answers the file as it
@@ -250,6 +303,63 @@ func (s *Service) keepReplaced(ctx context.Context, node *model.Node, livePath s
 	return writehook.BeforeOverwrite(KeepingEmpty(ctx), node.StorageID, livePath)
 }
 
+// keepUntil makes the content at livePath a version held until `until`. A
+// version of it that is there already is held instead of taken twice.
+func (s *Service) keepUntil(ctx context.Context, node *model.Node, livePath string, drv storage.Driver, until, again time.Time) error {
+	have, err := s.newestIs(ctx, node, livePath, drv, again)
+	if err != nil {
+		return err
+	}
+	if have == nil {
+		if have, err = s.snapshot(ctx, node.ID, until); err != nil {
+			return err
+		}
+		if have == nil {
+			return errors.New("versioning: there was nothing to keep")
+		}
+		return nil
+	}
+	return s.Store.HoldNodeVersion(ctx, have.ID, until.Unix())
+}
+
+// KeptSince reports whether v holds what node's row says the file holds. Where
+// there are no ETags to tell, it does when it was made after since, zero for
+// unknown; the caller knows that the row was not written since.
+func KeptSince(v *model.NodeVersion, node *model.Node, since time.Time) bool {
+	if v.Size != node.Size || v.Etag != node.Etag {
+		return false
+	}
+	return node.Etag != "" || (!since.IsZero() && v.CreatedAt.UnixMilli() >= since.UnixMilli())
+}
+
+// newestIs is the file's newest version if it is what the file holds now, else
+// nil. With again it is enough that it is what the catalogue says the file
+// holds: the content itself may be half replaced.
+func (s *Service) newestIs(ctx context.Context, node *model.Node, livePath string, drv storage.Driver, again time.Time) (*model.NodeVersion, error) {
+	all, err := s.Store.ListNodeVersions(ctx, node.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(all) == 0 || !KeptSince(all[0], node, again) {
+		return nil, nil
+	}
+	if again.IsZero() {
+		obj, err := drv.Stat(ctx, livePath)
+		if err != nil {
+			return nil, err
+		}
+		if obj.Size != node.Size || obj.Etag != node.Etag {
+			return nil, nil
+		}
+	}
+	if _, err := drv.Stat(ctx, all[0].StorageKey); errors.Is(err, storage.ErrNotFound) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return all[0], nil
+}
+
 // limit is how many versions of a file are kept: versions.keep_n, or
 // DefaultRetention where that is 0.
 func (s *Service) limit(ctx context.Context) int {
@@ -259,13 +369,15 @@ func (s *Service) limit(ctx context.Context) int {
 	return DefaultRetention
 }
 
-// dropOld deletes the rows of the versions beyond the keepN newest, and
-// answers them. One that is being restored stays.
-func (s *Service) dropOld(ctx context.Context, nodeID int64, keepN int) ([]*model.NodeVersion, error) {
+// dropOld deletes the rows of the versions neither among the keepN newest nor
+// held by the protection period (Beyond), and answers them. One that is being
+// restored stays, and so does one from before `from`, when that is given.
+func (s *Service) dropOld(ctx context.Context, nodeID int64, keepN int, from time.Time) ([]*model.NodeVersion, error) {
 	unlock := s.holds.trims.Lock(nodeKey(nodeID))
 	defer unlock()
 	held := s.holds.of(nodeID)
-	if len(held) == 0 {
+	period := recovery.Period(ctx, s.Store)
+	if len(held) == 0 && period == 0 && from.IsZero() {
 		return s.Store.DeleteOldNodeVersions(ctx, nodeID, keepN)
 	}
 	all, err := s.Store.ListNodeVersions(ctx, nodeID) // newest first
@@ -273,8 +385,8 @@ func (s *Service) dropOld(ctx context.Context, nodeID int64, keepN int) ([]*mode
 		return nil, err
 	}
 	var gone []*model.NodeVersion
-	for i, v := range all {
-		if i < keepN || held[v.ID] {
+	for _, v := range Beyond(all, keepN, period, time.Now()) {
+		if held[v.ID] || v.CreatedAt.Before(from) {
 			continue
 		}
 		if err := s.Store.DeleteNodeVersion(ctx, v.ID); err != nil {

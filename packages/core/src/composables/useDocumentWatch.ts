@@ -11,6 +11,10 @@
 // version (POST /api/files/onlyoffice/session) before it tells anybody,
 // because the editor's OWN save announces itself the same way.
 //
+// A change filex did not make (a sync client on the storage itself) sends no
+// frame, and a socket may be closed: `every` asks as well, while the page is
+// on screen.
+//
 // The desktop app's working copies are not watched: nothing but the desktop
 // app writes them, and it watches the person's file itself (desktop/src
 // openwith.ts LocalDocMonitor).
@@ -52,10 +56,12 @@ export function useDocumentWatch(opts: {
   ticket: () => Promise<WsTicket | null>;
   onMaybeChanged: () => void;
   debounceMs?: number;
+  every?: { ms: number; ask: () => void };
 }): DocumentWatch {
   let client: RealtimeClient | null = null;
   let current: { dir: string; name: string } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let asking: ReturnType<typeof setInterval> | undefined;
 
   function onChange(m: ChangeMessage): void {
     if (!current) return;
@@ -71,6 +77,8 @@ export function useDocumentWatch(opts: {
   function stop(): void {
     if (timer) clearTimeout(timer);
     timer = undefined;
+    clearInterval(asking);
+    asking = undefined;
     current = null;
     client?.close();
     client = null;
@@ -88,6 +96,12 @@ export function useDocumentWatch(opts: {
     }
     client.subscribe(where.dir);
     client.setFocus(where.name);
+    const { every } = opts;
+    if (every && !asking) {
+      asking = setInterval(() => {
+        if (document.visibilityState !== 'hidden') every.ask();
+      }, every.ms);
+    }
   }
 
   return { watch, stop };

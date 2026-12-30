@@ -144,6 +144,9 @@ type multistatusResponse struct {
 
 // List implements storage.Driver.
 func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	resp, err := d.exchange(ctx, propfind(p, "1"), true)
 	if err != nil {
 		return nil, err
@@ -216,6 +219,9 @@ func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
 
 // Stat implements storage.Driver — emulated via PROPFIND Depth:0.
 func (d *Driver) Stat(ctx context.Context, p string) (storage.Object, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return storage.Object{}, err
+	}
 	resp, err := d.exchange(ctx, propfind(p, "0"), true)
 	if err != nil {
 		return storage.Object{}, err
@@ -341,6 +347,9 @@ func (d *Driver) Space(ctx context.Context, _ string) (storage.Space, error) {
 
 // Read implements storage.Driver.
 func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	resp, err := d.exchange(ctx, call{method: http.MethodGet, path: p}, false)
 	if err != nil {
 		return nil, err
@@ -365,6 +374,9 @@ func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
 // > 0. At off == 0 the body is correct by construction (it starts where we
 // asked), so the response is accepted and simply capped at length.
 func (d *Driver) ReadRange(ctx context.Context, p string, off, length int64) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	if off < 0 {
 		return nil, fmt.Errorf("webdav: negative range offset %d", off)
 	}
@@ -404,6 +416,9 @@ func (d *Driver) ReadRange(ctx context.Context, p string, off, length int64) (io
 
 // Write implements storage.Writer.
 func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.write(ctx, p, r, size, "")
 }
 
@@ -412,6 +427,9 @@ func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) e
 // the same type in Stat, so the declared type survives on this file-backed
 // storage. Servers that derive the property themselves may ignore the header.
 func (d *Driver) WriteWithMime(ctx context.Context, p string, r io.Reader, size int64, mime string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.write(ctx, p, r, size, mime)
 }
 
@@ -440,6 +458,9 @@ func (d *Driver) write(ctx context.Context, p string, r io.Reader, size int64, m
 
 // Move implements storage.Mover.
 func (d *Driver) Move(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	resp, err := d.exchange(ctx, call{method: "MOVE", path: src, header: d.destination(dst)}, false)
 	if err != nil {
 		return err
@@ -453,6 +474,9 @@ func (d *Driver) Move(ctx context.Context, src, dst string) error {
 
 // Copy implements storage.Copier.
 func (d *Driver) Copy(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	resp, err := d.exchange(ctx, call{method: "COPY", path: src, header: d.destination(dst)}, false)
 	if err != nil {
 		return err
@@ -466,6 +490,9 @@ func (d *Driver) Copy(ctx context.Context, src, dst string) error {
 
 // Delete implements storage.Deleter.
 func (d *Driver) Delete(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	resp, err := d.exchange(ctx, call{method: http.MethodDelete, path: p}, false)
 	if err != nil {
 		return err
@@ -482,6 +509,9 @@ func (d *Driver) Delete(ctx context.Context, p string) error {
 
 // Mkdir implements storage.Mkdirer (MKCOL).
 func (d *Driver) Mkdir(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	resp, err := d.exchange(ctx, call{method: "MKCOL", path: p}, false)
 	if err != nil {
 		return err

@@ -49,6 +49,7 @@ func selfUpdateCmd() *cobra.Command {
 				Channel:        cfg.Update.Channel,
 				ManifestURL:    cfg.Update.ManifestURL,
 				StateDir:       cfg.DataDir,
+				KeepBackups:    cfg.Update.KeepBackups,
 				CurrentVersion: version.Version,
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)

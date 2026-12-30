@@ -99,6 +99,8 @@ class Relay {
   sealedKey = '';
   /** Requests that get no answer before the next one is answered. */
   noAnswer = 0;
+  /** Appends that are placed although their answer is lost. */
+  deaf = 0;
   /** The person was signed out: every request is answered 401. */
   signedOut = false;
   /** Requests answered 401. */
@@ -190,6 +192,10 @@ class Relay {
           if (body.base !== this.log.length) throw refusal(409, 'coedit_conflict', { head: this.log.length });
           this.digest = await entryDigest(String(body.ct));
           const e = this.push({ kind: String(body.kind), client: 'c1', ctr: Number(body.ctr), ct: String(body.ct) });
+          if (this.deaf > 0) {
+            this.deaf--;
+            throw noAnswer();
+          }
           return { seq: e.seq };
         }
         if (op === 'lease') return { granted: this.leaseGranted };
@@ -269,6 +275,62 @@ describe('an encrypted folder', () => {
   });
 });
 
+describe('whose key a page takes', () => {
+  it('a page that holds the folder key takes none of the server’s, and sends nothing', async () => {
+    const relay = await new Relay('server', true).init();
+    const fmk = await folderKey();
+    await expect(
+      CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, folder: () => ({ fmk, previous: null }) }),
+    ).rejects.toMatchObject({ code: 'unavailable', message: 'not_encrypted' });
+    await settle();
+    expect(relay.calls.map((c) => c.op)).toEqual(['leave']);
+  });
+
+  it('a file of an ordinary folder is edited with the server’s key, as before', async () => {
+    const relay = await new Relay('server', true).init();
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket });
+    await expect(s.append('changes', { changes: ['x'] })).resolves.toEqual({ seq: 2 });
+    const e = relay.log[1];
+    const opened = await openEntry(relay.keys!.log, { sid: SID, seq: 2, client: 'c1', ctr: e.ctr!, kind: 'changes' }, e.ct!);
+    expect(opened?.body).toEqual({ changes: ['x'] });
+    s.close();
+  });
+});
+
+describe('a change whose answer was lost', () => {
+  const placed = (relay: Relay) => relay.log.filter((e) => e.kind === 'changes').length;
+
+  it('is not placed twice by the page that sent it', async () => {
+    const relay = await new Relay('server', true).init();
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, retryMs: [5] });
+    await settle();
+    relay.deaf = 1;
+    await expect(s.append('changes', { changes: ['typed'] })).resolves.toEqual({ seq: 2 });
+    expect(placed(relay)).toBe(1);
+    await expect(s.append('changes', { changes: ['next'] })).resolves.toEqual({ seq: 3 });
+    s.close();
+  });
+
+  it('nor by the next opening of the file, which asks nothing', async () => {
+    const relay = await new Relay('server', true).init();
+    const outbox = memoryOutbox();
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, outbox, retryMs: [300] });
+    await settle();
+    relay.deaf = 1;
+    const sent = s.append('changes', { changes: ['typed'] }).catch(() => undefined);
+    await vi.waitFor(() => expect(placed(relay)).toBe(1));
+    s.close(); // the page went before the answer
+    await sent;
+    expect(await outbox.listPath(PATH)).toHaveLength(1);
+    const askUnsent = vi.fn(async () => true);
+    const again = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, outbox, askUnsent });
+    expect(askUnsent).not.toHaveBeenCalled();
+    expect(placed(relay)).toBe(1);
+    expect(await outbox.listPath(PATH)).toHaveLength(0);
+    again.close();
+  });
+});
+
 describe('a page that was signed out', () => {
   it('asks for one ticket, then says the session ended', async () => {
     const relay = await new Relay('server', true).init();
@@ -292,6 +354,70 @@ describe('a page that was signed out', () => {
     await expect(s.append('changes', { changes: ['typed'] })).rejects.toMatchObject({ code: 'unavailable', message: 'gone' });
     expect(relay.refused).toBe(1);
     expect(await outbox.listPath(PATH)).toHaveLength(1);
+    s.close();
+  });
+});
+
+describe('an editor that goes on from a membership that ended', () => {
+  /** A page whose member was dropped with one change unplaced. */
+  async function left(relay: Relay, outbox: OutboxStore) {
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, outbox, setTimeout: fast, retryMs: [0] });
+    await settle();
+    relay.signedOut = true;
+    await s.append('changes', { changes: ['typed'] }).catch(() => undefined);
+    relay.signedOut = false;
+    expect(await outbox.listPath(PATH)).toHaveLength(1);
+    return s;
+  }
+  const resume = { sid: SID, client: 'c1' };
+
+  it('is asked nothing, and what it could not place is its own to send; then it is kept no longer', async () => {
+    const relay = await new Relay('server', true).init();
+    const outbox = memoryOutbox();
+    await left(relay, outbox);
+    const askUnsent = vi.fn(async () => true);
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, outbox, askUnsent, resume, setTimeout: fast });
+    await settle();
+    expect(relay.joins.at(-1)).toEqual({});
+    expect(askUnsent).not.toHaveBeenCalled();
+    expect(relay.log.filter((e) => e.kind === 'changes')).toHaveLength(0);
+    // Still kept: the page may go before the editor sent it.
+    expect(await outbox.listPath(PATH)).toHaveLength(1);
+    await s.append('changes', { changes: ['typed'] });
+    expect(relay.log.filter((e) => e.kind === 'changes')).toHaveLength(1);
+    expect(await outbox.listPath(PATH)).toHaveLength(0);
+    s.close();
+  });
+
+  it('drops it when the interface has the work elsewhere (a conflict copy)', async () => {
+    const relay = await new Relay('server', true).init();
+    const outbox = memoryOutbox();
+    await left(relay, outbox);
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, outbox, resume, setTimeout: fast });
+    await s.dropUnsent();
+    expect(await outbox.listPath(PATH)).toHaveLength(0);
+    s.close();
+  });
+
+  it('asks for the file only while no other program has it open', async () => {
+    const relay = await new Relay('server', true).init();
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, lock: true });
+    expect(relay.joins).toEqual([{ lock: true }]);
+    s.close();
+  });
+});
+
+describe('a change that waits behind an entry with no answer yet', () => {
+  it('is kept at once, and kept() says when', async () => {
+    const relay = await new Relay('server', true).init();
+    const outbox = memoryOutbox();
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, outbox, retryMs: [600_000] });
+    await settle();
+    relay.noAnswer = 1000;
+    void s.append('lock', { blocks: ['p1'] }).catch(() => undefined);
+    void s.append('changes', { changes: ['typed'] }).catch(() => undefined);
+    await s.kept();
+    expect((await outbox.listPath(PATH)).map((r) => JSON.parse(r.body))).toEqual([{ changes: ['typed'] }]);
     s.close();
   });
 });
@@ -344,6 +470,26 @@ describe('a change is kept until the relay placed it', () => {
     expect(s.hello().me.canEdit).toBe(false);
     await expect(s.append('changes', { changes: ['x'] })).rejects.toMatchObject({ code: 'read_only' });
     expect(await outbox.listPath(PATH)).toHaveLength(0);
+    s.close();
+  });
+
+  it('somebody who may write and only follows asks for no more, and what this browser kept stays kept', async () => {
+    const relay = await new Relay('server', true).init();
+    const outbox = memoryOutbox();
+    const writer = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, outbox, retryMs: [300] });
+    await settle();
+    relay.noAnswer = 1;
+    const sent = writer.append('changes', { changes: ['typed'] }).catch(() => undefined);
+    await vi.waitFor(async () => expect(await outbox.listPath(PATH)).toHaveLength(1));
+    writer.close();
+    await sent;
+    relay.canEdit = false; // the answer to a join that only follows
+    const askUnsent = vi.fn(async () => true);
+    const s = await CoEditSession.join(relay.transport(), PATH, ev(), { socket: relay.socket, outbox, askUnsent, watch: true });
+    expect(relay.joins.map((j) => j.watch)).toEqual([undefined, true]);
+    expect(relay.joins[1]).not.toHaveProperty('unsent');
+    expect(askUnsent).not.toHaveBeenCalled();
+    expect(await outbox.listPath(PATH), 'a writer’s to send').toHaveLength(1);
     s.close();
   });
 

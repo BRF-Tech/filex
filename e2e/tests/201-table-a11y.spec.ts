@@ -22,6 +22,11 @@ import { apiLogin, loginAs } from '../helpers/auth';
 import { seedLocalStorage, dropStorageByName } from '../helpers/seed';
 import { setAccountViewMode, VIEW_MODE_LS_KEY } from '../helpers/prefs';
 
+// This file waits for a quiet network. The panel's service worker fetches its
+// whole precache (some 500 files) behind the first page, and on a loaded
+// machine that alone outlasts the wait (202 in Chromium, 2026-12-29).
+test.use({ serviceWorkers: 'block' });
+
 const STORAGE = `e2e-tbla11y-${Date.now()}`;
 const MOUNT = `/tmp/filex-${STORAGE}`;
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');

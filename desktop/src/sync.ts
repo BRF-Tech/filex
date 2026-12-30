@@ -127,7 +127,7 @@ function engineEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   };
 }
 
-function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<string> {
+function run(args: string[], env: NodeJS.ProcessEnv = {}, input?: string): Promise<string> {
   const bin = cliPath();
   if (!bin) {
     return Promise.reject(
@@ -135,7 +135,7 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<string> {
     );
   }
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       bin,
       args,
       { env: engineEnv(env), windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
@@ -147,7 +147,20 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<string> {
         resolve(stdout);
       },
     );
+    if (input === undefined) return;
+    child.stdin?.on('error', () => undefined); // ended before it read: said by its exit
+    child.stdin?.end(input);
   });
+}
+
+/** One change in a pair's folder, without the server (`filex sync do`). */
+export async function doInPair(id: string, op: Record<string, unknown>): Promise<{ ok: boolean; code?: string; error?: string; path?: string; local?: string }> {
+  return JSON.parse(await run(['sync', 'do', id, '--json'], {}, JSON.stringify(op)));
+}
+
+/** What of an account waits to be sent (`filex sync pending`), as it answered. */
+export function pendingOfAccount(accountId: string): Promise<string> {
+  return run(['sync', 'pending', '--json', '--account', accountId]);
 }
 
 /** The pair list, or a rejection when it could not be read — no engine, or a
@@ -160,6 +173,31 @@ export async function readPairs(): Promise<Pair[]> {
 
 function runForAccount(args: string[], acc: Pick<Account, 'serverUrl' | 'token' | 'insecureSkipTLSVerify'>): Promise<string> {
   return run(args, { FILEX_URL: acc.serverUrl, FILEX_TOKEN: acc.token, ...engineTlsEnv(acc) });
+}
+
+/**
+ * A `filex` process that stays, for one account: the drives' `filex mount`
+ * (src/drive.ts). null when this build carries no engine. Its input is a pipe
+ * that is held open; closing it, by ending this app too, ends the process.
+ */
+export function startEngine(acc: Account, args: string[]): ReturnType<typeof spawn> | null {
+  const bin = cliPath();
+  if (!bin) return null;
+  return spawn(bin, args, {
+    env: engineEnv({ FILEX_URL: acc.serverUrl, FILEX_TOKEN: acc.token, ...engineTlsEnv(acc) }),
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+}
+
+/** `filex mount status --json`: every drive of this person on this computer,
+ *  also those attached in a terminal. */
+export function drivesOnThisComputer(): Promise<string> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<string>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('no answer')), 10_000);
+  });
+  return Promise.race([run(['mount', 'status', '--json']), late]).finally(() => clearTimeout(timer));
 }
 
 /** Keep uses the same account and trust settings as its watcher. */
@@ -176,10 +214,14 @@ export async function addPair(
   remote: string,
   accountId: string,
   isFile = false,
+  lang = '',
+  notFilex = false,
 ): Promise<void> {
   const args = ['sync', 'add', local, remote, '--account', accountId];
   if (isFile) args.push('--file');
-  await run(args);
+  if (notFilex) args.push('--not-filex');
+  // A folder it does not take is refused in the person's language.
+  await run(args, { FILEX_LANG: lang });
 }
 
 /**
@@ -198,8 +240,30 @@ export async function removePair(id: string): Promise<void> {
 
 /** Repoints a pair at a folder that physically moved. The engine keeps the
  *  pair's baseline, so the next run is an ordinary incremental pass. */
-export async function movePair(id: string, newLocal: string): Promise<void> {
-  await run(['sync', 'move', id, newLocal]);
+export async function movePair(id: string, newLocal: string, lang = '', notFilex = false): Promise<void> {
+  await run(['sync', 'move', id, newLocal, ...(notFilex ? ['--not-filex'] : [])], { FILEX_LANG: lang });
+}
+
+/** Whether a folder may be synced (`filex sync check-folder`): an encrypted
+ *  folder reads as plain text on a filex drive and in an open vault. */
+export interface FolderCheck {
+  ok: boolean;
+  /** It is not known to be filex's: a person who knows better can allow it. */
+  canAllow: boolean;
+  /** The engine's sentence, in the language asked for. */
+  message: string;
+}
+
+export async function checkFolder(folder: string, lang: string, isFile = false): Promise<FolderCheck> {
+  const args = ['sync', 'check-folder', '--json', ...(isFile ? ['--file'] : []), '--', folder];
+  const ans = JSON.parse(await run(args, { FILEX_LANG: lang })) as { ok?: unknown; can_allow?: unknown; message?: unknown };
+  return { ok: ans.ok === true, canAllow: ans.can_allow === true, message: typeof ans.message === 'string' ? ans.message : '' };
+}
+
+/** The person's word that a pair's folder is on no filex drive and in no open
+ *  vault. The engine refuses it for one it knows to be filex's. */
+export async function allowPair(id: string, lang: string): Promise<string> {
+  return (await run(['sync', 'allow', id], { FILEX_LANG: lang })).trim();
 }
 
 /** The engine's judgement of a sync window (`filex sync window --json`,

@@ -114,7 +114,7 @@ func TwoFactorPending(ctx context.Context, store db.Store, u *model.User) bool {
 
 // MustEnrol is TwoFactorPending with the error of rules that could not be read.
 func MustEnrol(ctx context.Context, store db.Store, u *model.User) (bool, error) {
-	if store == nil || u == nil || u.TOTPEnabled || u.OIDCSubject != "" || u.Role == model.RoleAdmin {
+	if store == nil || u == nil || u.TOTPEnabled || noTwoFactorRule(u) {
 		return false, nil
 	}
 	res, err := loaderFor(store).Load(ctx, u)
@@ -122,6 +122,32 @@ func MustEnrol(ctx context.Context, store db.Store, u *model.User) (bool, error)
 		return false, err
 	}
 	return res.Settings.Require2FA, nil
+}
+
+// noTwoFactorRule: a Require 2FA rule does not bind u, whatever role it holds.
+func noTwoFactorRule(u *model.User) bool {
+	return u.OIDCSubject != "" || u.Role == model.RoleAdmin
+}
+
+// TwoFactorState is what the Users page says of u's two-factor
+// authentication: on, off, or required by its role and not set up (MustEnrol's
+// answer). It reads no row of the account's own, so a list of thousands costs
+// what one costs.
+func TwoFactorState(ctx context.Context, store db.Store, u *model.User) (string, error) {
+	switch {
+	case u.TOTPEnabled:
+		return model.TwoFactorOn, nil
+	case noTwoFactorRule(u):
+		return model.TwoFactorOff, nil
+	}
+	settings, err := loaderFor(store).Settings(ctx, u)
+	if err != nil {
+		return "", err
+	}
+	if settings.Require2FA {
+		return model.TwoFactorRequired, nil
+	}
+	return model.TwoFactorOff, nil
 }
 
 // twoFactorPendingAllowed lists what a session waiting on enrolment may still

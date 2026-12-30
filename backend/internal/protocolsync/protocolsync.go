@@ -340,6 +340,9 @@ func (s *Syncer) createFileRow(ctx context.Context, st *model.Storage, clean str
 // would do a thousand of each for nothing. Nothing is created either; if the
 // row is not there yet, the write that will create it is the one that carries
 // the truth.
+//
+// The context says whether the file's digest is still good for the new time
+// (SetMtime, which is what a surface calls).
 func (s *Syncer) Touch(ctx context.Context, st *model.Storage, rel string, mtime time.Time) {
 	defer s.recoverSync("touch", st, rel)
 	clean := NormalizePath(rel)
@@ -534,14 +537,14 @@ func (s *Syncer) dropRows(ctx context.Context, st *model.Storage, rel string) (s
 		seen[n.ID] = true
 		var history []string
 		if n.Type == model.NodeTypeFile && drv != nil {
-			history = versioning.Keys(ctx, s.Store, n.ID)
+			history = versioning.LetGo(ctx, s.Store, n)
 		}
 		if err := s.Store.HardDeleteNode(ctx, n.ID); err != nil {
 			s.warn("node delete", slog.Int64("id", n.ID), slog.String("err", err.Error()))
 			continue
 		}
 		s.RemoveFromIndex(ctx, n.ID)
-		versioning.Forget(ctx, drv, n.ID, history)
+		versioning.Forget(ctx, s.Store, drv, n.ID, history)
 	}
 	return node.Name, true
 }
@@ -675,6 +678,7 @@ func (s *Syncer) MoveRows(ctx context.Context, st *model.Storage, srcRel, dstRel
 	if node.Path != dstClean {
 		return false
 	}
+	s.renamedEtag(ctx, st, node)
 	// A new copy renamed onto a name its document left for the trash a
 	// moment ago ends a save (replacesave.go); any other file's move is one
 	// more step a save may still be made of.
@@ -714,7 +718,7 @@ func (s *Syncer) ReclaimDestination(ctx context.Context, storageID int64, dstCle
 	}
 	var history []string
 	if drv != nil {
-		history = versioning.Keys(ctx, s.Store, occupant.ID)
+		history = versioning.LetGo(ctx, s.Store, occupant)
 	}
 	if err := s.Store.HardDeleteNode(ctx, occupant.ID); err != nil {
 		s.warn("could not drop the stale row holding a move destination",
@@ -722,7 +726,7 @@ func (s *Syncer) ReclaimDestination(ctx context.Context, storageID int64, dstCle
 		return false
 	}
 	s.RemoveFromIndex(ctx, occupant.ID)
-	versioning.Forget(ctx, drv, occupant.ID, history)
+	versioning.Forget(ctx, s.Store, drv, occupant.ID, history)
 	return true
 }
 

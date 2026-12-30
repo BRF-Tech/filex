@@ -166,7 +166,7 @@ func TestCatalogueTx_AFullScanWritesEachDirectoryInOneTransaction(t *testing.T) 
 	l.write(t, "k/alt/d.txt", "d")
 
 	require.NoError(t, l.lc.s.RunOnce(l.ctx))
-	assert.Equal(t, 3, w.txs, "/, /k and /k/alt: a transaction each")
+	assert.Equal(t, 4, w.txs, "/, /k and /k/alt: a transaction each, and one for the folders' sizes")
 	assert.Equal(t, 6, w.inside["CreateNode"], "every row created inside its directory's transaction")
 	assert.Zero(t, w.outside["CreateNode"])
 	for _, p := range []string{"/a.txt", "/k", "/k/b.txt", "/k/alt", "/k/alt/c.txt", "/k/alt/d.txt"} {

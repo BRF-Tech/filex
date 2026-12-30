@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 func TestS3KeyChrootWithoutAFolderIsItsOwnRefusalInTheReadersLanguage(t *testing.T) {
@@ -30,7 +30,7 @@ func TestS3KeyChrootWithoutAFolderIsItsOwnRefusalInTheReadersLanguage(t *testing
 	seedUser(t, store, "chroot-en@example.com", pw)
 	testutil.LoginAs(t, srv, client, "chroot-en@example.com", pw)
 
-	hash, err := authlocal.HashPassword(pw)
+	hash, err := dbtest.HashPassword(pw)
 	require.NoError(t, err)
 	_, err = store.CreateUser(context.Background(), "chroot-tr@example.com", hash, model.RoleUser, "tr", "UTC")
 	require.NoError(t, err)

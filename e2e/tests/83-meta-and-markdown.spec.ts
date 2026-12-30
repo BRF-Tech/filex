@@ -222,9 +222,9 @@ test.describe('Meta routes + markdown editor', () => {
     );
 
     // Split layout root + bar + both panes must be visible.
-    await expect(page.locator('.fe-preview__md-split')).toBeVisible({ timeout: 8_000 });
-    await expect(page.locator('.fe-preview__md-split-bar')).toBeVisible();
-    const input = page.locator('.fe-preview__md-split-input');
+    await expect(page.locator('.fe-together')).toBeVisible({ timeout: 8_000 });
+    await expect(page.locator('.fe-together__bar')).toBeVisible();
+    const input = page.locator('.fe-together .fe-code-editor .view-lines');
     const output = page.locator('.fe-preview__md-split-output');
     await expect(input).toBeVisible();
     await expect(output).toBeVisible();
@@ -232,7 +232,10 @@ test.describe('Meta routes + markdown editor', () => {
     // Type new markdown — the right pane should re-render to include it
     // within the 250ms debounce window we configured.
     await input.click();
-    await page.keyboard.press('ControlOrMeta+a');
+    // The editor picks its shortcuts from the user agent, and Playwright's
+    // WebKit says Macintosh on every machine: select-all is Meta+A there.
+    const mac = await page.evaluate(() => navigator.userAgent.includes('Macintosh'));
+    await page.keyboard.press(mac ? 'Meta+a' : 'Control+a');
     await page.keyboard.press('Backspace');
     await page.keyboard.type('# regression marker\n\n*one*\n', { delay: 5 });
     await expect(output.locator('h1', { hasText: 'regression marker' })).toBeVisible({

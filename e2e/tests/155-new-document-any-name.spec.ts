@@ -174,7 +174,7 @@ test.describe('New document — any file name (#56)', () => {
     // as text again rather than as a download.
     await page.getByTestId('view-list').click();
     await page.locator(`[data-fe-path="${STORE}://LICENSE"]`).first().dblclick();
-    await expect(page.locator('.fe-preview__code-wrap')).toBeVisible();
+    await expect(page.locator('.fe-together')).toBeVisible();
     await expect(page.locator('.fe-preview__code-lang')).toHaveText('plaintext');
     await closeViewer(page);
   });

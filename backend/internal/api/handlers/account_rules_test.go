@@ -22,9 +22,9 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/auth"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 type refusal struct {
@@ -43,7 +43,7 @@ func readRefusal(t *testing.T, rec *httptest.ResponseRecorder) refusal {
 // ownHash is the hash of personPassword.
 func ownHash(t *testing.T) string {
 	t.Helper()
-	hash, err := authlocal.HashPassword(personPassword)
+	hash, err := dbtest.HashPassword(personPassword)
 	require.NoError(t, err)
 	return hash
 }

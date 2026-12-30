@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
@@ -28,6 +27,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/tenantstore"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // Bucket = storage, and a listing must show exactly what the caller may reach:
@@ -157,7 +157,7 @@ func newHarnessCfg(t *testing.T, multiTenant bool, tweak func(*s3api.Config)) *h
 
 func (hz *harness) user(t *testing.T, email, role string) *model.User {
 	t.Helper()
-	hash, err := authlocal.HashPassword("S3Pass!1")
+	hash, err := dbtest.HashPassword("S3Pass!1")
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

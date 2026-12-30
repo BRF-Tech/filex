@@ -16,6 +16,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dismissInstallBanner, loginAs } from '../helpers/auth';
 
+// This file waits for a quiet network. The panel's service worker fetches its
+// whole precache (some 500 files) behind the first page, and on a loaded
+// machine that alone outlasts the wait (202 in Chromium, 2026-12-29).
+test.use({ serviceWorkers: 'block' });
+
 /** The words. ⚠ No `\b`: it is an ASCII boundary, and "kiracı" ends in a letter it does not know. */
 const TENANT_WORDS = /tenant|realm|kiracı/i;
 

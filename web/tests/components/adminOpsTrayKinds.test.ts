@@ -42,4 +42,11 @@ describe('the admin layout’s operations tray', () => {
     expect(await trayText('en', 'restore')).toContain('Restoring');
     expect(await trayText('tr', 'restore')).toContain('Geri getiriliyor');
   });
+
+  it('names a rewind as a rewind', async () => {
+    expect(await trayText('en', 'rewind')).toContain('Rewinding');
+    expect(await trayText('tr', 'rewind')).toContain('Geçmişe dönülüyor');
+    expect(await trayText('en', 'rewind-preview')).toContain('Preparing a rewind preview');
+    expect(await trayText('tr', 'rewind-preview')).toContain('Geri dönüş önizlemesi hazırlanıyor');
+  });
 });

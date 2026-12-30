@@ -27,9 +27,20 @@ func (m *memory) where(keep func(l *model.FileLock) bool) []*model.FileLock {
 	return out
 }
 
+func (m *memory) HandFileLock(_ context.Context, id int64, l *model.FileLock, now int64, _ []string) (*model.FileLock, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rows = slices.DeleteFunc(m.rows, func(l *model.FileLock) bool { return l.ID == id })
+	return m.take(l, now, 0)
+}
+
 func (m *memory) TakeFileLock(_ context.Context, l *model.FileLock, now int64, _ []string, maxPerUser int) (*model.FileLock, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.take(l, now, maxPerUser)
+}
+
+func (m *memory) take(l *model.FileLock, now int64, maxPerUser int) (*model.FileLock, error) {
 	there := m.where(func(t *model.FileLock) bool {
 		return t.StorageID == l.StorageID && isLive(t, now) && model.FileLockInTheWay(t.Rel, t.Infinite, l.Rel, l.Infinite)
 	})

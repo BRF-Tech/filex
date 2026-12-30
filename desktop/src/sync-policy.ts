@@ -172,7 +172,7 @@ export type FolderView =
   | ({ kind: 'active' } & Omit<SyncActivity, 'pairId'>)
   | { kind: 'busy'; detail: string; message: string }
   | { kind: 'window'; window: string; message: string }
-  | { kind: 'error'; message: string; exited?: string; reason?: string; restartAt?: number; noStream?: boolean }
+  | { kind: 'error'; message: string; exited?: string; reason?: string; restartAt?: number; noStream?: boolean; canAllow?: boolean }
   | { kind: 'pending' }
   | { kind: 'moving' }
   | { kind: 'watching' }
@@ -231,7 +231,7 @@ export function folderView(input: {
         ...(st.noStream ? { noStream: true } : {}),
       };
     }
-    return { kind: 'error', message: own };
+    return { kind: 'error', message: own, ...(view.canAllow ? { canAllow: true } : {}) };
   }
   // The engine said when the window opens: until then the folder waits for
   // it. Past that moment the engine's next pass is due, whatever it has
@@ -313,6 +313,8 @@ export interface TrayFacts {
   syncing: boolean;
   /** A folder, or an engine, is failing. */
   failing: boolean;
+  /** What the drives are doing, in words, or null. */
+  drive?: string | null;
 }
 
 /**
@@ -327,6 +329,7 @@ export function trayTooltip(f: TrayFacts, words: { paused: string; syncing: stri
   if (f.paused) parts.push(words.paused);
   else if (f.failing) parts.push(words.failing);
   else if (f.syncing) parts.push(words.syncing);
+  if (f.drive) parts.push(f.drive);
   if (f.unreadLabel) parts.push(f.unreadLabel);
   return parts.join(' - ');
 }

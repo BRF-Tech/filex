@@ -46,6 +46,7 @@ import {
   sealEntry,
   sealEph,
   sealSessionBlob,
+  TEXT_ENTRY_KINDS,
   unwrapSessionKey,
   wrapSessionKey,
   type OfficeSessionKeys,
@@ -69,6 +70,22 @@ export interface CoEditEvents {
   entry(e: CoEditEntry): void;
   cursor(c: { client: string; cursor: unknown }): void;
   dropped(d: CoEditDropped): void;
+  /** Just before `dropped`: the relay's own word for it (`rekeyed`, `signed_out`...). */
+  ended?(why: string): void;
+  /** The folder's key is being changed: save now, the session ends at `untilMs`. */
+  rekey?(untilMs: number): void;
+  /** The session's socket opened, or closed (it is opened again by itself). */
+  line?(up: boolean): void;
+}
+
+/** A text's change (#630), as `entry` hands it: `client` made it under `ctr`. */
+export interface CoEditTextEntry {
+  seq: number;
+  at: number;
+  client: string;
+  kind: 'text';
+  ctr: number;
+  body: unknown;
 }
 
 /** A WebSocket, as far as the session uses one (a test hands a fake). */
@@ -111,6 +128,23 @@ export interface CoEditOptions {
   askUnsent?: (q: { text: string; apply: string; discard: string }) => Promise<boolean | null>;
   /** How long a request that got no answer waits before it is sent again. */
   retryMs?: number[];
+  /**
+   * The interface's editor goes on from this membership, which ended (filex
+   * 0.76): what it left in the outbox is the editor's to send again, so
+   * nobody is asked about it and it is not sent here. It goes from the outbox
+   * once the editor's next change is placed, or with dropUnsent().
+   */
+  resume?: { sid: string; client: string } | null;
+  /** The join is refused while another program has the file open (`coedit_locked`). */
+  lock?: boolean;
+  /** Only follow (filex 0.76): changes this browser kept stay kept, they are a writer's to send. */
+  watch?: boolean;
+  /**
+   * The session is a text's (#630, lib/textSession): its entries are `text`,
+   * and what is not placed yet is the caller's to keep - it moves with what
+   * the others write.
+   */
+  text?: boolean;
 }
 
 /** The waits between two tries of a request that got no answer. */
@@ -118,7 +152,7 @@ const RETRY_MS = [1000, 2000, 4000, 8000, 15000, 30000];
 
 /** A refusal that says nothing about the request: the connection, a busy or
  *  restarting server. The request is sent again. */
-function transient(e: unknown): boolean {
+export function transient(e: unknown): boolean {
   const r = refusalOf(e);
   // useFileApi's networkFailure: no answer at all (offline, a dropped
   // connection) - said, with no status. Anything else without a status is
@@ -140,13 +174,13 @@ function over(e: unknown): boolean {
 const OPEN = 1;
 
 /** The relay's refusal, as a server code (`coedit_conflict`…) and its body. */
-interface Refusal {
+export interface Refusal {
   status: number;
   code: string;
   head?: number;
 }
 
-function refusalOf(e: unknown): Refusal | null {
+export function refusalOf(e: unknown): Refusal | null {
   const f = (e ?? {}) as { status?: unknown; code?: unknown; detail?: unknown };
   if (typeof f.status !== 'number') return null;
   let head: number | undefined;
@@ -248,6 +282,7 @@ interface SocketFrame {
   ctr?: number;
   ct?: string;
   reason?: string;
+  until_ms?: number;
 }
 
 /** A member's session, as the filex page holds it. One per joined frame. */
@@ -277,11 +312,21 @@ export class CoEditSession {
   private reconnectDelay = 1000;
   /** The seq of the last `changes` entry the reader took. */
   private changesSeen = 0;
+  /** This member's own entry the reader took last: an append whose answer was lost is found by it. */
+  private mine = { ctr: 0, seq: 0 };
+  /** The last entry the interface was handed (or that waits for its subscribe). */
+  private handed = 0;
   private readonly outbox: OutboxStore;
   private doc = '';
   private owner = '';
   /** The file's path as the host named it (where its kept changes are found). */
   private path = '';
+  /** What the membership this one goes on from left in the outbox. */
+  private superseded: OutboxRecord[] = [];
+  /** Changes on their way into the outbox. */
+  private readonly keeping = new Set<Promise<unknown>>();
+  /** Records of changes the interface was refused for now: the same change again takes the same record. */
+  private orphans: { rec: OutboxRecord; text: string }[] = [];
   /** Releases this member's lock (lib/coeditOutbox `hold`). */
   private release: (() => void) | null = null;
 
@@ -295,11 +340,12 @@ export class CoEditSession {
     private readonly info: Omit<CoEditHello, 'me' | 'session'>,
     opts: CoEditOptions,
   ) {
-    this.reader = new OfficeLogReader(keys.log, sid);
+    this.reader = new OfficeLogReader(keys.log, sid, 0, undefined, opts.text ? TEXT_ENTRY_KINDS : undefined);
     this.t = {
-      catchUpMs: 15_000,
-      cursorGapMs: 200,
       ...opts,
+      // (Handed on by a caller who was given nothing, it is there and undefined.)
+      catchUpMs: opts.catchUpMs ?? 15_000,
+      cursorGapMs: opts.cursorGapMs ?? 200,
     };
     this.outbox = opts.outbox ?? memoryOutbox();
   }
@@ -318,10 +364,13 @@ export class CoEditSession {
     // checked once the answer names the person). A record whose member's
     // page is still open (another tab, holding the member's lock) is that
     // page's to send, not this one's.
-    const listed = await outbox.listPath(path).catch(() => [] as OutboxRecord[]);
+    const listed = opts.text || opts.watch ? [] : (await outbox.listPath(path).catch(() => [] as OutboxRecord[])).filter((r) => !r.kind);
     const kept: OutboxRecord[] = [];
-    for (const r of listed) if (!(await outbox.live(r.client).catch(() => false))) kept.push(r);
-    const extra: { e2e?: boolean; unsent?: { count: number } } = {};
+    const back = opts.resume ?? null;
+    if (!back) for (const r of listed) if (!(await outbox.live(r.client).catch(() => false))) kept.push(r);
+    const extra: { e2e?: boolean; lock?: boolean; watch?: boolean; unsent?: { count: number } } = {};
+    if (opts.lock) extra.lock = true;
+    if (opts.watch) extra.watch = true;
     if (opts.folder) extra.e2e = true;
     if (kept.length > 0) extra.unsent = { count: kept.length };
     let ans: Record<string, unknown>;
@@ -343,7 +392,14 @@ export class CoEditSession {
     const token = String(ans.token ?? '');
     if (!/^[0-9a-f]{32}$/.test(sid) || !me || !token) throw new BridgeFailure('failed', 'failed');
     const doc = String(ans.doc ?? '');
-    const keys = await CoEditSession.keysOf(transport, ans, sid, me.client, token, doc, opts);
+    let keys: OfficeSessionKeys;
+    try {
+      keys = await CoEditSession.keysOf(transport, ans, sid, me.client, token, doc, opts);
+    } catch (e) {
+      // No key, no session: the relay is not left with a member that never reads.
+      void transport.call(sid, 'leave', { client: me.client, token }).catch(() => undefined);
+      throw e;
+    }
     const s = new CoEditSession(transport, ev, sid, me, token, keys, {
       head: Number(ans.head ?? 0),
       changesHead: Number(ans.changes_head ?? 0),
@@ -353,6 +409,7 @@ export class CoEditSession {
     s.doc = doc;
     s.owner = String(ans.owner ?? '');
     s.path = path;
+    if (back) s.superseded = listed.filter((r) => r.sid === back.sid && r.client === back.client && r.owner === s.owner);
     s.release = outbox.hold(me.client);
     const socket = (ans.socket ?? {}) as { url?: unknown; ticket?: unknown };
     s.connect(String(socket.url ?? ''), String(socket.ticket ?? ''));
@@ -369,6 +426,7 @@ export class CoEditSession {
    * over. An encrypted folder (KeyFolder): the member that started the
    * session makes the key here, seals it with the folder key and gives the
    * server only that; a member that joins opens the one the starter sealed.
+   * A page that holds the folder key takes no key of the server's.
    */
   private static async keysOf(
     transport: CoEditTransport,
@@ -379,6 +437,7 @@ export class CoEditSession {
     doc: string,
     opts: CoEditOptions,
   ): Promise<OfficeSessionKeys> {
+    if (opts.folder && ans.key_mode !== 'folder') throw new BridgeFailure('unavailable', 'not_encrypted');
     if (ans.key_mode === 'server' && typeof ans.key === 'string') {
       const raw = b64ToBytes(ans.key);
       try {
@@ -429,6 +488,14 @@ export class CoEditSession {
       // The log did not come in time: kept for the next opening.
       return;
     }
+    // One the relay placed although its answer never came: it is in the log.
+    const waiting: OutboxRecord[] = [];
+    for (const r of mine) {
+      if (r.sid !== this.sid || r.ctr === undefined || this.reader.counter(r.client) < r.ctr) waiting.push(r);
+      else if (r.id !== undefined) await this.outbox.remove(r.id).catch(() => undefined);
+    }
+    mine = waiting;
+    if (mine.length === 0) return;
     const first = mine[0];
     const quiet = first.sid === this.sid && first.changesBase === this.changesSeen;
     let apply = quiet;
@@ -490,6 +557,16 @@ export class CoEditSession {
     return { session: this.sid, me: { ...this.me }, ...this.info };
   }
 
+  /** This page's member, for a request of the caller's own (lib/textSession saves). */
+  member(): { client: string; token: string } {
+    return { client: this.me.client, token: this.token };
+  }
+
+  /** Resolves once entry `head` was read. */
+  reached(head: number): Promise<void> {
+    return this.until(head);
+  }
+
   /** The query a save made in this session adds (`file.save`'s `through`). */
   saveParams(through: number): Record<string, string> | null {
     if (this.closed || !Number.isInteger(through) || through < 0 || through > this.reader.head) return null;
@@ -508,34 +585,90 @@ export class CoEditSession {
   /** Seal an entry at the place this page read last and have the relay place it. */
   append(kind: CoEditKind, body: unknown): Promise<{ seq: number }> {
     if (!MEMBER_KINDS.includes(kind)) return Promise.reject(new BridgeFailure('invalid', 'kind is changes, lock or release'));
-    const run = this.appending.then(() => this.place(kind, body));
+    // A change is kept in this browser from now until the relay placed it: a
+    // lost connection, a closed tab or a crash loses none (recover, on the
+    // next opening) - nor one that waits behind an entry still being placed.
+    // Locks and releases belong to this membership and are not kept.
+    const keep = kind === 'changes' ? this.keep(kind, body) : Promise.resolve(undefined);
+    this.keeping.add(keep);
+    void keep.finally(() => this.keeping.delete(keep));
+    const run = this.appending.then(async () => this.place(kind, body, await keep));
     this.appending = run.catch(() => undefined);
     return run;
   }
 
-  private async place(kind: CoEditKind, body: unknown): Promise<{ seq: number }> {
-    // A change is kept in this browser until the relay placed it: a lost
-    // connection, a closed tab or a crash loses none (recover, on the next
-    // opening). Locks and releases belong to this membership and are not.
-    const kept = kind === 'changes' ? await this.keep(kind, body) : undefined;
-    const forget = () => (kept !== undefined ? this.outbox.remove(kept).catch(() => undefined) : undefined);
+  /** Resolves once every change appended so far is in the outbox. */
+  async kept(): Promise<void> {
+    await Promise.all([...this.keeping]);
+  }
+
+  /** Throw away what the membership this one goes on from left: the interface has it elsewhere. */
+  async dropUnsent(): Promise<void> {
+    for (const r of this.superseded.splice(0)) if (r.id !== undefined) await this.outbox.remove(r.id).catch(() => undefined);
+  }
+
+  /**
+   * Have the relay place a change of a text. `change` is asked for it each
+   * time it is sealed, once everything read before that place was handed over:
+   * it moves with what the others wrote. undefined: there is none any more.
+   */
+  appendText(change: () => unknown): Promise<{ seq: number } | null> {
+    const run = this.appending.then(() => this.place('text', change));
+    this.appending = run.catch(() => undefined);
+    return run;
+  }
+
+  private place(kind: CoEditKind, body: unknown, kept?: OutboxRecord): Promise<{ seq: number }>;
+  private place(kind: 'text', body: () => unknown): Promise<{ seq: number } | null>;
+  private async place(kind: CoEditKind | 'text', body: unknown, kept?: OutboxRecord): Promise<{ seq: number } | null> {
+    const forget = () => (kept?.id !== undefined ? this.outbox.remove(kept.id).catch(() => undefined) : undefined);
+    const orphan = () => {
+      if (kept) this.orphans = [...this.orphans.filter((o) => o.rec.id !== kept!.id), { rec: kept, text: JSON.stringify(body) }].slice(-3);
+    };
     const waits = this.t.retryMs ?? RETRY_MS;
+    const first = this.ctr + 1;
+    if (kept) {
+      // What tells the next opening whether an earlier try was placed.
+      kept = { ...kept, ctr: first };
+      await this.outbox.put(kept).catch(() => undefined);
+    }
     let quiet = 0;
     for (let attempt = 0; attempt < 50; ) {
       if (this.closed || this.broken) throw new BridgeFailure('unavailable', this.broken ? 'broken' : 'gone');
+      // What was read has to be handed over before the change is asked for:
+      // it is made against the text up to `base`.
+      while (kind === 'text' && this.handed < this.reader.head && !this.closed && !this.broken) await Promise.resolve();
+      if (this.mine.ctr >= first) {
+        // An earlier try was placed and its answer lost: not placed twice.
+        await forget();
+        return { seq: this.mine.seq };
+      }
+      const now = kind === 'text' ? (body as () => unknown)() : body;
+      if (now === undefined) return null;
       const base = this.reader.head;
       const ctr = ++this.ctr;
-      const ct = await sealEntry(this.keys.log, { sid: this.sid, seq: base + 1, client: this.me.client, ctr, kind }, this.reader.digest, body);
+      const ct = await sealEntry(this.keys.log, { sid: this.sid, seq: base + 1, client: this.me.client, ctr, kind }, this.reader.digest, now);
       try {
         const r = await this.transport.call(this.sid, 'append', { client: this.me.client, token: this.token, kind, base, ctr, ct });
         await forget();
+        // The editor that goes on sent what its last membership could not.
+        if (kind === 'changes') await this.dropUnsent();
         return { seq: Number(r.seq ?? base + 1) };
       } catch (e) {
         const ref = refusalOf(e);
         if (ref?.code === 'coedit_conflict' && typeof ref.head === 'number') {
           // Somebody else's entry came first: read up to it, then seal again.
           attempt++;
-          await this.until(ref.head);
+          try {
+            await this.until(ref.head);
+          } catch (e2) {
+            // A text's change waits for the socket, however long it is away.
+            if (kind !== 'text' || this.closed || this.broken) {
+              if (!this.closed) orphan();
+              throw e2;
+            }
+            attempt--;
+          }
           continue;
         }
         if (transient(e)) {
@@ -548,20 +681,26 @@ export class CoEditSession {
         if (over(e)) {
           // The membership ended with the change unplaced: it stays kept,
           // for the next opening to send.
-          this.gone();
+          this.gone(ref?.status === 401 ? 'signed_out' : undefined);
           throw new BridgeFailure('unavailable', 'gone');
         }
         await forget();
         throw coeditFailure(e);
       }
     }
+    orphan();
     throw new BridgeFailure('unavailable', 'busy');
   }
 
-  /** Keep a change in this browser (sealed in an encrypted folder); its record's id. */
-  private async keep(kind: CoEditKind, body: unknown): Promise<number | undefined> {
+  /** Keep a change in this browser (sealed in an encrypted folder); its record. */
+  private async keep(kind: CoEditKind, body: unknown): Promise<OutboxRecord | undefined> {
     // A watcher writes nothing (the relay refuses it): nothing to keep.
     if (kind !== 'changes' || !this.doc || !this.owner || !this.me.canEdit) return undefined;
+    const again = this.orphans.find((o) => o.text === JSON.stringify(body));
+    if (again) {
+      this.orphans = this.orphans.filter((o) => o !== again);
+      return again.rec;
+    }
     const folder = this.t.folder?.() ?? null;
     let text: string;
     let sealed = false;
@@ -575,10 +714,11 @@ export class CoEditSession {
       text = JSON.stringify(body);
     }
     try {
-      return await this.outbox.add({
+      const rec: OutboxRecord = {
         doc: this.doc, owner: this.owner, sid: this.sid, client: this.me.client, path: this.path, changesBase: this.changesSeen,
         at: Date.now(), body: text, sealed,
-      });
+      };
+      return { ...rec, id: await this.outbox.add(rec) };
     } catch {
       return undefined;
     }
@@ -725,10 +865,12 @@ export class CoEditSession {
       // checks the chain from the start (the app's own `from` only says
       // which entries it is handed).
       sock.send(JSON.stringify({ type: 'subscribe', from: this.reader.head + this.inbox.length }));
+      this.ev.line?.(true);
     };
     sock.onmessage = (m) => this.onFrame(m.data);
     sock.onclose = () => {
       if (this.sock === sock) this.sock = null;
+      this.ev.line?.(false);
       this.reconnectLater();
     };
     sock.onerror = () => {
@@ -750,7 +892,7 @@ export class CoEditSession {
       this.connect(String(r.url ?? ''), String(r.ticket ?? ''));
     } catch (e) {
       if (over(e)) {
-        this.gone();
+        this.gone(refusalOf(e)?.status === 401 ? 'signed_out' : undefined);
         return;
       }
       this.reconnectLater();
@@ -774,7 +916,10 @@ export class CoEditSession {
         return;
       case 'ended':
         if (f.reason === 'broken') this.stopBroken();
-        else this.gone();
+        else this.gone(f.reason);
+        return;
+      case 'rekey':
+        this.ev.rekey?.(typeof f.until_ms === 'number' ? f.until_ms : 0);
         return;
     }
   }
@@ -804,7 +949,9 @@ export class CoEditSession {
           return;
         }
         if (res.kind === 'changes') this.changesSeen = res.seq;
-        const entry = this.entryOf(res.seq, res.kind, res.client, res.body, extra);
+        if (res.client === this.me.client && w.ctr) this.mine = { ctr: w.ctr, seq: res.seq };
+        this.handed = res.seq;
+        const entry = this.entryOf(res.seq, res.kind, res.client, res.body, extra, w.ctr);
         if (entry) {
           if (this.from === null) this.held.push(entry);
           else if (entry.seq > this.from) this.ev.entry(entry);
@@ -821,7 +968,7 @@ export class CoEditSession {
     }
   }
 
-  private entryOf(seq: number, kind: string, client: string, body: unknown, extra: { at: number; member?: unknown; through?: number }): CoEditEntry | null {
+  private entryOf(seq: number, kind: string, client: string, body: unknown, extra: { at: number; member?: unknown; through?: number }, ctr = 0): CoEditEntry | null {
     const base = { seq, at: extra.at, client };
     switch (kind) {
       case 'join': {
@@ -836,6 +983,11 @@ export class CoEditSession {
       case 'lock':
       case 'release':
         return { ...base, kind, body };
+      case 'text': {
+        // Only a text's session has them, and its caller knows them.
+        const e: CoEditTextEntry = { ...base, kind, ctr, body };
+        return e as unknown as CoEditEntry;
+      }
     }
     return null;
   }
@@ -851,11 +1003,12 @@ export class CoEditSession {
   }
 
   /** The membership ended: say so once, stop. */
-  private gone(): void {
+  private gone(why = 'gone'): void {
     if (this.closed) return;
     const from = this.reader.head;
     this.close();
     this.rejectWaiters('gone');
+    this.ev.ended?.(why);
     this.ev.dropped({ from, reason: 'gone' });
   }
 

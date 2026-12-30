@@ -366,6 +366,8 @@ type storageSyncer struct {
 	// recordFolders: the walk records every folder it lists in the lazy
 	// catalogue's per-folder state (dirListed).
 	recordFolders bool
+	// synced: a full pass ended since the syncer was started (scanned).
+	synced atomic.Bool
 }
 
 // AbortedAtStartup is the error recorded on a sync_runs row the worker closes

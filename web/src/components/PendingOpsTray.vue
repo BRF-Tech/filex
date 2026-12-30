@@ -175,6 +175,10 @@ function verbFor(opType: string): string {
       return t('pendingOps.verb.rename');
     case 'restore':
       return t('pendingOps.verb.restore');
+    case 'rewind':
+      return t('pendingOps.verb.rewind');
+    case 'rewind-preview':
+      return t('pendingOps.verb.rewindPreview');
     case 'purge':
       return t('pendingOps.verb.purge');
     case 'delete':

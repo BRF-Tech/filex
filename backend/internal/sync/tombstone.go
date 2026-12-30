@@ -19,8 +19,9 @@ package sync
 //   - nothing can use the row again. A file that comes back at the same path is
 //     catalogued as a NEW row on purpose (catalogueEntry): bytes that reappear
 //     are not the file that was deleted, and handing them the old row's
-//     shares, comments and version history would expose them through links
-//     made for something else;
+//     shares and comments would expose them through links made for something
+//     else. Its versions are the exception (issue #666): only somebody who may
+//     read the file at that path sees them, and access is given by path;
 //   - it is what filex's own delete surfaces already do with a row whose bytes
 //     are gone (vfDelete, protocolsync.DeleteRows);
 //   - a hidden state would keep billing the owner's quota for bytes that do not
@@ -66,7 +67,9 @@ type droppedHistory struct {
 //   - its search document and its cached files (thumbnail, staging) are
 //     released through b, AFTER the caller's transaction commits (handOff);
 //   - so are a file's snapshots under `.versions/<id>/` (issue #104): their
-//     rows cascade with it, so their keys are read before the drop.
+//     rows cascade with it, so their keys are read before the drop. ⚠ Only
+//     while the protection period is off: with it they are kept, for the file
+//     that comes back to the same path (issue #666).
 //
 // Access grants are written about paths, not rows, and stay as they are.
 //
@@ -160,9 +163,11 @@ func (s *storageSyncer) dropRows(ctx context.Context, rows []*model.Node, b *ent
 		// The file's snapshots under `.versions/<id>/`: their rows go with this
 		// one, so their keys are read now and the bytes deleted after the
 		// commit (handOff). Up to 0.49 they were left on the storage for good.
+		// While the protection period is on they stay instead, and a file that
+		// comes back to this path has them again (versioning.LetGo, issue #666).
 		var history []string
 		if n.Type == model.NodeTypeFile {
-			history = versioning.Keys(ctx, s.store, n.ID)
+			history = versioning.LetGo(ctx, s.store, n)
 		}
 		if err := s.store.HardDeleteNode(ctx, n.ID); err != nil {
 			slog.Warn("sync: could not drop the row of an object gone from the storage",

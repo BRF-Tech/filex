@@ -26,6 +26,8 @@ import { ArrowLeft, History, RotateCcw, Trash2, Download, ChevronRight } from 'l
 
 import { useToastStore } from '@/stores/toast';
 import { useAuthStore } from '@/stores/auth';
+import ProtectedDeleteDialog from '@/components/ProtectedDeleteDialog.vue';
+import { protectedRefusal } from '@/lib/protectedDelete';
 import { versionsApi, type NodeVersion, type VersionedFile } from '@/api/versions';
 import { extractError } from '@/api/client';
 import { formatBytes, formatDate } from '@/lib/format';
@@ -130,15 +132,31 @@ function confirmPurge(v: NodeVersion) {
   purgeTarget.value = v;
 }
 
+/** The protection period still holds the version: the server's sentence, while
+ *  the platform operator is asked for a reason (ProtectedDeleteDialog). */
+const heldSaid = ref('');
+const heldVersion = ref<NodeVersion | null>(null);
+
 async function doPurge() {
-  if (!purgeTarget.value) return;
+  if (purgeTarget.value) await purgeVersion(purgeTarget.value);
+}
+
+async function purgeVersion(v: NodeVersion, reason?: string) {
   purging.value = true;
   try {
-    await versionsApi.hardDelete(purgeTarget.value.id);
-    toast.success(t('versions.purged', { n: purgeTarget.value.version_n }));
+    await versionsApi.hardDelete(v.id, reason);
+    toast.success(t('versions.purged', { n: v.version_n }));
     purgeTarget.value = null;
+    heldVersion.value = null;
     await load();
   } catch (e: unknown) {
+    const held = protectedRefusal(e);
+    if (held?.canOverride) {
+      purgeTarget.value = null;
+      heldSaid.value = held.message;
+      heldVersion.value = v;
+      return;
+    }
     toast.error(extractError(e, t('versions.purgeFailed')));
   } finally {
     purging.value = false;
@@ -296,5 +314,13 @@ function onRowAction(key: string, row: NodeVersion) {
         </Button>
       </template>
     </Modal>
+
+    <ProtectedDeleteDialog
+      :model-value="heldVersion !== null"
+      :message="heldSaid"
+      :busy="purging"
+      @update:model-value="heldVersion = null"
+      @confirm="(reason: string) => heldVersion && purgeVersion(heldVersion, reason)"
+    />
   </section>
 </template>

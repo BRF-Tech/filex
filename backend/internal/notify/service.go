@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 )
@@ -247,7 +247,7 @@ func (s *service) Send(ctx context.Context, e Event) (int64, error) {
 	// ⚠ Before the insert: a person's first held row must be above their
 	// digest point (holdFor makes it).
 	held := s.holdFor(ctx, e)
-	id, err := s.store.InsertNotification(ctx, input)
+	id, err := s.store.InsertNotification(db.Together(ctx), input)
 	if err != nil {
 		return 0, err
 	}
@@ -263,7 +263,7 @@ func (s *service) Send(ctx context.Context, e Event) (int64, error) {
 		s.wakePush(e.UserID)
 	}
 	if e.NoWebhook {
-		_ = s.store.UpdateWebhookStatus(context.Background(), id, string(WebhookStatusSkipped), SkipSibling)
+		_ = s.store.UpdateWebhookStatus(db.Together(context.Background()), id, string(WebhookStatusSkipped), SkipSibling)
 		return id, nil
 	}
 	s.dispatch(id, e)
@@ -359,7 +359,7 @@ func (s *service) stampE2eRoot(ctx context.Context, e Event) Event {
 	if _, set := e.Meta["e2e_root"]; set {
 		return e
 	}
-	dir := path.Dir("/" + strings.Trim(e.Node.Path, "/"))
+	dir := leafname.Folder(e.Node.Path)
 	root, ok := e2e.FindRoot(ctx, s.store, e.Node.StorageID, dir)
 	if !ok {
 		return e
@@ -553,18 +553,18 @@ func (s *service) dispatch(id int64, e Event) {
 		return b, nil
 	}
 	if _, err := bodyFor(legacyLang); err != nil {
-		_ = s.store.UpdateWebhookStatus(context.Background(), id, string(WebhookStatusFailed), "marshal event: "+err.Error())
+		_ = s.store.UpdateWebhookStatus(db.Together(context.Background()), id, string(WebhookStatusFailed), "marshal event: "+err.Error())
 		return
 	}
 
 	if !s.beginDelivery() {
 		// Stopped: the row is kept, nothing is sent after shutdown began.
-		_ = s.store.UpdateWebhookStatus(context.Background(), id, string(WebhookStatusSkipped), SkipStopped)
+		_ = s.store.UpdateWebhookStatus(db.Together(context.Background()), id, string(WebhookStatusSkipped), SkipStopped)
 		return
 	}
 	go func() {
 		defer s.endDelivery()
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(db.Together(context.Background()))
 		defer cancel()
 		go func() {
 			select {
@@ -609,7 +609,7 @@ func (s *service) dispatch(id int64, e Event) {
 			case named:
 				why = SkipUnnamed
 			}
-			_ = s.store.UpdateWebhookStatus(context.Background(), id, string(WebhookStatusSkipped), why)
+			_ = s.store.UpdateWebhookStatus(db.Together(context.Background()), id, string(WebhookStatusSkipped), why)
 			return
 		}
 
@@ -649,9 +649,9 @@ func (s *service) dispatch(id int64, e Event) {
 		wg.Wait()
 
 		if len(errs) == 0 {
-			_ = s.store.UpdateWebhookStatus(context.Background(), id, string(WebhookStatusSent), "")
+			_ = s.store.UpdateWebhookStatus(db.Together(context.Background()), id, string(WebhookStatusSent), "")
 		} else {
-			_ = s.store.UpdateWebhookStatus(context.Background(), id, string(WebhookStatusFailed), strings.Join(errs, "; "))
+			_ = s.store.UpdateWebhookStatus(db.Together(context.Background()), id, string(WebhookStatusFailed), strings.Join(errs, "; "))
 		}
 	}()
 }

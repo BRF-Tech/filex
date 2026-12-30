@@ -5,6 +5,9 @@ package sync_test
 // snapshots under `.versions/<id>/` were left on the storage with nothing that
 // could ever reach them again. They go with the row now, once the drop has
 // committed; another file's history is not touched.
+//
+// With the protection period off, that is. While it is on they are kept for it
+// and go back to a file that returns to the same path (issue #666).
 
 import (
 	"context"
@@ -16,13 +19,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/history"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 func TestExternallyDeletedFile_TakesItsVersionHistoryWithIt(t *testing.T) {
 	ctx := context.Background()
 	_, store := dbtest.NewTestDB(t)
+	dbtest.NoProtection(t, store)
 	st, _, root := localStorage(t, store)
 	writeUnder(t, root, "rapor.txt", "guncel")
 	writeUnder(t, root, "kalan.txt", "kalir")
@@ -57,4 +63,54 @@ func TestExternallyDeletedFile_TakesItsVersionHistoryWithIt(t *testing.T) {
 	versions, err := store.ListNodeVersions(ctx, kept.ID)
 	require.NoError(t, err)
 	assert.Len(t, versions, 1)
+}
+
+func TestExternallyDeletedFile_ItsVersionsWaitAndReturnWithIt(t *testing.T) {
+	ctx := context.Background()
+	_, raw := dbtest.NewTestDB(t)
+	store := quotastore.New(history.New(raw))
+	st, _, root := localStorage(t, store)
+	writeUnder(t, root, "docs/rapor.txt", "guncel")
+	fillers(t, root, 20)
+	runSync(t, store, st)
+	lines := func() (out []string) {
+		cs, err := raw.ListFileChanges(ctx, st.ID, 0, 0, 1000)
+		require.NoError(t, err)
+		for _, c := range cs {
+			require.Equal(t, model.ChangeByScan, c.Source)
+			out = append(out, c.Kind+" "+c.Path)
+		}
+		return out
+	}
+	st, err := store.GetStorage(ctx, st.ID) // it has been scanned now
+	require.NoError(t, err)
+	require.Empty(t, lines(), "the first scan wrote what was there before it")
+
+	n := mustNode(t, store, st.ID, "/docs/rapor.txt")
+	key := ".versions/" + strconv.FormatInt(n.ID, 10) + "/1"
+	writeUnder(t, root, key, "eski surum")
+	_, err = store.CreateNodeVersion(ctx, &model.NodeVersion{NodeID: n.ID, VersionN: 1, StorageKey: key, Size: 10})
+	require.NoError(t, err)
+
+	// Renamed from the shell, then put back.
+	at := filepath.Join(root, "docs", "rapor.txt")
+	require.NoError(t, os.Rename(at, filepath.Join(root, "docs", "baska.txt")))
+	waitPastSecondBoundary()
+	_, run := runSync(t, store, st)
+	require.Equal(t, "ok", run.Status, run.Error)
+	require.True(t, gone(t, store, n.ID))
+	_, err = os.Stat(filepath.Join(root, filepath.FromSlash(key)))
+	require.NoError(t, err, "the version went with the scan")
+	require.ElementsMatch(t, []string{"create /docs/baska.txt", "gone /docs/rapor.txt"}, lines())
+
+	require.NoError(t, os.Rename(filepath.Join(root, "docs", "baska.txt"), at))
+	waitPastSecondBoundary()
+	_, run = runSync(t, store, st)
+	require.Equal(t, "ok", run.Status, run.Error)
+	back := mustNode(t, store, st.ID, "/docs/rapor.txt")
+	require.NotEqual(t, n.ID, back.ID)
+	vs, err := store.ListNodeVersions(ctx, back.ID)
+	require.NoError(t, err)
+	require.Len(t, vs, 1)
+	assert.Equal(t, key, vs[0].StorageKey)
 }

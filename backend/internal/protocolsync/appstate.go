@@ -38,6 +38,7 @@ import (
 // moveAppState is MoveRows' half for the apps' records. srcClean and dstClean
 // are NormalizePath's form; the store takes them in any form.
 func (s *Syncer) moveAppState(ctx context.Context, st *model.Storage, srcClean, dstClean string) {
+	s.tellMoved(ctx, st.ID, srcClean, st.ID, dstClean)
 	if s.Store == nil {
 		return
 	}
@@ -61,6 +62,7 @@ func (s *Syncer) moveAppState(ctx context.Context, st *model.Storage, srcClean, 
 // the records there, with the file they are about.
 func (s *Syncer) AppStateLeave(ctx context.Context, st *model.Storage, rel string, toStorageID int64, toRel string) {
 	defer s.recoverSync("app state leave", st, rel)
+	s.tellMoved(ctx, st.ID, NormalizePath(rel), toStorageID, NormalizePath(toRel))
 	if s.Store == nil {
 		return
 	}

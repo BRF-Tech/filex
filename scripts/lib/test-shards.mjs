@@ -700,6 +700,13 @@ export function measureTimes(cfg, { backendDir, logs, pkg = '' }) {
   return { files, packages, logs: logs.length, skipped, unknownTests };
 }
 
+/** What measureTimes measured on another machine, in the seconds of the GitHub runner (`times --scale`). */
+export function scaleTimes(got, scale) {
+  const by = (n) => Math.round(n * scale * 10) / 10;
+  const each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
+  return { ...got, files: each(got.files, (perFile) => each(perFile, ([secs, n]) => [by(secs), n])), packages: each(got.packages, by) };
+}
+
 /**
  * Seconds a test file of `pkg` weighs by `times` (scripts/test-times.json),
  * for the files `onDisk` (packageTests) has now: what its measured tests

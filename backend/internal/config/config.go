@@ -296,6 +296,8 @@ type Config struct {
 	Cloud CloudConfig `yaml:"cloud"`
 	// Import is "bring my files from another cloud" (docs/IMPORT-NEXTCLOUD.md).
 	Import ImportConfig `yaml:"import"`
+	// Rules is "what happens to files by itself" (docs/RULES.md).
+	Rules RulesConfig `yaml:"rules"`
 	// VersionsOnOverwrite installs the pre-write versioning guard. Default on.
 	// FILEX_VERSIONS_ON_OVERWRITE=0 turns it off -- the escape hatch for a
 	// deployment where a broken or full object store would otherwise refuse
@@ -328,6 +330,10 @@ type Config struct {
 	// FileLocksPerUser (FILEX_FILE_LOCKS_PER_USER / `file_locks_per_user`) is
 	// how many files one account may hold locked at a time, WebDAV included.
 	FileLocksPerUser int `yaml:"file_locks_per_user"`
+	// FileLocksReleaseSeconds (FILEX_FILE_LOCKS_RELEASE_SECONDS /
+	// `file_locks_release_seconds`) is how long a mounted drive keeps the lock
+	// after the last program closed the document.
+	FileLocksReleaseSeconds int `yaml:"file_locks_release_seconds"`
 }
 
 // ArchiveConfig contains only operator-owned process settings. User-facing
@@ -416,6 +422,10 @@ type UpdateConfig struct {
 	// Interval between checks. Zero → 24h; anything under an hour is raised to
 	// an hour (a self-hosted install has no reason to poll harder).
 	Interval time.Duration `yaml:"interval"`
+	// KeepBackups is how many copies of the binary a self-upgrade leaves beside
+	// it (filex.bak-<version>), the newest first; older ones are deleted after
+	// an upgrade that succeeded, and the one it made always stays. 0 = all.
+	KeepBackups int `yaml:"keep_backups"`
 }
 
 // CloudConfig — self-serve cloud/SaaS PREPARATION (v0.7 "Kimlik" E3, see
@@ -1146,12 +1156,21 @@ type ImportConfig struct {
 	AllowPrivate bool `yaml:"allow_private"`
 }
 
+// RulesConfig is whether people's rules run.
+type RulesConfig struct {
+	// Enabled lets people make rules, and runs them (FILEX_RULES_ENABLED).
+	// Default on.
+	Enabled bool `yaml:"enabled"`
+}
+
 // Default returns a Config populated with sensible defaults.
 func Default() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
 		FileLocks:        true,
 		FileLocksPerUser: 500,
+
+		FileLocksReleaseSeconds: 30,
 
 		ShutdownTimeout: DefaultShutdownTimeout,
 		Listen:          "0.0.0.0:5212",
@@ -1160,6 +1179,7 @@ func Default() Config {
 		// Fail-closed by default -- see the field docs on Config.
 		VersionsOnOverwrite: true,
 		Import:              ImportConfig{Enabled: true},
+		Rules:               RulesConfig{Enabled: true},
 		VersionsFailOpen:    false,
 		Log: LogConfig{
 			Level:  "info",
@@ -1783,6 +1803,9 @@ func applyEnv(c *Config) {
 	if b, ok := envBool("FILEX_IMPORT_ALLOW_PRIVATE"); ok {
 		c.Import.AllowPrivate = b
 	}
+	if b, ok := envBool("FILEX_RULES_ENABLED"); ok {
+		c.Rules.Enabled = b
+	}
 	// Both directions, like every other boolean here: an operator who set
 	// `versions_on_overwrite: false` in config.yaml must be able to turn it
 	// back on from the environment, not only off. docs/CONFIGURATION.md states
@@ -1801,6 +1824,9 @@ func applyEnv(c *Config) {
 	}
 	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("FILEX_FILE_LOCKS_PER_USER"))); err == nil && n > 0 {
 		c.FileLocksPerUser = n
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("FILEX_FILE_LOCKS_RELEASE_SECONDS"))); err == nil && n > 0 {
+		c.FileLocksReleaseSeconds = n
 	}
 	if v := strings.TrimSpace(os.Getenv("FILEX_E2E_VAULT")); v != "" {
 		c.E2EVault = v == "1" || strings.EqualFold(v, "true")
@@ -2125,6 +2151,15 @@ func applyEnv(c *Config) {
 	if v := os.Getenv("FILEX_UPDATE_INTERVAL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			c.Update.Interval = d
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("FILEX_UPDATE_KEEP_BACKUPS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			c.Update.KeepBackups = n
+		} else {
+			// Read as "keep them all": a typing error must not delete anything.
+			c.Update.KeepBackups = 0
+			slog.Warn("FILEX_UPDATE_KEEP_BACKUPS is not a number of copies; all of them are kept", "value", v)
 		}
 	}
 	if v := os.Getenv("FILEX_WEBHOOK_URL"); v != "" {

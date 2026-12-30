@@ -53,6 +53,10 @@ type Options struct {
 	// Dir is where modules live; the compilation cache and the call spool
 	// sit next to it.
 	Dir string
+	// CacheDir is where compiled modules are kept: "" (what a server passes)
+	// is Dir's own "cache". Tests that open many registries on the same
+	// module share one (internal/testutil/wasmfixture.CacheDir).
+	CacheDir string
 	// SecretKey seals secret settings (secretbox). Empty → secret fields are
 	// refused at PutSettings rather than stored in the clear.
 	SecretKey string
@@ -420,7 +424,11 @@ func New(o Options) (*Registry, error) {
 			_ = os.RemoveAll(filepath.Join(o.Dir, "spool", e.Name()))
 		}
 	}
-	rt, err := NewRuntime(filepath.Join(o.Dir, "cache"))
+	cacheDir := o.CacheDir
+	if cacheDir == "" {
+		cacheDir = filepath.Join(o.Dir, "cache")
+	}
+	rt, err := NewRuntime(cacheDir)
 	if err != nil {
 		return nil, err
 	}

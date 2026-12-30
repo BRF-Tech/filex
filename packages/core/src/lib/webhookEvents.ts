@@ -33,6 +33,12 @@ export const WEBHOOK_EVENTS = [
   'e2e.password_changed',
   'e2e.request_created',
   'e2e.request_decided',
+  // Rules (docs/RULES.md): a rule's own notice, its stop, and the approval of one
+  // that deletes.
+  'rule.notice',
+  'rule.paused',
+  'rule.approval_requested',
+  'rule.approval_decided',
   'plugin.notice',
   // One person's held notifications, told together (backend notify/digest.go).
   // A target receives it only when it ticks it; the person's own switch mutes

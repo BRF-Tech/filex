@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"testing"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // An account that holds no language is given the one its sign-in arrived in,
@@ -21,7 +21,7 @@ import (
 // seedLanguageless makes an account holding `locale` ("" = none).
 func seedLanguageless(t *testing.T, store db.Store, email, password, locale string) int64 {
 	t.Helper()
-	hash, err := authlocal.HashPassword(password)
+	hash, err := dbtest.HashPassword(password)
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

@@ -7,17 +7,17 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // seedUserIn creates a plain user homed in providerID and returns its id.
 func seedUserIn(t *testing.T, store db.Store, providerID int64, email string) int64 {
 	t.Helper()
 	ctx := context.Background()
-	hash, err := local.HashPassword("VictimPass!1")
+	hash, err := dbtest.HashPassword("VictimPass!1")
 	require.NoError(t, err)
 	u, err := store.CreateUser(ctx, email, hash, model.RoleUser, "en", "UTC")
 	require.NoError(t, err)

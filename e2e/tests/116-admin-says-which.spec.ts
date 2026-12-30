@@ -29,6 +29,11 @@ import { apiLogin, dismissInstallBanner } from '../helpers/auth';
 import { seedLocalStorage, dropStorageByName, storageRoot } from '../helpers/seed';
 import { pickOption } from '../helpers/choiceSelect';
 
+// This file waits for a quiet network. The panel's service worker fetches its
+// whole precache (some 500 files) behind the first page, and on a loaded
+// machine that alone outlasts the wait (202 in Chromium, 2026-12-29).
+test.use({ serviceWorkers: 'block' });
+
 const STAMP = Date.now();
 const ADMIN = `says-which-${STAMP}@example.com`;
 const ADMIN_PW = 'Says-which-2026!';
@@ -162,8 +167,11 @@ test.describe('the admin panel says which thing, in words', () => {
     const ips = await page.locator('.fe-list__row .fe-list__cell').allInnerTexts();
     expect(ips.some((x) => /^\d+\.\d+\.\d+\.\d+:\d+$/.test(x.trim())), 'an IPv4 address with a port').toBe(false);
     await pickOption(page.getByTestId('audit-resource-filter'), { label: 'Kullanıcı' });
-    await expect(page.locator('[data-testid="audit-target"]').first()).toBeVisible();
-    const actions = await page.locator('.fe-list__row').allInnerTexts();
+    // The unfiltered rows stay until the filtered ones come.
+    const rows = page.locator('.fe-list__row');
+    await expect(rows.filter({ hasNotText: 'Kullanıcı' })).toHaveCount(0);
+    await expect(rows.first()).toBeVisible();
+    const actions = await rows.allInnerTexts();
     expect(actions.length).toBeGreaterThan(0);
     for (const row of actions) expect(row, row).toMatch(/Kullanıcı/);
   });

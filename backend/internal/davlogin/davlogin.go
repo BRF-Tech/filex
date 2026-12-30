@@ -37,6 +37,10 @@ func New() (*Login, error) {
 	return &Login{user: "filex-" + hex.EncodeToString(b[:8]), password: hex.EncodeToString(b[8:])}, nil
 }
 
+// Password is a login whose user name the program that asks has already, as
+// mount_smbfs has it from the address: only the password is typed for it.
+func Password(password string) *Login { return &Login{password: password} }
+
 // Format keeps the password out of whatever prints the value (%v, %+v, %#v).
 func (l *Login) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "davlogin(hidden)") }
 
@@ -48,8 +52,7 @@ func (l *Login) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, password, _ := r.BasicAuth()
 		if same(user, l.user)&same(password, l.password) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="filex", charset="UTF-8"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			Refuse(w, r, "filex", "unauthorized")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -90,5 +93,10 @@ func (l *Login) Input() io.Reader {
 
 // hide takes the login out of a program's output.
 func (l *Login) hide(s string) string {
-	return strings.NewReplacer(l.password, "(hidden)", l.user, "(hidden)").Replace(s)
+	for _, secret := range []string{l.password, l.user} {
+		if secret != "" {
+			s = strings.ReplaceAll(s, secret, "(hidden)")
+		}
+	}
+	return s
 }

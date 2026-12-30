@@ -38,7 +38,7 @@ func coeditFlag(b bool) int64 {
 
 const coeditSessionCols = `sid, doc_key, storage_id, path, app, build, base_sig, saved_sig, saved_to, key_mode, sealed_key, user_salt,
 	rev, head, changes_head, saved_through, log_bytes, blob_bytes, has_base, members, next_client, next_index,
-	lease_holder, lease_until_ms, created_ms, active_ms`
+	lease_holder, lease_until_ms, created_ms, active_ms, scope_doc, saved_ms, saved_by, rekey_until_ms`
 
 func scanCoEditSession(r interface{ Scan(dst ...any) error }) (*model.CoEditSession, error) {
 	var (
@@ -48,7 +48,7 @@ func scanCoEditSession(r interface{ Scan(dst ...any) error }) (*model.CoEditSess
 	)
 	if err := r.Scan(&s.SID, &s.DocKey, &s.StorageID, &s.Path, &s.App, &s.Build, &s.BaseSig, &s.SavedSig, &s.SavedTo, &s.KeyMode, &s.SealedKey, &s.UserSalt,
 		&s.Rev, &s.Head, &s.ChangesHead, &s.SavedThrough, &s.LogBytes, &s.BlobBytes, &hasBase, &members, &s.NextClient, &s.NextIndex,
-		&s.LeaseHolder, &s.LeaseUntilMs, &s.CreatedMs, &s.ActiveMs); err != nil {
+		&s.LeaseHolder, &s.LeaseUntilMs, &s.CreatedMs, &s.ActiveMs, &s.ScopeDoc, &s.SavedMs, &s.SavedBy, &s.RekeyUntilMs); err != nil {
 		return nil, err
 	}
 	s.HasBase = hasBase != 0
@@ -56,16 +56,9 @@ func scanCoEditSession(r interface{ Scan(dst ...any) error }) (*model.CoEditSess
 	return &s, nil
 }
 
-func (p *CoEditSQL) getSession(ctx context.Context, where string, arg any) (*model.CoEditSession, error) {
-	s, err := scanCoEditSession(Conn(ctx, p.Pool).QueryRowContext(ctx, p.q(
-		`SELECT `+coeditSessionCols+` FROM coedit_sessions WHERE `+where+`=?`), arg))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get coedit session: %w", err)
-	}
-	return s, nil
+func (p *CoEditSQL) getSession(ctx context.Context, where, arg string) (*model.CoEditSession, error) {
+	return queryRow(ctx, p.Pool, scanCoEditSession, "get coedit session", p.q(
+		`SELECT `+coeditSessionCols+` FROM coedit_sessions WHERE `+where+`=?`), arg)
 }
 
 // GetCoEditSession returns the session sid, or (nil, nil).
@@ -94,10 +87,10 @@ func (p *CoEditSQL) InsertCoEditSession(ctx context.Context, s *model.CoEditSess
 		return gerr == nil && again != nil
 	}
 	return insertFirst(ctx, p.Pool, "insert coedit session", &s.Rev, taken, p.q(
-		`INSERT INTO coedit_sessions (`+coeditSessionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
+		`INSERT INTO coedit_sessions (`+coeditSessionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
 		s.SID, s.DocKey, s.StorageID, s.Path, s.App, s.Build, s.BaseSig, s.SavedSig, s.SavedTo, s.KeyMode, s.SealedKey, s.UserSalt,
 		1, s.Head, s.ChangesHead, s.SavedThrough, s.LogBytes, s.BlobBytes, coeditFlag(s.HasBase), s.Members, s.NextClient, s.NextIndex,
-		s.LeaseHolder, s.LeaseUntilMs, s.CreatedMs, s.ActiveMs)
+		s.LeaseHolder, s.LeaseUntilMs, s.CreatedMs, s.ActiveMs, s.ScopeDoc, s.SavedMs, s.SavedBy, s.RekeyUntilMs)
 }
 
 // UpdateCoEditSession writes s over its row - only while the row is still at
@@ -108,13 +101,14 @@ func (p *CoEditSQL) UpdateCoEditSession(ctx context.Context, s *model.CoEditSess
 		return false, errors.New("coedit session: missing id")
 	}
 	return updateAtRev(ctx, p.Pool, "update coedit session", &s.Rev, rev, p.q(
-		`UPDATE coedit_sessions SET rev=?, build=?, base_sig=?, saved_sig=?, saved_to=?, sealed_key=?, head=?, changes_head=?, saved_through=?,
+		`UPDATE coedit_sessions SET rev=?, doc_key=?, scope_doc=?, storage_id=?, path=?, build=?, base_sig=?, saved_sig=?, saved_to=?, sealed_key=?, head=?, changes_head=?, saved_through=?,
 		   log_bytes=?, blob_bytes=?, has_base=?, members=?, next_client=?, next_index=?, lease_holder=?, lease_until_ms=?, active_ms=?,
+		   saved_ms=?, saved_by=?, rekey_until_ms=?,
 		   updated_at=CURRENT_TIMESTAMP
 		 WHERE sid=? AND rev=?`),
-		rev+1, s.Build, s.BaseSig, s.SavedSig, s.SavedTo, s.SealedKey, s.Head, s.ChangesHead, s.SavedThrough,
+		rev+1, s.DocKey, s.ScopeDoc, s.StorageID, s.Path, s.Build, s.BaseSig, s.SavedSig, s.SavedTo, s.SealedKey, s.Head, s.ChangesHead, s.SavedThrough,
 		s.LogBytes, s.BlobBytes, coeditFlag(s.HasBase), s.Members, s.NextClient, s.NextIndex, s.LeaseHolder, s.LeaseUntilMs, s.ActiveMs,
-		s.SID, rev)
+		s.SavedMs, s.SavedBy, s.RekeyUntilMs, s.SID, rev)
 }
 
 // DeleteCoEditSession removes a session and everything kept for it: its
@@ -134,35 +128,33 @@ func (p *CoEditSQL) ListIdleCoEditSessions(ctx context.Context, limit int) ([]*m
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := Conn(ctx, p.Pool).QueryContext(ctx, p.q(
-		`SELECT `+coeditSessionCols+` FROM coedit_sessions WHERE members=0 ORDER BY active_ms LIMIT ?`), limit)
-	if err != nil {
-		return nil, fmt.Errorf("list idle coedit sessions: %w", err)
-	}
-	defer rows.Close()
-	var out []*model.CoEditSession
-	for rows.Next() {
-		s, err := scanCoEditSession(rows)
-		if err != nil {
-			return nil, fmt.Errorf("list idle coedit sessions: %w", err)
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return p.listSessions(ctx, `members=0 ORDER BY active_ms LIMIT ?`, limit)
+}
+
+// ListCoEditSessionsIn returns every session on a storage. The caller picks
+// the ones at or below a path itself: a comparison the engines would each
+// make in their own way (MySQL's collation takes A for a).
+func (p *CoEditSQL) ListCoEditSessionsIn(ctx context.Context, storageID int64) ([]*model.CoEditSession, error) {
+	return p.listSessions(ctx, `storage_id=? ORDER BY sid`, storageID)
+}
+
+func (p *CoEditSQL) listSessions(ctx context.Context, where string, args ...any) ([]*model.CoEditSession, error) {
+	return queryRows(ctx, p.Pool, scanCoEditSession, "list coedit sessions", p.q(
+		`SELECT `+coeditSessionCols+` FROM coedit_sessions WHERE `+where), args...)
 }
 
 // ---------------------------------------------------------------------------
 // Members
 // ---------------------------------------------------------------------------
 
-const coeditMemberCols = `sid, client, token_hash, user_id, user_ref, name, index_user, can_edit, join_seq, last_ctr, seen_ms`
+const coeditMemberCols = `sid, client, token_hash, user_id, user_ref, name, index_user, can_edit, join_seq, last_ctr, seen_ms, storage_id, path`
 
 func scanCoEditMember(r interface{ Scan(dst ...any) error }) (*model.CoEditMember, error) {
 	var (
 		m       model.CoEditMember
 		canEdit int64
 	)
-	if err := r.Scan(&m.SID, &m.Client, &m.TokenHash, &m.UserID, &m.UserRef, &m.Name, &m.IndexUser, &canEdit, &m.JoinSeq, &m.LastCtr, &m.SeenMs); err != nil {
+	if err := r.Scan(&m.SID, &m.Client, &m.TokenHash, &m.UserID, &m.UserRef, &m.Name, &m.IndexUser, &canEdit, &m.JoinSeq, &m.LastCtr, &m.SeenMs, &m.StorageID, &m.Path); err != nil {
 		return nil, err
 	}
 	m.CanEdit = canEdit != 0
@@ -170,20 +162,8 @@ func scanCoEditMember(r interface{ Scan(dst ...any) error }) (*model.CoEditMembe
 }
 
 func (p *CoEditSQL) listMembers(ctx context.Context, where string, args ...any) ([]*model.CoEditMember, error) {
-	rows, err := Conn(ctx, p.Pool).QueryContext(ctx, p.q(`SELECT `+coeditMemberCols+` FROM coedit_members WHERE `+where), args...)
-	if err != nil {
-		return nil, fmt.Errorf("list coedit members: %w", err)
-	}
-	defer rows.Close()
-	var out []*model.CoEditMember
-	for rows.Next() {
-		m, err := scanCoEditMember(rows)
-		if err != nil {
-			return nil, fmt.Errorf("list coedit members: %w", err)
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return queryRows(ctx, p.Pool, scanCoEditMember, "list coedit members", p.q(
+		`SELECT `+coeditMemberCols+` FROM coedit_members WHERE `+where), args...)
 }
 
 // ListCoEditMembers returns a session's members, the first to join first.
@@ -193,15 +173,8 @@ func (p *CoEditSQL) ListCoEditMembers(ctx context.Context, sid string) ([]*model
 
 // GetCoEditMember returns one member, or (nil, nil).
 func (p *CoEditSQL) GetCoEditMember(ctx context.Context, sid, client string) (*model.CoEditMember, error) {
-	m, err := scanCoEditMember(Conn(ctx, p.Pool).QueryRowContext(ctx, p.q(
-		`SELECT `+coeditMemberCols+` FROM coedit_members WHERE sid=? AND client=?`), sid, client))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get coedit member: %w", err)
-	}
-	return m, nil
+	return queryRow(ctx, p.Pool, scanCoEditMember, "get coedit member", p.q(
+		`SELECT `+coeditMemberCols+` FROM coedit_members WHERE sid=? AND client=?`), sid, client)
 }
 
 // InsertCoEditMember adds a member. The client id is the session's to hand
@@ -211,8 +184,8 @@ func (p *CoEditSQL) InsertCoEditMember(ctx context.Context, m *model.CoEditMembe
 		return errors.New("coedit member: missing session or client")
 	}
 	if _, err := Conn(ctx, p.Pool).ExecContext(ctx, p.q(
-		`INSERT INTO coedit_members (`+coeditMemberCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`),
-		m.SID, m.Client, m.TokenHash, m.UserID, m.UserRef, m.Name, m.IndexUser, coeditFlag(m.CanEdit), m.JoinSeq, m.LastCtr, m.SeenMs); err != nil {
+		`INSERT INTO coedit_members (`+coeditMemberCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`),
+		m.SID, m.Client, m.TokenHash, m.UserID, m.UserRef, m.Name, m.IndexUser, coeditFlag(m.CanEdit), m.JoinSeq, m.LastCtr, m.SeenMs, m.StorageID, m.Path); err != nil {
 		return fmt.Errorf("insert coedit member: %w", err)
 	}
 	return nil

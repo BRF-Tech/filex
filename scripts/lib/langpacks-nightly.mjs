@@ -44,8 +44,6 @@ import { FIXED_NAMES, TRANSLATOR_RULES } from './langpacks.mjs';
 /** The agent's prompt, a template: {{NAME}} placeholders, filled by agentPrompt. */
 export const PROMPT_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'langpacks-prompt.md');
 
-/** The commit trailer of the packs' commits when LANGPACKS_TRAILER does not say. */
-export const DEFAULT_TRAILER = 'Co-Authored-By: Claude <noreply@anthropic.com>';
 
 /**
  * The only tools the agent has: reading and editing files. Nothing that runs
@@ -140,7 +138,8 @@ export function translateSettings(env, { tz = '' } = {}) {
       project: env.LANGPACKS_WORK_PROJECT || '',
       tokenFile: env.LANGPACKS_CLAUDE_TOKEN_FILE || '',
     },
-    trailer: 'LANGPACKS_TRAILER' in env ? String(env.LANGPACKS_TRAILER ?? '') : DEFAULT_TRAILER,
+    // The packs are public: a line only where the settings ask for one.
+    trailer: String(env.LANGPACKS_TRAILER ?? ''),
     notify: oneOf('LANGPACKS_NOTIFY', 'changes', ['changes', 'always', 'off']),
   };
 }

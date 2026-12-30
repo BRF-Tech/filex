@@ -38,7 +38,7 @@
 //       browser) whole and once per part, and is red unless the parts add up
 //       to the whole with every test in exactly one part.
 //
-//   node scripts/test-shards.mjs times --from <log|dir> [--from …] [--package <pkg>] [--source <text>] [--write]
+//   node scripts/test-shards.mjs times --from <log|dir> [--from …] [--package <pkg>] [--source <text>] [--scale <n>] [--write]
 //       Measures: the seconds each test file of a cut package and each other
 //       package took, the median over the -race logs given (a directory: every
 //       .out/.log/.json file under it; GitHub keeps each -race job's log as the
@@ -50,6 +50,9 @@
 //       where the logs came from (runs, versions - never a machine path).
 //       --package: the cut package of logs that print no package line (the
 //       chain's cut shards run their binary directly).
+//       --scale: the logs come from another machine, whose seconds times n are
+//       the GitHub runner's (the same code measured on both gives n). The jobs
+//       the model is held to stay the ones GitHub ran, so no job list is needed.
 //
 //   node scripts/test-shards.mjs rebalance [--package <pkg>] [--write]
 //       New file lists for the units of the cut packages (or of --package),
@@ -89,6 +92,7 @@ import {
   goTestArgs,
   measureJobs,
   measureTimes,
+  scaleTimes,
   MODEL_TOLERANCE_MIN,
   modelAgainstJobs,
   modelMisfits,
@@ -113,7 +117,7 @@ const TIMES = path.join(REPO, 'scripts', 'test-times.json');
 
 const argv = process.argv.slice(2);
 const command = argv[0];
-const VALUES = ['profile', 'format', 'shard', 'node', 'shards', 'browsers', 'grep', 'grep-invert', 'package', 'from', 'source', 'budget'];
+const VALUES = ['profile', 'format', 'shard', 'node', 'shards', 'browsers', 'grep', 'grep-invert', 'package', 'from', 'source', 'scale', 'budget'];
 /** Options that may be given more than once: a list. */
 const REPEATED = ['from'];
 const FLAGS = ['offline', 'write'];
@@ -124,7 +128,7 @@ function usage(code) {
   out('  go         [--profile go|race] [--format json|chain|matrix|args] [--shard <name> | --node <i/N>]');
   out('  check      [--offline]');
   out('  e2e-check  [--shards 4] [--browsers chromium[,firefox,webkit]] [--grep <p>] [--grep-invert <p>]');
-  out('  times      --from <-race log or directory of them> [--from …] [--package <pkg>] [--source <text>] [--write]');
+  out('  times      --from <-race log or directory of them> [--from …] [--package <pkg>] [--source <text>] [--scale <n>] [--write]');
   out('  rebalance  [--package <pkg>] [--write]   (from scripts/test-times.json)');
   out('  rebalance  --package <pkg> --from <go test -json or -v log> [--write]');
   out(`  estimate   [--budget <minutes>, default ${RACE_BUDGET_MIN}]`);
@@ -488,8 +492,11 @@ function cmdTimes() {
     const shard = /^race-(.+)$/.exec(path.basename(path.dirname(f)))?.[1] ?? '';
     return { name: path.basename(path.dirname(f)) + path.sep + path.basename(f), text: fs.readFileSync(f, 'utf8'), shard, minutes: runOf(f)?.minutes.get(shard) };
   });
-  const got = measureTimes(cfg, { backendDir, logs, pkg: opts.package ?? '' });
-  const jobs = measureJobs(cfg, { backendDir, logs });
+  const scale = opts.scale === undefined ? 1 : Number(opts.scale);
+  if (!Number.isFinite(scale) || scale <= 0) throw new Error(`--scale ${opts.scale}: a number above 0`);
+  const prev = fs.existsSync(TIMES) ? JSON.parse(fs.readFileSync(TIMES, 'utf8')) : {};
+  const got = scaleTimes(measureTimes(cfg, { backendDir, logs, pkg: opts.package ?? '' }), scale);
+  const jobs = opts.scale === undefined ? measureJobs(cfg, { backendDir, logs }) : (prev.jobs ?? {});
   console.log(`${got.logs} logs`);
   for (const [pkg, perFile] of Object.entries(got.files)) {
     const rows = Object.values(perFile);
@@ -501,8 +508,7 @@ function cmdTimes() {
   const pkgSecs = Object.values(got.packages).reduce((s, x) => s + x, 0);
   console.log(`  ${Object.keys(got.packages).length} other packages, ${(pkgSecs / 60).toFixed(1)} min`);
   for (const s of got.skipped) console.log(`  skipped ${s}: no package line, and no --package for it`);
-  console.log(`  ${Object.keys(jobs).length} -race jobs with their minutes, from ${listings.length} job list(s) (${JOB_LIST})`);
-  const prev = fs.existsSync(TIMES) ? JSON.parse(fs.readFileSync(TIMES, 'utf8')) : {};
+  console.log(`  ${Object.keys(jobs).length} -race jobs with their minutes, ${opts.scale === undefined ? `from ${listings.length} job list(s) (${JOB_LIST})` : 'kept from the last GitHub measurement'}`);
   const next = {
     $comment: prev.$comment ?? [],
     source: opts.source ?? prev.source ?? '',

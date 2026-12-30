@@ -376,6 +376,7 @@ func TestReplaceSaveRenameOverTheDocument(t *testing.T) {
 // one's versions, which nothing could reach again (issue #104).
 func TestRenameOfAnExistingFileOverAnotherIsAMove(t *testing.T) {
 	r := newReplaceRig(t)
+	dbtest.NoProtection(t, r.s.Store)
 	st, ctx := r.st("depo"), as(alice)
 	target := r.put(t, ctx, st, "b.txt", "B1")
 	r.put(t, ctx, st, "b.txt", "B2")

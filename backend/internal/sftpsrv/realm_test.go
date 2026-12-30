@@ -6,9 +6,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/sftpsrv"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // SFTP on a multi-tenant install (#128). SSH never tells the server which
@@ -30,7 +30,7 @@ func TestSFTPRealm(t *testing.T) {
 		t.Fatal(err)
 	}
 	mk := func(email, pass string, p *model.Provider) *model.User {
-		hash, err := authlocal.HashPassword(pass)
+		hash, err := dbtest.HashPassword(pass)
 		if err != nil {
 			t.Fatal(err)
 		}

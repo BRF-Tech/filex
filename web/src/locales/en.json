@@ -124,6 +124,7 @@
     "dashboard": "Dashboard",
     "files": "Files",
     "storages": "Storages",
+    "storageSpace": "Storage space",
     "users": "Users",
     "external": "External services",
     "authProviders": "Identity providers",
@@ -131,11 +132,13 @@
     "grants": "Folder access",
     "audit": "Audit log",
     "fileActivity": "File activity",
+    "rewind": "Rewind",
     "sync": "Sync runs",
     "shares": "Shares",
     "trash": "Trash",
     "search": "Search index",
     "duplicates": "Duplicates",
+    "rules": "Rules",
     "tagged": "Tagged files",
     "replica": "Replica",
     "queue": "Queue",
@@ -192,8 +195,10 @@
       "trash": "Deleted files, until retention ends",
       "tagged": "Browse files by tag",
       "duplicates": "Copies with the same size and content",
+      "rules": "What people's rules do with files, and approvals",
       "search": "Inspect and rebuild the search index",
       "storages": "The storages filex serves",
+      "storageSpace": "What fills the quota, and open uploads",
       "connections": "Mount it, or reach it over S3, SFTP or the app",
       "sync": "Each storage's change scans",
       "replica": "Copy files to a second place by rule",
@@ -222,6 +227,7 @@
       "tools": "Maintenance you run on purpose",
       "audit": "Every change made in the admin panel",
       "fileActivity": "What happened to files, on every protocol",
+      "rewind": "Put files back to an earlier moment",
       "updates": "New releases and the update policy",
       "about": "Version and build",
       "aiAssistant": "The assistant in the explorer: provider, model, limits",
@@ -707,6 +713,11 @@
       "activeContentRisk": "Whoever may upload to this storage publishes pages that run on the S3 address. If that address is on the same site as filex (s3.example.com beside files.example.com), such a page can set cookies that filex receives and send same-site requests that carry filex's cookies. Give the S3 gateway a domain of its own, and never add it to filex's trusted origins.",
       "activeContentLocked": "Only the platform operator can let this storage's pages run on the S3 address."
     },
+    "protocolVersions": {
+      "label": "Keep versions of files overwritten over SFTP, FTPS and NFS",
+      "hint": "Before a file is replaced over one of these connections, its old content is kept as a version. Over the web, the apps, WebDAV and S3 this happens anyway. Off by default: sync tools and cameras write the same files all day.",
+      "disk": "Versions use extra disk space: each is a whole copy of the file on this storage."
+    },
     "openFirstSignIn": {
       "title": "Open to every new account",
       "body": "{count} storage is open to every account that signs in for the first time through {providers}, with the access of that account's role: per-item access control is off on it. | {count} storages are open to every account that signs in for the first time through {providers}, with the access of that account's role: per-item access control is off on them.",
@@ -744,7 +755,8 @@
       "sendInvite": "Send invitation email",
       "source": "Source",
       "groups": "Groups",
-      "tenant": "Tenant"
+      "tenant": "Tenant",
+      "twoFactor": "Two-factor"
     },
     "roles": {
       "admin": "Administrator",
@@ -836,6 +848,21 @@
     "groupRoleConfirm": "{name} has the role “{role}” through the group “{group}”. A built-in role picked here does not replace it: give them a custom role, or take them out of the group. Save anyway?",
     "groupRoleStill": "Saved, but the role “{role}” from the group “{group}” still applies.",
     "allGroups": "All groups",
+    "twoFactor": {
+      "on": "On",
+      "off": "Off",
+      "required": "Required, not set up",
+      "onTitle": "Every sign-in with the password also asks for a code from the authenticator app.",
+      "offTitle": "Signs in with the password alone. A custom role can require two-factor authentication.",
+      "offSsoTitle": "Signs in through SSO: a second step there is up to the identity provider, and filex does not see it.",
+      "requiredTitle": "The role of this account requires two-factor authentication. At the next sign-in the person has to set it up before they can do anything else.",
+      "any": "Two-factor: all",
+      "filter": {
+        "on": "Two-factor on",
+        "off": "Two-factor off",
+        "required": "Required, not set up"
+      }
+    },
     "filter": {
       "anyState": "Every account",
       "waiting": "Waiting ({count})"
@@ -1004,9 +1031,13 @@
         "label": "Documents one person may keep locked",
         "hint": "Counts the locks taken over WebDAV too."
       },
+      "file_locks_release_seconds": {
+        "label": "Give a document back after",
+        "hint": "How long a mounted drive keeps a document locked after the last program closed it. Programs close and open a document while they save it, so a very short time can let somebody else in halfway."
+      },
       "versions_on_overwrite": {
         "label": "Keep a version before overwriting",
-        "hint": "Before a write replaces a file, its old content is kept as a version. Off, an overwrite cannot be undone - for a storage whose own versioning is enough."
+        "hint": "Before a write replaces a file, its old content is kept as a version. Versions use extra disk space. Off, an overwrite cannot be undone - for a storage whose own versioning is enough."
       },
       "apps_max_input_mb": {
         "label": "Largest file an app reads",
@@ -1064,6 +1095,10 @@
         "label": "Language of the default webhook",
         "hint": "The language the default webhook's messages are written in.",
         "none": "The server's default language"
+      },
+      "rules_enabled": {
+        "label": "Rules",
+        "hint": "People can have filex tag, copy, move or trash files by itself, in the folders they may change. A rule that puts files in the trash needs an administrator's approval. Off, no rule runs; the rules are kept."
       },
       "import_enabled": {
         "label": "Import from Nextcloud",
@@ -1593,6 +1628,7 @@
       "path": "Path",
       "size": "Size",
       "protocol": "Protocol",
+      "client": "Program",
       "ip": "IP",
       "result": "Result",
       "from": "From",
@@ -1604,6 +1640,223 @@
     "any": "{field}: all",
     "exportCsv": "Export CSV",
     "dropped": "{count} row could not be recorded since the server started: the log fell behind the file operations. | {count} rows could not be recorded since the server started: the log fell behind the file operations."
+  },
+  "rewind": {
+    "title": "Rewind",
+    "subtitle": "Put a storage or a folder back to how it was at an earlier moment. You see a preview first, and nothing changes until you start it.",
+    "new": "New rewind",
+    "step": {
+      "1": "Choose",
+      "2": "Check the preview",
+      "3": "Rewind"
+    },
+    "storage": "Storage",
+    "pickStorage": "Choose a storage",
+    "folder": "Folder",
+    "wholeStorage": "The whole storage",
+    "chooseFolder": "Choose a folder",
+    "useWhole": "Use the whole storage",
+    "pickTitle": "Folder to rewind",
+    "moment": "Moment to go back to",
+    "date": "Date",
+    "time": "Time",
+    "zone": "Time zone",
+    "utc": "In UTC: {when}",
+    "utcEmpty": "Enter a date and a time, or press a bar in the chart.",
+    "clock": {
+      "skipped": "The clocks went forward over this time, so the first moment after the change is used.",
+      "twice": "The clocks went back over this time, so it happened twice. The first one is used."
+    },
+    "beforeRecord": "The record of changes does not reach this moment. Files changed before it began will be marked \"Not certain\".",
+    "timeline": {
+      "title": "Changes over time",
+      "spanLabel": "Period shown",
+      "span": "{count} day | {count} days",
+      "hint": "Press a bar to go back to just before those changes.",
+      "nothing": "no changes",
+      "now": "Now",
+      "since": "The record starts on {when}",
+      "noRecord": "There is no record of changes for this place yet.",
+      "gap": "Not recorded: {from} to {to}. What changed then is not known.",
+      "kind": {
+        "modified": "Changed",
+        "deleted": "Deleted",
+        "created": "New",
+        "renamed": "Moved or renamed",
+        "unknown": "Not recorded"
+      },
+      "n": {
+        "modified": "{count} changed",
+        "deleted": "{count} deleted",
+        "created": "{count} new",
+        "renamed": "{count} moved or renamed"
+      }
+    },
+    "whose": {
+      "title": "Whose changes to undo",
+      "all": "Everyone's changes",
+      "allHint": "Every file goes back to how it was at that moment.",
+      "some": "Only these accounts",
+      "someHint": "Files that somebody else changed as well are marked as conflicts and left for you to decide."
+    },
+    "accounts": {
+      "title": "Accounts with changes since that moment",
+      "first": "Choose a storage and a moment first.",
+      "none": "No account has changed anything here since that moment.",
+      "name": "Account",
+      "changes": "Changes",
+      "last": "Last change"
+    },
+    "newFiles": {
+      "title": "Files made after that moment",
+      "trash": "Move them to the trash",
+      "trashHint": "You can restore them from there.",
+      "folder": "Move them to a separate folder",
+      "folderHint": "Useful for looking through them later.",
+      "keep": "Leave them where they are",
+      "keepHint": "Nothing happens to them.",
+      "noFolder": "No folder chosen",
+      "pickTitle": "Folder for the new files"
+    },
+    "need": {
+      "storage": "Choose a storage.",
+      "moment": "Choose a moment.",
+      "past": "This moment is in the future. Choose one in the past.",
+      "account": "Choose at least one account.",
+      "folder": "Choose the folder for the new files."
+    },
+    "preview": "Preview",
+    "previewHint": "This only looks. No file is changed.",
+    "onlyAccounts": "Only the changes of {names}",
+    "state": {
+      "preparing": "Preparing",
+      "ready": "Ready to start",
+      "running": "Running",
+      "stopped": "Stopped",
+      "done": "Finished",
+      "failed": "Failed"
+    },
+    "preparing": "Working out what changed. This can take a few minutes on a large storage. You can leave this page.",
+    "failed": "The preview could not be prepared.",
+    "change": "Change choices",
+    "again": "Preview again",
+    "csv": "Download CSV",
+    "tilesLabel": "Files by what will happen to them",
+    "status": {
+      "restore": "Earlier content",
+      "from_trash": "Back from the trash",
+      "created": "New since then",
+      "conflict": "Conflict",
+      "uncertain": "Not certain",
+      "impossible": "Cannot be brought back",
+      "skipped": "Nothing to do"
+    },
+    "statusHint": {
+      "restore": "These files get back the content they had at that moment. The current content stays in their version history.",
+      "from_trash": "These files were deleted after that moment and come back from the trash.",
+      "created": "These files did not exist at that moment.",
+      "conflict": "Somebody you did not choose changed these files as well. Going back undoes their work too, so none is selected. Select the ones you want.",
+      "uncertain": "It is not certain what these files held at that moment, so none is selected. Select the ones you want.",
+      "impossible": "No copy from that moment exists. These files stay as they are.",
+      "skipped": "These files are already as they were, or were only moved. They stay as they are."
+    },
+    "conflictNote": "{count} file was also changed by somebody you did not choose. It is not selected. | {count} files were also changed by somebody you did not choose. They are not selected.",
+    "itemsLabel": "Files in this rewind",
+    "col": {
+      "path": "File",
+      "status": "What happens",
+      "result": "Result",
+      "by": "Changed by",
+      "last": "Last change",
+      "version": "Content from",
+      "size": "Size"
+    },
+    "sizes": "{now}, then {then}",
+    "movedFrom": "Was at {path}",
+    "search": "Search by path",
+    "noMatch": "No file matches these filters.",
+    "nothing": "Nothing changed here since that moment.",
+    "picks": {
+      "label": "Selection",
+      "all": "All files",
+      "yes": "Selected",
+      "no": "Not selected"
+    },
+    "tickThese": "Select all of these",
+    "tickSuggested": "Select suggested",
+    "tickNone": "Clear selection",
+    "fate": {
+      "all": "Set all new files to…",
+      "trash": "Goes to the trash",
+      "folder": "Goes to the separate folder",
+      "keep": "Stays where it is"
+    },
+    "fateDo": {
+      "trash": "Move to the trash",
+      "folder": "Move to the separate folder",
+      "keep": "Leave where it is"
+    },
+    "selected": "{count} file selected | {count} files selected",
+    "impossible": "{count} file cannot be brought back | {count} files cannot be brought back",
+    "space": "Needs {need}, {free} free",
+    "spaceUnknown": "Needs {need}. This storage does not say how much is free.",
+    "start": "Start the rewind",
+    "startHint": "You will see a summary before anything changes.",
+    "block": {
+      "old": "This preview is more than a day old. Preview again to start.",
+      "space": "There is not enough free space: {size} more is needed. Free some space or select fewer files.",
+      "none": "Select at least one file."
+    },
+    "confirm": {
+      "title": "Start the rewind?",
+      "what": "{place} goes back to {when}.",
+      "first": "First, stop what caused the damage",
+      "firstBody": "Disable the account you suspect and delete its API keys. Otherwise it can change the files again.",
+      "openUsers": "Open the user list"
+    },
+    "plan": {
+      "restore": "{count} file gets its earlier content back | {count} files get their earlier content back",
+      "from_trash": "{count} file comes back from the trash | {count} files come back from the trash",
+      "uncertain": "{count} file you selected goes back although its earlier content is not certain | {count} files you selected go back although their earlier content is not certain",
+      "conflict": "{count} file goes back, and somebody else's work in it is undone too | {count} files go back, and somebody else's work in them is undone too",
+      "trash": "{count} new file goes to the trash | {count} new files go to the trash",
+      "folder": "{count} new file goes to {folder} | {count} new files go to {folder}",
+      "keep": "{count} new file stays where it is | {count} new files stay where they are"
+    },
+    "stop": "Stop",
+    "resume": "Resume",
+    "progress": "Progress of the rewind",
+    "run": {
+      "running": "Rewinding",
+      "stopped": "Stopped",
+      "done": "Finished",
+      "failed": "The rewind failed",
+      "through": "{done} of {count} file done. | {done} of {count} files done.",
+      "failedN": "{count} file failed. | {count} files failed.",
+      "skippedN": "{count} file skipped. | {count} files skipped.",
+      "missedHint": "Files that changed while this ran are skipped. Preview again to see what is left.",
+      "undo": "The content that was replaced is kept in each file's version history."
+    },
+    "result": {
+      "all": "All results",
+      "pending": "Waiting",
+      "started": "In progress",
+      "done": "Done",
+      "skipped": "Skipped",
+      "failed": "Failed"
+    },
+    "list": {
+      "title": "Earlier rewinds",
+      "empty": "No rewinds yet.",
+      "place": "Place",
+      "at": "Moment",
+      "state": "Status",
+      "files": "Files",
+      "by": "Started by",
+      "created": "Created",
+      "open": "Open",
+      "delete": "Delete the preview"
+    }
   },
   "sync": {
     "title": "Sync runs",
@@ -1821,8 +2074,10 @@
       "trash": "deleted files, recycle bin",
       "tagged": "tags, labels",
       "duplicates": "copies, same files",
+      "rules": "automation, automatic, schedule, approval",
       "search": "index, rebuild the index",
       "storages": "disk, bucket, S3, volume",
+      "storageSpace": "quota, usage, unfinished uploads, disk space",
       "connections": "WebDAV, SFTP, FTP, S3, NFS, mount, desktop app",
       "sync": "scans, scan history",
       "replica": "replication, backup, mirror",
@@ -1851,6 +2106,7 @@
       "tools": "maintenance, repair",
       "audit": "log, history",
       "fileActivity": "file log, file audit, downloads, uploads, who changed a file, access log, CSV",
+      "rewind": "go back in time, undo changes, ransomware, restore folder, bulk restore, point in time, recover",
       "updates": "upgrade, new version, release",
       "about": "version, build, license",
       "smtp": "email server, outgoing mail",
@@ -1999,6 +2255,13 @@
       "skipped": "{count} item stayed where it was: something with the same name is there, or its folder is not in the catalog yet. | {count} items stayed where they were: something with the same name is there, or their folder is not in the catalog yet.",
       "discard_queued": "{path} is being moved to the trash."
     }
+  },
+  "protectedDelete": {
+    "title": "Delete before the protection period ends?",
+    "body": "The protection period keeps this so that a mistake or an attack can be undone. Deleted now, it cannot be brought back. The reason goes to the audit log with your name.",
+    "reason": "Reason",
+    "confirm": "Delete for good",
+    "include": "Also delete what the protection period still holds"
   },
   "tools": {
     "title": "Tools",
@@ -2159,7 +2422,7 @@
     "creds": "Demo account: {email} · password: {password}",
     "sandbox": "Shared sandbox - everything resets nightly; storages, plugins and apps are switched off here.",
     "adminHint": "The admin panel is read-only here for every account - run your own filex to change what it shows.",
-    "alsoIncluded": "Also included: apps - sandboxed WebAssembly add-ons installed through a permission review, with e-Signature, Convert, an office editor, filextext, draw.io, a video player and folder colors shipping alongside · an app you allow editing a file together, or a file of an encrypted folder, decrypted in your browser · language packs, right-to-left layout included · instance themes on the Appearance screen · the links you made, under My shares · uploaders - a key for ShareX, curl or a script that answers each upload with a link · every mail and public page an editable template · personal and team tags · many items renamed with one rule · search by meaning and suggested tags, over a model you choose · files brought over from a Nextcloud · symlinked folders · a view and sort remembered per folder · roles, groups and per-person exceptions, per-file and per-folder access, and apps' own permissions · multi-tenancy, each tenant with its own sign-in realm and able to run itself - its own sign-in providers, domain and certificate · OIDC SSO, LDAP / Active Directory and sign-in with a Windows or Linux account · sign-in attempt limits with an IP allow-list · in-place viewers and editors, Office in the office editor app or through ONLYOFFICE · thumbnails of office documents, SVG, HEIC, text and archives, and folders drawn with the files that came into them last · Default apps: which app opens a kind of file · creating a document from + New - Markdown, text, CSV and code anywhere, Word, Excel, PowerPoint and OpenDocument wherever ONLYOFFICE is connected or the office editor app is installed · a whole selection downloaded as one streamed archive · trash and versioning · replication · quotas · audit log · webhooks and in-app notifications · storage plugins · local storages watched live, and filex-watch for a disk on another machine · a persistent operation queue · a usage and cost view built from your storage provider's own daily report.",
+    "alsoIncluded": "Also included: apps - sandboxed WebAssembly add-ons installed through a permission review, with e-Signature, Convert, an office editor, filextext, draw.io, a video player and folder colors shipping alongside · several people writing one text at once, in an encrypted folder too · an app you allow editing a file together, or a file of an encrypted folder, decrypted in your browser · rules that tag, copy, move or delete files as they arrive or on a schedule · language packs, right-to-left layout included · instance themes on the Appearance screen · the links you made, under My shares · uploaders - a key for ShareX, curl or a script that answers each upload with a link · every mail and public page an editable template · personal and team tags · many items renamed with one rule · search by meaning and suggested tags, over a model you choose · files brought over from a Nextcloud, with guides for coming from a cloud service · symlinked folders · a view and sort remembered per folder · roles, groups and per-person exceptions, per-file and per-folder access, and apps' own permissions · multi-tenancy, each tenant with its own sign-in realm and able to run itself - its own sign-in providers, domain and certificate · OIDC SSO, LDAP / Active Directory and sign-in with a Windows or Linux account · sign-in attempt limits with an IP allow-list · in-place viewers and editors, Office in the office editor app or through ONLYOFFICE · thumbnails of office documents, SVG, HEIC, text and archives, and folders drawn with the files that came into them last · Default apps: which app opens a kind of file · creating a document from + New - Markdown, text, CSV and code anywhere, Word, Excel, PowerPoint and OpenDocument wherever ONLYOFFICE is connected or the office editor app is installed · a whole selection downloaded as one streamed archive · trash and versioning, 30 days in which nothing goes for good, and Rewind, which puts a storage back to an earlier moment · replication · quotas · audit log · webhooks and in-app notifications · storage plugins · local storages watched live, and filex-watch for a disk on another machine · a persistent operation queue · a usage and cost view built from your storage provider's own daily report.",
     "features": {
       "storageTitle": "6 storage drivers, both directions",
       "storageBody": "Mount local disks, S3, SFTP, WebDAV, FTP/FTPS and SMB/NAS side by side as one tree - then reach that same tree back as S3, SFTP, FTPS, NFSv3 or WebDAV.",
@@ -2168,7 +2431,7 @@
       "shareTitle": "Sharing, file requests · E2EE",
       "shareBody": "Public links with a PIN, an expiry and a download limit, inbound drop links that collect files from other people - plus end-to-end encrypted folders the server cannot read.",
       "desktopTitle": "Desktop app + folder sync",
-      "desktopBody": "The same explorer as a Windows, Linux or macOS app: several accounts at once, live two-way sync from the tray - an edit on either side arrives in about a second - a portable build on every platform for machines you may not install software on, and “filex mount” to attach a remote server as a Linux folder or a Windows drive.",
+      "desktopBody": "The same explorer as a Windows, Linux or macOS app: several accounts at once, live two-way sync from the tray - an edit on either side arrives in about a second - a portable build on every platform for machines you may not install software on, and the server as a drive on Windows, macOS and Linux.",
       "embedTitle": "Embeddable · MCP for agents",
       "embedBody": "Drop the real file manager into your product as a Vue 3, React or framework-free web component, and hand AI agents a REST surface scoped by API key and a native MCP server.",
       "openTitle": "Open source · MIT",
@@ -2299,6 +2562,10 @@
       "e2e_password_changed": "Folder password changed",
       "e2e_request_created": "Encryption request",
       "e2e_request_decided": "Encryption request answered",
+      "rule_notice": "Notice from a rule",
+      "rule_paused": "Rule stopped",
+      "rule_approval_requested": "Rule waiting for approval",
+      "rule_approval_decided": "Rule answered",
       "plugin_notice": "App notification",
       "update_available": "Update available",
       "update_applied": "Update applied",
@@ -2574,6 +2841,8 @@
       "move": "Moving",
       "rename": "Renaming",
       "restore": "Restoring",
+      "rewind": "Rewinding",
+      "rewindPreview": "Preparing a rewind preview",
       "purge": "Deleting permanently",
       "delete": "Deleting",
       "trash": "Emptying the trash",
@@ -2606,6 +2875,9 @@
     "dismiss": "Dismiss",
     "hide": "Hide",
     "cancel": "Cancel"
+  },
+  "rulesAdmin": {
+    "subtitle": "What people have filex do with their files by itself. A rule that puts files in the trash runs only after you approve it."
   },
   "duplicates": {
     "title": "Duplicate files",
@@ -2652,6 +2924,10 @@
       "e2e_password_changed": "The password of an encrypted folder was changed, or reset with its recovery key",
       "e2e_request_created": "Encryption request - someone asked to encrypt a folder or a file under the approval policy",
       "e2e_request_decided": "Encryption request approved or rejected by an administrator",
+      "rule_notice": "Notice from a rule - a person's rule dealt with files and was asked to say so",
+      "rule_paused": "Rule stopped - by filex (too many files, errors, no access) or by an administrator",
+      "rule_approval_requested": "Rule waiting for approval - a rule that puts files in the trash needs an administrator",
+      "rule_approval_decided": "Rule approved or rejected by an administrator",
       "plugin_notice": "App notification - an installed app sent a message (signature request, finished job, …)",
       "notification_digest": "Notification digest - one person's held notifications, told together at the end of their window (sent only to a target that ticks it)",
       "device_connected": "Device connected - a phone, a computer or an app was let into a person's account, with the address it came from (sent only to a target that ticks it)",
@@ -2692,17 +2968,25 @@
     "subtitle": "Trash retention, version policy, share-link life, drafts and antivirus",
     "unsupported": "The server does not support this version - the protection settings API was not found. This page activates after a backend update.",
     "savedOk": "Protection settings saved",
+    "recovery": {
+      "title": "Protection period",
+      "desc": "Until it ends, nothing deleted or replaced goes for good, whoever asks: not from the trash, not a version. The platform operator can delete something earlier with a reason, which goes to the audit log. Versions of files deleted or renamed on the storage itself are kept too, and return with the file.",
+      "label": "Keep for",
+      "days": "{n} day | {n} days",
+      "off": "Off",
+      "disk": "It uses extra disk space: deleted files and more versions of files that change often stay until it ends. When you turn it off, everything only it held is deleted by the next cleanup."
+    },
     "trash": {
       "title": "Trash retention",
-      "desc": "Deleted files are kept in the trash for the number of days set here, then purged permanently.",
+      "desc": "Deleted files are kept in the trash for the number of days set here, then purged permanently - never before the protection period ends.",
       "label": "Retention (days)",
       "hint": "Minimum 1 day"
     },
     "versions": {
       "title": "Version policy",
-      "desc": "Number of versions kept per file. When the limit is exceeded, the oldest versions are removed by the daily cleanup job.",
+      "desc": "The newest versions kept per file. Beyond these, the protection period also keeps the first version of every hour for two days and of every day after that; the daily cleanup job removes the rest. Versions use extra disk space: each is a whole copy.",
       "label": "Versions to keep",
-      "hint": "0 = unlimited (no cleanup)"
+      "hint": "0 = unlimited: the daily cleanup removes only what the protection period no longer holds"
     },
     "share": {
       "title": "Share links",
@@ -2740,7 +3024,12 @@
       "colFile": "File",
       "colStorage": "Storage",
       "colSize": "Size",
-      "colFound": "Found on"
+      "colFound": "Found on",
+      "colVersion": "Version to restore",
+      "version": "Version {n}, {when}",
+      "versionSame": "Same content as before the damage",
+      "versionOlder": "Earlier content",
+      "versionNone": "No version kept"
     },
     "av": {
       "title": "Antivirus",
@@ -3884,6 +4173,63 @@
       "title": "Daily"
     }
   },
+  "storageSpace": {
+    "title": "Storage space",
+    "subtitle": "What fills the storage quota, and the uploads still holding space",
+    "scope": "Whose space to show",
+    "wholeServer": "Whole server",
+    "counting": "Counting…",
+    "countedTitle": "Counts toward the quota",
+    "live": "Files",
+    "trash": "Trash",
+    "trashHint": "Freed when the trash is emptied or its retention ends, not before the protection period is over.",
+    "pending": "Uploads in progress",
+    "pendingHint": "The full size of each upload, held from the moment it starts.",
+    "unmatched": "Difference in the usage counters",
+    "unmatchedHint": "The accounts' counters and their files disagree by this much. “{action}” on the user's page corrects it.",
+    "total": "Total",
+    "ofQuota": "{used} of {quota} ({percent})",
+    "noQuota": "This tenant has no storage quota.",
+    "serverTotalHint": "The usage of every account together. A quota is set per user or per tenant.",
+    "besideTitle": "Does not count toward the quota",
+    "versions": "Version history",
+    "versionsHint": "{n} earlier version of files. It takes up space on the storage, but no quota counts it. | {n} earlier versions of files. They take up space on the storage, but no quota counts them.",
+    "versionsGoneHint": "{size} of it belongs to files deleted on the storage itself and is kept until the protection period ends.",
+    "shared": "Files on shared storages",
+    "sharedHint": "On storages that several tenants use. They count toward their owner's own quota only.",
+    "unowned": "Files without an owner",
+    "unownedHint": "Found on the storages by a sync, or left by a deleted account.",
+    "measuredAt": "Measured {when}",
+    "uploads": {
+      "title": "Open uploads",
+      "subtitle": "Uploads that have not finished, whoever started them.",
+      "file": "File",
+      "owner": "Owner",
+      "state": "Status",
+      "state_staging": "Arriving",
+      "state_committing": "Being stored",
+      "state_failed": "Storing failed",
+      "reserved": "Reserved",
+      "received": "Received",
+      "receivedOf": "{received} of {total}",
+      "lastActivity": "Last activity",
+      "cleanup": "Cleaned up after",
+      "cleanupDue": "At the next check",
+      "cleanupNote": "Checked every {every}: an upload idle for {ttl} is removed.",
+      "elsewhere": "On a storage of another tenant",
+      "empty": "No upload is holding space."
+    },
+    "cancel": {
+      "action": "Cancel upload",
+      "title": "Cancel this upload?",
+      "body": "“{name}”, started by {owner}: {received} of {total} has arrived.",
+      "warning": "What has arrived is deleted, and the upload cannot be resumed: it has to start again from the beginning. The space it reserved is free at once.",
+      "keep": "Keep it",
+      "done": "Upload cancelled, {size} freed.",
+      "not_stored": "It has arrived in full and is being stored.",
+      "not_file": "It is already listed as a file."
+    }
+  },
   "archivesAdmin": {
     "title": "Archives",
     "subtitle": "Configure archive creation, extraction, encryption and safety limits.",
@@ -3997,6 +4343,10 @@
         "e2e_password_changed": "The password of your encrypted folder is changed",
         "e2e_request_created": "Someone asks to encrypt a folder or a file",
         "e2e_request_decided": "Your encryption request is answered",
+        "rule_notice": "A rule of yours dealt with files, or could not",
+        "rule_paused": "A rule of yours was stopped",
+        "rule_approval_requested": "A rule is waiting for your approval",
+        "rule_approval_decided": "Your rule was approved or rejected",
         "plugin_notice": "An installed app sends you a message",
         "notification_digest": "A summary of the notifications I did not mark urgent"
       }

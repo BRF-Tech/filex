@@ -281,6 +281,9 @@ func openVaultSession(ctx context.Context, cmd *cobra.Command, f *vaultFlags, re
 	if err != nil {
 		return nil, err
 	}
+	if client == cliclient.VaultClientMount {
+		api.Program = "mount"
+	}
 	rp, err := cliclient.ParseRemotePath(remote)
 	if err != nil {
 		return nil, err

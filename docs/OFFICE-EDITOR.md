@@ -88,7 +88,8 @@ thumbnail or a PDF is laid out the way the editor lays it out.
   fixed for everybody ([The editor's language](ONLYOFFICE.md#the-editors-language));
   zoom, units and the other editor settings are kept between openings.
 - **On a phone** a document opens in ONLYOFFICE's phone view to read, with
-  **Edit**.
+  **Edit**. While somebody else edits it, the reading view shows what they
+  write as it lands (0.76).
 
 ### On the server: the office engine
 

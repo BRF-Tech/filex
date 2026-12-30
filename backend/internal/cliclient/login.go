@@ -105,6 +105,45 @@ func (c *Client) Login(ctx context.Context, in LoginRequest) (*LoginResponse, er
 	return nil, errors.New("login response carried no token")
 }
 
+// sessionCookie is what the server calls a session
+// (internal/auth/drivers/local.SessionCookieName).
+const sessionCookie = "filex_session"
+
+// ErrStillSignedIn: the server took the sign-out and accepts the token as before.
+var ErrStillSignedIn = errors.New("the server still accepts it (if it is an API key that was saved there by hand, delete it in the browser, under Connections, API keys)")
+
+// Logout ends the client's session on the server. nil means that the server
+// was asked afterwards and refuses the token: a session that had already
+// ended is as good as one ended now.
+//
+// ⚠ POST /api/auth/logout reads the session from its cookie, not from the
+// Authorization header, and answers {"ok":true} whether or not it found one.
+func (c *Client) Logout(ctx context.Context) error {
+	if c.Token == "" {
+		return errors.New("no session to end")
+	}
+	req, err := c.newRequest(ctx, http.MethodPost, "/api/auth/logout", nil, strings.NewReader("{}"))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", sessionCookie+"="+c.Token)
+	if _, err := c.doJSON(req); err != nil && !IsUnauthorized(err) {
+		return err
+	}
+	req, err = c.newRequest(ctx, http.MethodGet, "/api/auth/me", nil, nil)
+	if err != nil {
+		return err
+	}
+	switch _, err = c.doJSON(req); {
+	case err == nil:
+		return ErrStillSignedIn
+	case IsUnauthorized(err):
+		return nil
+	}
+	return fmt.Errorf("could not check that it ended: %w", err)
+}
+
 // redeemHandoff opens the session at the tenant's own address with the code
 // the platform's address handed out.
 //

@@ -381,8 +381,8 @@ person behind it. **Copy PIN** is not offered when there is nothing to show:
 
 A public link is only ever worth what its creator may still do. It answers
 while the person who made it **still** holds the right to make it on the item -
-`share.links` for a share link, `share.upload_links` for a file request, at
-the editor level - and answers like a link that never existed (`404`) from
+`share.links` for a share link, `share.upload_links` and `files.create` for a
+file request, at the editor level - and answers like a link that never existed (`404`) from
 the moment they do not: their role or an exception took the permission away,
 they were made a viewer, their grant on the folder was revoked, or they left
 the group whose grant or role gave it. It pauses the same way while the
@@ -542,7 +542,8 @@ creator's storage as the creator's file, so their role's limits hold on top
 of the link's: a file type their role blocks is refused (`415
 ext_not_allowed`, with the `extension`), and a file over their largest-file
 limit answers `413 file_too_large`, even where the link's own
-`max_file_size_mb` is larger ([PERMISSIONS.md → Custom roles](PERMISSIONS.md#custom-roles)).
+`max_file_size_mb` is larger. A file their role does not let them add under that name
+or in that folder answers `403 file_not_allowed` ([PERMISSIONS.md → Custom roles](PERMISSIONS.md#custom-roles)).
 
 **Language.** Every public page - the PIN gate, the uploader, the error pages
 and the download-share pages - renders in ONE language per visitor. In the

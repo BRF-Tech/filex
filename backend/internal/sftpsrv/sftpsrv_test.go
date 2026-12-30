@@ -20,7 +20,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
@@ -34,6 +33,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/syspath"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // The SFTP endpoint, driven by a REAL SSH client over a real socket.
@@ -134,7 +134,7 @@ func newHarnessCfg(t *testing.T, tweak func(*sftpsrv.Config)) *harness {
 
 func (hz *harness) user(t *testing.T, email string) *model.User {
 	t.Helper()
-	hash, err := authlocal.HashPassword(testPassword)
+	hash, err := dbtest.HashPassword(testPassword)
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

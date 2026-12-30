@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // clientSeq hands out process-unique client ids so two connections from the
@@ -60,9 +61,14 @@ type Client struct {
 
 	// TokenID is the API token the connection was opened with (directly, or
 	// through a ticket it minted), 0 for a signed-in session. Set once before
-	// any hub interaction. What the connection listens to ends with the token
-	// (handlers/ws_members.go).
+	// any hub interaction. What the connection listens to, and a membership of
+	// an encrypted folder, end with the token (handlers/ws_members.go,
+	// handlers/ws_e2enote.go).
 	TokenID int64
+
+	// access is signalled when this connection is told that its access may have
+	// changed (AccessNews).
+	access chan struct{}
 
 	// Guarded by Hub.mu.
 	room string // current room key ("" = not subscribed)
@@ -78,6 +84,25 @@ type Client struct {
 	told bool
 	// watches are this connection's recursive subscriptions (watch.go).
 	watches []*watch
+	// e2e is the encrypted folders this connection is a member of, by room key,
+	// and what is left of its notes' allowance (e2enote.go).
+	e2e       map[string]E2EMembership
+	e2eNotes  float64
+	e2eNoteAt time.Time
+}
+
+// AccessNews is signalled whenever the connection is sent `access.changed`
+// (access.go), sent or dropped: whoever holds an answer about this
+// connection's rights asks it again. Several changes may be one signal.
+func (c *Client) AccessNews() <-chan struct{} { return c.access }
+
+// tellAccess is trySend for an `access.changed` frame, and the signal with it.
+func (c *Client) tellAccess(frame []byte) {
+	trySend(c, frame)
+	select {
+	case c.access <- struct{}{}:
+	default:
+	}
 }
 
 // Identity is the presence identity this client is de-duplicated and
@@ -119,5 +144,6 @@ func NewClient(userID int64, name string, buffer int) *Client {
 		UserID: userID,
 		Name:   name,
 		Send:   make(chan []byte, buffer),
+		access: make(chan struct{}, 1),
 	}
 }

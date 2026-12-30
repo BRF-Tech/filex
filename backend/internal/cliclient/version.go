@@ -38,7 +38,12 @@ const fileContentHeader = "X-Filex-Content"
 // FileVersion is one version of a remote file, as an answer described it: its
 // size and date, which is what the server tells versions apart by.
 type FileVersion struct {
-	Size    int64
+	Size int64
+	// Stored is how long the file is on the server when that is not Size, else
+	// 0: the content of an encrypted file is shorter than the file
+	// (internal/e2eview). The server knows a version by this length, so the
+	// version's name and its precondition are made of it.
+	Stored  int64
 	ModTime time.Time
 	// Exact: ModTime is the server's own date to the millisecond. Not so for
 	// a server before 0.72, whose download says it in whole seconds.
@@ -51,13 +56,21 @@ type FileVersion struct {
 	Asked time.Time
 }
 
+// stored is the file's length on the server.
+func (v FileVersion) stored() int64 {
+	if v.Stored > 0 {
+		return v.Stored
+	}
+	return v.Size
+}
+
 // String is the version's name, "<size>:<mtime ms>".
 func (v FileVersion) String() string {
 	var ms int64
 	if !v.ModTime.IsZero() {
 		ms = v.ModTime.UnixMilli()
 	}
-	return strconv.FormatInt(v.Size, 10) + ":" + strconv.FormatInt(ms, 10)
+	return strconv.FormatInt(v.stored(), 10) + ":" + strconv.FormatInt(ms, 10)
 }
 
 // Expect is the precondition naming this version (UploadTo), or "" when the
@@ -72,7 +85,7 @@ func (v FileVersion) Expect() string {
 // Same reports whether a file described as v, and as now later on, is one
 // version of it: nobody has written it in between.
 func (v FileVersion) Same(now FileVersion) bool {
-	if v.Size != now.Size {
+	if v.stored() != now.stored() {
 		return false
 	}
 	// An upload reaching its storage changes the date and nothing else.
@@ -119,7 +132,7 @@ func (v FileVersion) SameForSure(now FileVersion) bool {
 // SameBytes reports that v and now hold the same bytes whatever their dates
 // say. False when that is not known, too.
 func (v FileVersion) SameBytes(now FileVersion) bool {
-	return v.Content != "" && v.Content == now.Content && v.Size == now.Size
+	return v.Content != "" && v.Content == now.Content && v.stored() == now.stored()
 }
 
 // VersionChangedError is a ranged read refused because the file is no longer
@@ -272,7 +285,7 @@ func ListedIn(raw []byte, name string) *ListEntry {
 // Version is the version a listing describes.
 func (e ListEntry) Version() FileVersion {
 	if e.LastModified <= 0 {
-		return FileVersion{Size: e.Size}
+		return FileVersion{Size: e.Size, Stored: e.Stored}
 	}
-	return FileVersion{Size: e.Size, ModTime: time.UnixMilli(e.LastModified), Exact: true}
+	return FileVersion{Size: e.Size, Stored: e.Stored, ModTime: time.UnixMilli(e.LastModified), Exact: true}
 }

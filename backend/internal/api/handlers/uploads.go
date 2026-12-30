@@ -24,6 +24,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
@@ -179,6 +180,15 @@ func writeUploadFailure(w http.ResponseWriter, r *http.Request, err error) {
 		})
 		return
 	}
+	var mismatch *filesum.MismatchError
+	if errors.As(err, &mismatch) {
+		writeUploadError(w, r, http.StatusUnprocessableEntity, "checksum_mismatch", nil)
+		return
+	}
+	if errors.Is(err, filesum.ErrBadDeclared) {
+		writeUploadError(w, r, http.StatusBadRequest, "checksum_invalid", nil)
+		return
+	}
 	var ue *entryUnavailableError
 	if errors.As(err, &ue) {
 		writeJSON(w, http.StatusConflict, ue.body(""))
@@ -244,6 +254,13 @@ func (h *Uploads) Upload(w http.ResponseWriter, r *http.Request) {
 		writeUploadError(w, r, http.StatusRequestEntityTooLarge, "upload_too_large", apierr.Params{"max_mb": strconv.Itoa(uploadMaxBytes >> 20)})
 		return
 	}
+
+	declared, err := declaredBody(r)
+	if err != nil {
+		writeUploadFailure(w, r, err)
+		return
+	}
+	ctx = filesum.WithDeclared(ctx, declared)
 
 	public := up.Visibility == model.UploaderPublic
 	stored, err := h.core.store(ctx, st, up.Folder, fh.Filename, f, fh.Size, public)

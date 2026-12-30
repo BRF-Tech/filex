@@ -19,7 +19,7 @@
  * (lesson #608: hold the answer, do not just slow the click).
  *
  * Before the fix (lib/rowLevel): the markdown file opened without its editor
- * (no `.fe-preview__md-split-input`). After: the editor, as in the folder.
+ * (no text editor, `.fe-code-editor`). After: the editor, as in the folder.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { apiLogin, loginAs } from '../helpers/auth';
@@ -141,7 +141,7 @@ test.describe('#103 - a file opened between two listings', () => {
       // The editor: the markdown split view with its text box. The read-only
       // preview draws the rendered page alone.
       await expect(
-        page.locator('.fe-preview__md-split-input'),
+        page.locator('.fe-together .fe-code-editor'),
         'the file opened read-only although the person may edit it',
       ).toBeVisible({ timeout: 10_000 });
     } finally {

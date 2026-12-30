@@ -278,7 +278,10 @@ try {
   check('"User settings" opens the settings dialog in this window, not a browser', dlgOpen && externalAfter === externalBefore,
     `dialog=${dlgOpen} browser opens=${externalAfter - externalBefore}`);
   const tabs = await dlg.locator('[data-testid^="user-settings-tab-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-  check('…with the web dialog’s five sections', tabs.length === 5, tabs.join(','));
+  // The sections every server has. Others come with the server's features
+  // (uploaders, import, rules, AI), so they are not counted.
+  const always = ['profile', 'preferences', 'notifications', 'security', 'devices'];
+  check('…with the web dialog’s sections', always.every((s) => tabs.includes(`user-settings-tab-${s}`)), tabs.join(','));
   await shot(win, '07-settings-profile');
 
   // Profile: a real save, read back from the server.

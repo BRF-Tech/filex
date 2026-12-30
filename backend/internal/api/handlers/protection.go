@@ -3,11 +3,13 @@
 // Admin protection-settings surface, frozen contract:
 //
 //	GET   /api/admin/protection → {"trash_retention_days":30,"versions_keep_n":0,
+//	                               "recovery_days":30,"recovery_days_choices":[30,14,0],
 //	                               "share_max_ttl_days":7,"shares_over_max_ttl":0,
 //	                               "drafts_limit":50,"drafts_limit_min":1,
 //	                               "drafts_limit_max":1000,
 //	                               "antivirus":{ … see protectionAntivirusStatus }}
 //	PATCH /api/admin/protection → {trash_retention_days?, versions_keep_n?,
+//	                               recovery_days?,
 //	                               share_max_ttl_days?, drafts_limit?,
 //	                               file_check_enabled?, file_check_mb_per_second?,
 //	                               file_check_every_days?,
@@ -65,6 +67,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/dbsetting"
 	"github.com/brf-tech/filex/backend/internal/drafts"
 	"github.com/brf-tech/filex/backend/internal/filecheck"
+	"github.com/brf-tech/filex/backend/internal/recovery"
 	"github.com/brf-tech/filex/backend/internal/share"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/trash"
@@ -104,6 +107,10 @@ func NewProtection(store db.Store) *Protection { return &Protection{Store: store
 type protectionResponse struct {
 	TrashRetentionDays int `json:"trash_retention_days"`
 	VersionsKeepN      int `json:"versions_keep_n"`
+	// RecoveryDays is the protection period (internal/recovery), 0 off;
+	// RecoveryDaysChoices the values PATCH takes.
+	RecoveryDays        int   `json:"recovery_days"`
+	RecoveryDaysChoices []int `json:"recovery_days_choices"`
 	// The bounds PATCH enforces for the three numbers above and below,
 	// shipped with the values (as the drafts and antivirus numbers' are) so
 	// the form offers exactly the range the API takes. The page checked the
@@ -171,6 +178,34 @@ type protectionDamagedFile struct {
 	Found     string    `json:"found"`
 	FoundAt   time.Time `json:"found_at"`
 	CheckedAt time.Time `json:"checked_at"`
+
+	// Version is a kept version an administrator can restore: the newest one
+	// with the digest the file should have, else the newest there is. Absent
+	// when none is kept. filex never puts it back by itself.
+	Version *protectionKeptVersion `json:"version,omitempty"`
+}
+
+type protectionKeptVersion struct {
+	N         int       `json:"version_n"`
+	CreatedAt time.Time `json:"created_at"`
+	// Same: its recorded digest is the one the file should have.
+	Same bool `json:"same"`
+}
+
+// keptVersionOf is the version to offer for a damaged file.
+func (h *Protection) keptVersionOf(ctx context.Context, nodeID int64, expected string) (*protectionKeptVersion, error) {
+	versions, err := h.Store.ListNodeVersions(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	var best *protectionKeptVersion
+	for _, v := range versions {
+		c := &protectionKeptVersion{N: v.VersionN, CreatedAt: v.CreatedAt.UTC(), Same: expected != "" && v.SHA256 == expected}
+		if best == nil || c.Same && !best.Same || c.Same == best.Same && c.N > best.N {
+			best = c
+		}
+	}
+	return best, nil
 }
 
 // protectionDamagedShown is how many findings one answer carries.
@@ -224,10 +259,15 @@ func (h *Protection) fileCheck(ctx context.Context) (protectionFileCheck, error)
 		}
 	}
 	for _, d := range found {
+		kept, err := h.keptVersionOf(ctx, d.NodeID, d.Expected)
+		if err != nil {
+			return out, err
+		}
 		out.Damaged = append(out.Damaged, protectionDamagedFile{
 			ID: d.NodeID, StorageID: d.StorageID, Storage: names[d.StorageID],
 			Path: d.Path, Name: d.Name, Size: d.Size, Expected: d.Expected, Found: d.Found,
 			FoundAt: time.Unix(d.FoundAt, 0).UTC(), CheckedAt: time.Unix(d.CheckedAt, 0).UTC(),
+			Version: kept,
 		})
 	}
 	return out, nil
@@ -314,6 +354,7 @@ type protectionPatch struct {
 	TrashRetentionDays *int `json:"trash_retention_days"`
 	VersionsKeepN      *int `json:"versions_keep_n"`
 	ShareMaxTTLDays    *int `json:"share_max_ttl_days"`
+	RecoveryDays       *int `json:"recovery_days"`
 	// DraftsLimit is validated against drafts.LimitSetting and refused when
 	// out of range, like the antivirus numbers below.
 	DraftsLimit *int `json:"drafts_limit"`
@@ -353,7 +394,7 @@ func (h *Protection) Patch(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if req.TrashRetentionDays == nil && req.VersionsKeepN == nil &&
+	if req.TrashRetentionDays == nil && req.VersionsKeepN == nil && req.RecoveryDays == nil &&
 		req.ShareMaxTTLDays == nil && req.DraftsLimit == nil && req.AVSaveScanWindowMinutes == nil &&
 		req.AVMaxScanMB == nil && req.AVEnabled == nil && req.AVMode == nil &&
 		req.AVClamdAddr == nil && req.FileCheckEnabled == nil &&
@@ -396,6 +437,15 @@ func (h *Protection) Patch(w http.ResponseWriter, r *http.Request) {
 		}
 		if english != "" {
 			writeProtectionOutOfRange(w, r, b.field, english, b.min, b.max)
+			return
+		}
+	}
+	if v := req.RecoveryDays; v != nil {
+		if err := recovery.Validate(*v); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": err.Error(), "field": "recovery_days",
+				"message": srvtext.Text(requestLang(r), "server.protection.recovery_choice", nil),
+			})
 			return
 		}
 	}
@@ -446,6 +496,12 @@ func (h *Protection) Patch(w http.ResponseWriter, r *http.Request) {
 	}
 	if v := req.VersionsKeepN; v != nil {
 		if err := h.Store.UpsertSetting(r.Context(), versioning.SettingKeyKeepN, strconv.Itoa(*v)); err != nil {
+			writeInternal(w, r, "Patch", err)
+			return
+		}
+	}
+	if v := req.RecoveryDays; v != nil {
+		if err := recovery.Set(r.Context(), h.Store, *v); err != nil {
 			writeInternal(w, r, "Patch", err)
 			return
 		}
@@ -570,12 +626,14 @@ func (h *Protection) snapshot(r *http.Request) protectionResponse {
 	return protectionResponse{
 		TrashRetentionDays: retention,
 		VersionsKeepN:      keepN,
+		RecoveryDays:       recovery.Days(ctx, h.Store),
 		ShareMaxTTLDays:    maxTTL,
 		SharesOverMaxTTL:   over,
 		DraftsLimit:        drafts.Limit(ctx, h.Store),
 		DraftsLimitMin:     drafts.MinLimit,
 		DraftsLimitMax:     drafts.MaxLimit,
 
+		RecoveryDaysChoices:   recovery.Choices,
 		TrashRetentionDaysMin: protRetentionMin,
 		TrashRetentionDaysMax: protRetentionMax,
 		VersionsKeepNMin:      protKeepNMin,

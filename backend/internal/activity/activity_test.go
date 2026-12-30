@@ -90,7 +90,7 @@ func TestRecordFillsFromTheSource(t *testing.T) {
 	r := newRecorder(t)
 	defer activity.SetDefault(r)()
 	defer r.Close()
-	ctx := activity.WithSource(context.Background(), activity.Source{IP: "198.51.100.4"})
+	ctx := activity.WithSource(context.Background(), activity.Source{IP: "198.51.100.4", Client: activity.ClientMount})
 	ctx = activity.WithSource(ctx, activity.Source{Protocol: activity.ProtocolFTPS, Credential: "token:backup"})
 	activity.Record(ctx, activity.Entry{Action: activity.ActionMove, Path: "a/b/", DestPath: "c"})
 	rows := entries(t, r)
@@ -99,6 +99,7 @@ func TestRecordFillsFromTheSource(t *testing.T) {
 	require.Equal(t, "198.51.100.4", e.IP)
 	require.Equal(t, activity.ProtocolFTPS, e.Protocol)
 	require.Equal(t, "token:backup", e.Credential)
+	require.Equal(t, activity.ClientMount, e.Client)
 	require.Equal(t, "/a/b", e.Path)
 	require.Equal(t, "/c", e.DestPath)
 	require.Equal(t, activity.ResultOK, e.Result)
@@ -108,6 +109,23 @@ func TestRecordFillsFromTheSource(t *testing.T) {
 	activity.Record(context.Background(), activity.Entry{Action: activity.ActionDelete, Path: "/x"})
 	rows = entries(t, r)
 	require.Equal(t, activity.ProtocolSystem, rows[0].Protocol)
+}
+
+// Which program it was: what filex's own say about themselves, a browser by its
+// name, and nothing for a program that is neither.
+func TestClientOf(t *testing.T) {
+	for _, c := range []struct{ header, agent, want string }{
+		{"mount", "Go-http-client/1.1", activity.ClientMount},
+		{" Desktop ", "Mozilla/5.0 (Windows NT 10.0) Electron/44", activity.ClientDesktop},
+		{"", "Mozilla/5.0 (X11; Linux x86_64) Firefox/140", activity.ClientBrowser},
+		{"<b>", "curl/8.0", ""},
+		{"", "", ""},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set(activity.ClientHeader, c.header)
+		r.Header.Set("User-Agent", c.agent)
+		require.Equal(t, c.want, activity.ClientOf(r), "%+v", c)
+	}
 }
 
 // An API key is named by its label, and by the identity it acts under only

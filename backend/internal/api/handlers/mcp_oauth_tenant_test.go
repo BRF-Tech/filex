@@ -25,6 +25,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 const (
@@ -57,7 +58,7 @@ func mtoServer(t *testing.T) *mtoFixture {
 	super, err := store.GetSupertenant(ctx)
 	require.NoError(t, err)
 	mk := func(email string, p *model.Provider) *model.User {
-		hash, err := authlocal.HashPassword(mtoPass)
+		hash, err := dbtest.HashPassword(mtoPass)
 		require.NoError(t, err)
 		u, err := store.CreateUser(ctx, email, hash, model.RoleUser, "en", "UTC")
 		require.NoError(t, err)

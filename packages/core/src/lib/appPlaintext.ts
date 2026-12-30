@@ -76,6 +76,14 @@ export interface AppPlaintextDoor {
    */
   seal(path: string, plain: Uint8Array<ArrayBuffer>, limit?: number): Promise<ArrayBuffer | null>;
   /**
+   * A conflict copy: `ciphertext` (a `seal` of the file at `path`) as a new
+   * file beside it, never over another one. The page names it, not the
+   * server: the name may be encrypted too. Answers the copy's path, the name
+   * the person reads and its version as listed. Absent: this host makes none,
+   * and the save is refused as before.
+   */
+  aside?(path: string, name: string, ciphertext: ArrayBuffer): Promise<{ path: string; name: string; size: number; modified?: number | null }>;
+  /**
    * filex 0.56: the ledger `app` keeps its `state.set` values in while it
    * holds a file of the folder of `path` in the clear (lib/appStateE2e) -
    * keys derived from that folder's key, one ledger per app. null: the
@@ -216,13 +224,13 @@ export type VaultAppRefusal =
  *  `readForApp`): the file, and the signature of the version read. */
 export type VaultAppRead = { ok: true; bytes: Uint8Array; sig: string } | { ok: false; why: VaultAppRefusal };
 
-/** The vault engine's answer to a save (`saveForApp`): the version written. */
-export type VaultAppSaved = { ok: true; size: number; sig: string } | { ok: false; why: VaultAppRefusal };
+/** The vault engine's answer to a save (`saveForApp`): the version written; `copy`, the path of the conflict copy it went to. */
+export type VaultAppSaved = { ok: true; size: number; sig: string; copy?: string } | { ok: false; why: VaultAppRefusal };
 
 /** What the vault door asks of the vault (the explorer's useE2eVault). */
 export interface VaultAppEngine {
   readForApp(path: string, limit: number): Promise<VaultAppRead>;
-  saveForApp(path: string, bytes: Uint8Array, expect: string | undefined): Promise<VaultAppSaved>;
+  saveForApp(path: string, bytes: Uint8Array, expect: string | undefined, opts?: { copy?: boolean }): Promise<VaultAppSaved>;
   /** The vault's folder key (an HKDF key) while the vault is open in this
    *  tab, null otherwise: the app's sealed store for the vault comes from it. */
   keyForApp(path: string): CryptoKey | null;
@@ -254,9 +262,11 @@ export interface AppVaultDoor {
    * only over the version `expect` names (a read's `sig`, or "<size>:<ms>"
    * as the file's row said it). Answers the bytes written and the new
    * version's `sig`. Throws TooLargeToHand past `limit`, VaultAppRefused
-   * when the vault did not write it.
+   * when the vault did not write it. With `copy`, a file that is another
+   * version by now gets the save as a conflict copy beside it, whose path is
+   * the answer's `copy`.
    */
-  save(path: string, plain: Uint8Array<ArrayBuffer>, expect?: string, limit?: number): Promise<{ size: number; sig: string }>;
+  save(path: string, plain: Uint8Array<ArrayBuffer>, expect?: string, limit?: number, copy?: boolean): Promise<{ size: number; sig: string; copy?: string }>;
   /**
    * The ledger `app` keeps its `state.set` values in while it holds a file of
    * the vault (lib/appStateE2e): sealed with keys derived from the vault's own
@@ -286,11 +296,11 @@ export function createAppVaultDoor(engine: VaultAppEngine): AppVaultDoor {
       if (r.why === 'too_large') throw new TooLargeToHand(limit);
       throw new VaultAppRefused(r.why);
     },
-    async save(path, plain, expect, limit = APP_PLAINTEXT_LIMIT) {
+    async save(path, plain, expect, limit = APP_PLAINTEXT_LIMIT, copy = false) {
       if (plain.byteLength > limit) throw new TooLargeToHand(limit);
-      const r = await engine.saveForApp(path, plain, expect);
+      const r = await (copy ? engine.saveForApp(path, plain, expect, { copy }) : engine.saveForApp(path, plain, expect));
       if (!r.ok) throw new VaultAppRefused(r.why);
-      return { size: r.size, sig: r.sig };
+      return { size: r.size, sig: r.sig, ...(r.copy ? { copy: r.copy } : {}) };
     },
     async ledger(path, app) {
       // A vault has no re-key (docs/E2E-VAULT-FORMAT.md): one key, no previous.

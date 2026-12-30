@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // instanceWideNoTenantForm is the GATE group.
@@ -276,6 +277,7 @@ func TestTrashEmpty_StopsAtTheTenantBoundary(t *testing.T) {
 // must still mean all of it.
 func TestTrashEmpty_SingleTenantSweepsEverything(t *testing.T) {
 	srv, client, store := ownershipServer(t, false)
+	dbtest.NoProtection(t, store)
 	email, password := testutil.SeedAdmin(t, store)
 	testutil.LoginAs(t, srv, client, email, password)
 

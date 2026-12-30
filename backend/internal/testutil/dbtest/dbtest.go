@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -114,17 +115,34 @@ func LoadMigrated(conn *sql.DB) error {
 	return rawSQLite(conn, func(c sqliteImage) error { return c.Deserialize(image) })
 }
 
-// hashPassword is a local copy of authlocal.HashPassword. We can't import
-// authlocal here because the local driver's tests import this package, and
-// that would create a cycle. Keep the cost in sync with the production
-// driver (bcrypt.DefaultCost).
+// WriteMigrated puts a copy of the migrated database at path, a file that is
+// not there yet: for the tests that need SQLite on disk.
+func WriteMigrated(path string) error {
+	image, err := migrated()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, image, 0o600)
+}
+
+// HashPassword hashes a test account's password at bcrypt's lowest cost. The
+// hash carries its cost, so a sign-in runs the same compare it runs in
+// production, only shorter: under -race one compare at the production cost
+// takes about a second, and signing in was a quarter of a handlers shard's
+// time (2026-12-29). The production cost is authlocal.HashPassword's, held by
+// the local driver's own tests.
+func HashPassword(plain string) (string, error) {
+	h, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.MinCost)
+	return string(h), err
+}
+
 func hashPassword(t *testing.T, plain string) string {
 	t.Helper()
-	h, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.DefaultCost)
+	h, err := HashPassword(plain)
 	if err != nil {
 		t.Fatalf("dbtest: hash password: %v", err)
 	}
-	return string(h)
+	return h
 }
 
 // SeedAdmin creates an admin user with a known password and returns the

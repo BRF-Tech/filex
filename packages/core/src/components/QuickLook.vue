@@ -31,6 +31,7 @@ import { eventMatchesShortcut, shortcutHint } from '../composables/useKeyboardSh
 import PreviewModal from '../modals/PreviewModal.vue';
 import { isTypingTarget } from '../lib/typingTarget';
 import type { OpenHandler } from '../lib/appViewer';
+import type { FileApi } from '../composables/useFileApi';
 
 const props = defineProps<{
   open: boolean;
@@ -63,6 +64,9 @@ const props = defineProps<{
    *  a video this browser cannot play offers "Open with <app>" here too, the
    *  explorer's viewer's own screen. */
   openHandlers?: OpenHandler[] | null;
+  /** #630 - the peek follows the file's new versions (PreviewModal). */
+  api?: FileApi | null;
+  refreshCopy?: ((path: string) => Promise<boolean>) | null;
 }>();
 
 const emit = defineEmits<{
@@ -175,6 +179,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true));
     :share-enabled="shareEnabled"
     :nav-enabled="true"
     :open-handlers="openHandlers"
+    :api="api"
+    :refresh-copy="refreshCopy"
     @close="emit('close')"
     @nav="(d: number) => emit('nav', d)"
     @share="emit('share')"

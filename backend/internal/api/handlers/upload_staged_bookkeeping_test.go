@@ -195,8 +195,14 @@ func TestStagedUploadSweeperRunsTheRecoveryAtBoot(t *testing.T) {
 	n := f.seedUnstoredFile(t, "boot.bin", model.TransferStateStaged, 2000, time.Now().Add(-time.Hour), body, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go f.deps.StagedUploads.RunSweeper(ctx, time.Hour)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.deps.StagedUploads.RunSweeper(ctx, time.Hour)
+	}()
+	// The row is stored before the pass is over: what it still does must not
+	// run into the next test, which sets the package's hooks anew.
+	t.Cleanup(func() { cancel(); <-done })
 
 	require.Eventually(t, func() bool {
 		got, err := f.store.GetNode(context.Background(), n.ID)

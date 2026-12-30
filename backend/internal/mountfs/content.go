@@ -9,12 +9,16 @@ import (
 	"io"
 	"os"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
+	"github.com/brf-tech/filex/backend/internal/oslitter"
+	"github.com/brf-tech/filex/backend/internal/srvtext"
+	"github.com/brf-tech/filex/backend/internal/unsaved"
 )
 
 // What an open file holds.
@@ -96,6 +100,21 @@ type content struct {
 	failed  error // the last save's
 
 	refs int
+	// waiting: every program has closed it, and it is saved once its folder is
+	// unlocked again (locked.go). kept is the copy of it on this disk.
+	waiting bool
+	kept    string
+	// item is what is written down of it for after a crash (journal.go), nil
+	// when there is nothing to lose. leave: the spool stays on the disk for it.
+	item  *unsaved.Item
+	leave bool
+	// meant is the document it is a new copy of.
+	meant string
+	// sending: an upload of it runs, and up of its bytes are on their way.
+	sending bool
+	up      atomic.Int64
+	// looked is when the server was last asked about it (events.go).
+	looked time.Time
 	// placed counts the open files that write at offsets of their own, which
 	// they may have worked out from the size they were told.
 	placed int
@@ -103,7 +122,9 @@ type content struct {
 
 // File is one open file.
 type File struct {
-	c      *content
+	c *content
+	// own is a file of the system's own instead (litter.go), and c is nil.
+	own    *oslitter.File
 	write  bool
 	append bool
 	closed atomic.Bool
@@ -119,12 +140,19 @@ type File struct {
 const writeFlags = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_TRUNC
 
 // OpenFile opens the file at p. flags are os.O_*.
-func (f *FS) OpenFile(ctx context.Context, p string, flags int) (*File, error) {
+func (f *FS) OpenFile(ctx context.Context, p string, flags int) (_ *File, err error) {
+	defer func() { f.sayLocked(err) }()
 	write := flags&writeFlags != 0
 	if write && f.cfg.ReadOnly {
 		return nil, errReadOnly
 	}
+	if f.littered(p) != nil {
+		return f.openLitter(p, flags), nil
+	}
 	if write {
+		if err := f.mayWrite(ctx, p); err != nil {
+			return nil, err
+		}
 		// Before the version is asked: what the one who had it saved last has to
 		// be in it.
 		if err := f.locks.take(ctx, normalize(p)); err != nil {
@@ -137,6 +165,7 @@ func (f *FS) OpenFile(ctx context.Context, p string, flags int) (*File, error) {
 	h := f.attach(p, flags, by, nil, nil)
 	if h == nil {
 		remote, _ := f.remoteOf(p)
+		rev := f.revision() // before the question (putAttr)
 		ver, unreadable, err := f.version(ctx, remote)
 		if err != nil {
 			if Classify(err) == ErrNotFound {
@@ -144,7 +173,7 @@ func (f *FS) OpenFile(ctx context.Context, p string, flags int) (*File, error) {
 			}
 			return nil, err
 		}
-		f.putAttr(p, statOf(p, ver), nil)
+		f.putAttr(rev, p, statOf(p, ver), nil)
 		h = f.attach(p, flags, by, &ver, unreadable)
 	}
 	if flags&os.O_TRUNC != 0 {
@@ -158,12 +187,19 @@ func (f *FS) OpenFile(ctx context.Context, p string, flags int) (*File, error) {
 
 // CreateFile makes a file at p, which nothing was at a moment ago. It reaches
 // the server when it is closed, empty or not.
-func (f *FS) CreateFile(ctx context.Context, p string, flags int) (*File, error) {
+func (f *FS) CreateFile(ctx context.Context, p string, flags int) (_ *File, err error) {
+	defer func() { f.sayLocked(err) }()
 	if f.cfg.ReadOnly {
 		return nil, errReadOnly
 	}
+	if oslitter.Is(p) {
+		return f.openLitter(p, flags|os.O_RDWR), nil
+	}
 	if f.isRoot(p) || f.isRoot(path.Dir(normalize(p))) {
 		return nil, os.ErrPermission
+	}
+	if err := f.mayWrite(ctx, p); err != nil {
+		return nil, err
 	}
 	by := processIn(ctx)
 	if h := f.attach(p, flags, by, nil, nil); h != nil {
@@ -172,7 +208,7 @@ func (f *FS) CreateFile(ctx context.Context, p string, flags int) (*File, error)
 	if err := f.creating(ctx, normalize(p), by); err != nil {
 		return nil, err
 	}
-	sp, err := f.newSpool()
+	sp, err := f.newSpool(p)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +237,7 @@ func (f *FS) attach(p string, flags, by int, ver *cliclient.FileVersion, unreada
 
 // register makes c what an open of its path gets. The caller holds openMu.
 func (f *FS) register(c *content, flags, by int) *File {
-	c.ended = sync.NewCond(&c.mu)
+	c.ended, c.looked = sync.NewCond(&c.mu), time.Now()
 	f.current[c.path] = c
 	f.open[c] = struct{}{}
 	return c.open(flags, by)
@@ -212,6 +248,7 @@ func (c *content) open(flags, by int) *File {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.refs++
+	c.waiting = false
 	if h.write {
 		c.writing++
 	}
@@ -260,18 +297,18 @@ func (c *content) become(ver cliclient.FileVersion) {
 // refusal.
 func (f *FS) version(ctx context.Context, remote string) (ver cliclient.FileVersion, unreadable, err error) {
 	ver, err = f.cfg.Client.Version(ctx, remote)
-	if Classify(err) != ErrDenied {
+	if _, locked := lockedFolder(err); locked || Classify(err) != ErrDenied {
 		return ver, nil, err
 	}
 	st, serr := f.cfg.Client.StatPath(ctx, remote)
 	if serr != nil || st.IsDir {
 		return ver, nil, err
 	}
-	return cliclient.FileVersion{Size: st.Size, ModTime: st.ModTime, Exact: !st.ModTime.IsZero()}, err, nil
+	return st.Version(), err, nil
 }
 
 func statOf(p string, ver cliclient.FileVersion) *cliclient.Stat {
-	return &cliclient.Stat{Name: path.Base(normalize(p)), Size: ver.Size, ModTime: ver.ModTime}
+	return &cliclient.Stat{Name: path.Base(normalize(p)), Size: ver.Size, Stored: ver.Stored, ModTime: ver.ModTime}
 }
 
 func (c *content) stat() *cliclient.Stat {
@@ -309,11 +346,63 @@ func (f *FS) unsaved(p string) *cliclient.Stat {
 	return c.stat()
 }
 
+// withUnsaved is the listing of dir with what this mount has not uploaded yet.
+//
+// ⚠ Windows answers "is it there" from the last listing. A file that takes
+// minutes to upload was missing in it, and so the program that had just written
+// it did not find it.
+func (f *FS) withUnsaved(dir string, list []*cliclient.Stat) []*cliclient.Stat {
+	dir = normalize(dir)
+	own := map[string]*cliclient.Stat{}
+	f.openMu.Lock()
+	var in []*content
+	for p, c := range f.current {
+		if p != dir && path.Dir(p) == dir {
+			in = append(in, c)
+		}
+	}
+	f.openMu.Unlock()
+	for _, c := range in {
+		c.mu.Lock()
+		newer := (c.dirty || !c.there) && !c.gone
+		c.mu.Unlock()
+		if st := c.stat(); newer {
+			own[st.Name] = st
+		}
+	}
+	if len(own) == 0 {
+		return list
+	}
+	out := make([]*cliclient.Stat, 0, len(list)+len(own))
+	for _, st := range list {
+		if mine := own[st.Name]; mine != nil {
+			st = mine
+			delete(own, st.Name)
+		}
+		out = append(out, st)
+	}
+	for _, st := range own {
+		out = append(out, st)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
 // Stat is the file as this open sees it.
-func (h *File) Stat() *cliclient.Stat { return h.c.stat() }
+func (h *File) Stat() *cliclient.Stat {
+	if h.own != nil {
+		i, _ := h.own.Stat()
+		return litterStat(i.(oslitter.Info))
+	}
+	return h.c.stat()
+}
 
 // Is reports whether the file its path shows now, st, is the one open here.
 func (h *File) Is(st *cliclient.Stat) bool {
+	if h.own != nil {
+		here := h.Stat()
+		return here.Size == st.Size && here.ModTime.Equal(st.ModTime)
+	}
 	c := h.c
 	c.mu.Lock()
 	newer, p := c.dirty || !c.there, c.path
@@ -329,11 +418,22 @@ func (h *File) Is(st *cliclient.Stat) bool {
 
 // Shares reports whether two open files are one content: the same version,
 // and each other's writes.
-func (h *File) Shares(other *File) bool { return other != nil && h.c == other.c }
+func (h *File) Shares(other *File) bool {
+	if other == nil || (h.own != nil) != (other.own != nil) {
+		return false
+	}
+	if h.own != nil {
+		return h.own.Same(other.own)
+	}
+	return h.c == other.c
+}
 
 // Generation moves when the file turned out to be a newer version than the
 // open was told, before anything of it was read.
 func (h *File) Generation() int {
+	if h.own != nil {
+		return 0
+	}
 	h.c.mu.Lock()
 	defer h.c.mu.Unlock()
 	return h.c.gen
@@ -344,6 +444,13 @@ func (h *File) Generation() int {
 // ReadAt fills dst from off. Fewer bytes than asked for means the end of the
 // file and nothing else: a file system that answers short is believed.
 func (h *File) ReadAt(ctx context.Context, dst []byte, off int64) (int, error) {
+	if h.own != nil {
+		n, err := h.own.ReadAt(dst, off)
+		if n > 0 && errors.Is(err, io.EOF) {
+			err = nil
+		}
+		return n, err
+	}
 	c := h.c
 	for range 5 {
 		c.mu.Lock()
@@ -380,7 +487,7 @@ func (c *content) readBlocks(ctx context.Context, gen int, dst []byte, off int64
 	c.mu.Lock()
 	at := blockOf{key: c.key, of: c.ver}
 	at.remote, _ = c.fs.remoteOf(c.path)
-	now := c.now
+	now, rev := c.now, c.fs.revision()
 	refused, moved := c.unreadable, c.gen != gen
 	c.mu.Unlock()
 	if refused != nil {
@@ -396,7 +503,7 @@ func (c *content) readBlocks(ctx context.Context, gen int, dst []byte, off int64
 		var changed *cliclient.VersionChangedError
 		switch {
 		case errors.As(err, &changed):
-			if c.moveTo(gen, changed.Now) {
+			if c.moveTo(gen, rev, changed.Now) {
 				return errAgain
 			}
 			return errStale
@@ -421,8 +528,8 @@ func (c *content) readBlocks(ctx context.Context, gen int, dst []byte, off int64
 
 // moveTo makes c the server's new version, if nobody can tell: the file
 // changed between its open and the first read of it. It reports whether the
-// read should start over.
-func (c *content) moveTo(gen int, now cliclient.FileVersion) bool {
+// read should start over. rev is from before the read (putAttr).
+func (c *content) moveTo(gen int, rev uint64, now cliclient.FileVersion) bool {
 	c.mu.Lock()
 	if c.gen != gen || c.spool != nil {
 		c.mu.Unlock()
@@ -436,7 +543,7 @@ func (c *content) moveTo(gen int, now cliclient.FileVersion) bool {
 	c.become(now)
 	p := c.path
 	c.mu.Unlock()
-	c.fs.putAttr(p, statOf(p, now), nil)
+	c.fs.putAttr(rev, p, statOf(p, now), nil)
 	return true
 }
 
@@ -446,6 +553,12 @@ func (c *content) moveTo(gen int, now cliclient.FileVersion) bool {
 func (h *File) WriteAt(ctx context.Context, data []byte, off int64) (int, error) {
 	if !h.write {
 		return 0, os.ErrPermission
+	}
+	if h.own != nil {
+		if h.append {
+			off = h.Stat().Size
+		}
+		return h.own.WriteAt(data, off)
 	}
 	c := h.c
 	c.wr.Lock()
@@ -465,6 +578,7 @@ func (h *File) WriteAt(ctx context.Context, data []byte, off int64) (int, error)
 	if off+int64(len(data)) > c.fs.cfg.MaxSpool {
 		return 0, ErrTooLarge
 	}
+	c.writes()
 	n, err := sp.WriteAt(data, off)
 	if n > 0 {
 		c.changed(max(size, off+int64(n)), h.by)
@@ -476,6 +590,9 @@ func (h *File) WriteAt(ctx context.Context, data []byte, off int64) (int, error)
 func (h *File) Truncate(ctx context.Context, size int64) error {
 	if !h.write {
 		return os.ErrPermission
+	}
+	if h.own != nil {
+		return h.own.Truncate(size)
 	}
 	c := h.c
 	if size > c.fs.cfg.MaxSpool {
@@ -497,6 +614,7 @@ func (h *File) Truncate(ctx context.Context, size int64) error {
 	if err := c.startSpool(ctx, size); err != nil {
 		return err
 	}
+	c.writes()
 	if err := c.spool.Truncate(size); err != nil {
 		return err
 	}
@@ -529,7 +647,7 @@ func (c *content) changed(size int64, by int) {
 func (c *content) startSpool(ctx context.Context, keep int64) error {
 	for range 3 {
 		c.mu.Lock()
-		ready, size, gen := c.spool != nil, c.size, c.gen
+		ready, size, gen, p := c.spool != nil, c.size, c.gen, c.path
 		c.mu.Unlock()
 		if ready {
 			return nil
@@ -541,12 +659,12 @@ func (c *content) startSpool(ctx context.Context, keep int64) error {
 		if size > c.fs.cfg.MaxSpool {
 			return ErrTooLarge
 		}
-		sp, err := c.fs.newSpool()
+		sp, err := c.fs.newSpool(p)
 		if err != nil {
 			return err
 		}
 		sum := sha256.New()
-		err = c.copyTo(ctx, gen, io.MultiWriter(sp, sum), size)
+		err = c.copyTo(ctx, gen, io.MultiWriter(io.NewOffsetWriter(sp, 0), sum), size)
 		if err == nil {
 			c.mu.Lock()
 			c.spool, c.size = sp, size
@@ -579,26 +697,6 @@ func (c *content) copyTo(ctx context.Context, gen int, w io.Writer, size int64) 
 	return nil
 }
 
-// spool is the local copy of a file being written.
-type spool struct {
-	*os.File
-	// name is a path an upload can open it by, until discard.
-	name string
-}
-
-func (f *FS) newSpool() (*spool, error) {
-	file, err := os.CreateTemp(f.cfg.SpoolDir, "filex-mount-*")
-	if err != nil {
-		return nil, err
-	}
-	return &spool{File: file, name: spoolName(file)}, nil
-}
-
-func (s *spool) discard() {
-	_ = s.Close()
-	removeSpool(s.name)
-}
-
 func (s *spool) sum(h hash.Hash, size int64) ([]byte, error) {
 	if _, err := io.Copy(h, io.NewSectionReader(s, 0, size)); err != nil {
 		return nil, err
@@ -617,7 +715,7 @@ func (s *spool) sum(h hash.Hash, size int64) ([]byte, error) {
 // everybody else would be given the empty file for a moment, and keep it in the
 // file's history for good.
 func (h *File) Save(ctx context.Context) error {
-	if !h.write {
+	if !h.write || h.own != nil {
 		return nil
 	}
 	c := h.c
@@ -649,7 +747,7 @@ func (c *content) ends() (done func()) {
 // Close ends the open file, uploading what is not uploaded yet. Bytes that
 // cannot be uploaded are kept on this computer (keep).
 func (h *File) Close(ctx context.Context) error {
-	if h.closed.Swap(true) {
+	if h.closed.Swap(true) || h.own != nil {
 		return nil
 	}
 	h.forgets()
@@ -673,6 +771,13 @@ func (h *File) Close(ctx context.Context) error {
 		c.placed--
 	}
 	last := c.refs == 0
+	if _, locked := lockedFolder(err); last && locked && c.dirty && !c.gone && c.spool.folder != nil {
+		c.waiting = true
+		c.mu.Unlock()
+		f.openMu.Unlock()
+		f.waits(c, err)
+		return err
+	}
 	if last {
 		delete(f.open, c)
 		if f.current[c.path] == c {
@@ -690,16 +795,33 @@ func (h *File) Close(ctx context.Context) error {
 	if !last {
 		return err
 	}
-	if !c.settled {
-		f.blocks.drop(c.key)
+	if lost {
+		c.keep()
 	}
-	if c.spool != nil {
-		if lost {
-			c.keep()
-		}
+	c.discard()
+	return err
+}
+
+// dropKept deletes the copy the person was told of. The caller holds mu.
+func (c *content) dropKept() {
+	if c.kept != "" {
+		_ = os.RemoveAll(c.kept)
+		c.kept = ""
+	}
+}
+
+// discard gives up what c has on this computer. Nothing reaches it any more.
+func (c *content) discard() {
+	if !c.settled {
+		c.fs.blocks.drop(c.key)
+	}
+	if c.spool != nil && !c.leave {
+		c.unrecord() // saved, or deleted; what is kept has let go of its item
 		c.spool.discard()
 	}
-	return err
+	c.mu.Lock()
+	c.dropKept()
+	c.mu.Unlock()
 }
 
 func (c *content) alone() bool {
@@ -737,6 +859,56 @@ func (f *FS) hold(p string) (held []*content, release func()) {
 	}
 }
 
+// Uploading is a file whose upload has not ended by the time the caller had.
+type Uploading struct{ Path string }
+
+func (e *Uploading) Error() string { return e.Path + " is still being uploaded" }
+
+// Settle waits for the uploads a rename or a delete of p waits for, for a
+// caller that has to answer by a time. The error is *Uploading when ctx ended
+// first, or that somebody else has p, or to when that is a name, locked.
+func (f *FS) Settle(ctx context.Context, p, to string) error {
+	p = normalize(p)
+	if f.littered(p) != nil {
+		return nil
+	}
+	if to != "" {
+		for q, what := range map[string]string{p: "renamed", normalize(to): "replaced"} {
+			if err := f.locks.guard(context.WithoutCancel(ctx), q, what); err != nil {
+				return err
+			}
+		}
+	}
+	return f.finish(ctx, p, true)
+}
+
+// Arrive uploads what the file at p still has to, and answers whether it is on
+// the server.
+func (f *FS) Arrive(ctx context.Context, p string) error {
+	p = normalize(p)
+	f.openMu.Lock()
+	c := f.current[p]
+	f.openMu.Unlock()
+	if c != nil {
+		done := c.ends()
+		c.wr.Lock()
+		err := c.save(ctx)
+		c.wr.Unlock()
+		done()
+		if err != nil {
+			return err
+		}
+	}
+	remote, _ := f.remoteOf(p) // and not what a listing said a moment ago
+	_, err := f.cfg.Client.StatPath(ctx, remote)
+	return err
+}
+
+// Tell has the person at this computer read the text server.mount.<code>.
+func (f *FS) Tell(code string, vars srvtext.Vars) {
+	f.notice(srvtext.Text(f.cfg.Lang, "server.mount."+code, vars))
+}
+
 // finish waits until the closed files its programs made for the document p are
 // on the server.
 //
@@ -747,31 +919,45 @@ func (f *FS) hold(p string) (held []*content, release func()) {
 // that takes, and the server joins the steps of a save only when they come
 // within two minutes (protocolsync.ReplaceWindow). The caller does not hold
 // moving.
-func (f *FS) finish(p string) {
+//
+// own: also for the uploads of p and of what is in it. An error is ctx's end,
+// and the uploads go on.
+func (f *FS) finish(ctx context.Context, p string, own bool) error {
 	f.openMu.Lock()
-	var beside []*content
+	var uploads []*content
 	for c := range f.open {
 		c.mu.Lock()
-		if c.ending > 0 && c.path != p && path.Dir(c.path) == path.Dir(p) && f.ledger.madeFor(c.path, p) {
-			beside = append(beside, c)
+		beside := c.path != p && path.Dir(c.path) == path.Dir(p) && f.ledger.madeFor(c.path, p)
+		if c.ending > 0 && (beside || (own && within(c.path, p))) {
+			uploads = append(uploads, c)
 		}
 		c.mu.Unlock()
 	}
 	f.openMu.Unlock()
-	for _, c := range beside {
+	for _, c := range uploads {
+		stop := context.AfterFunc(ctx, func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.ended.Broadcast()
+		})
 		c.mu.Lock()
-		for c.ending > 0 {
+		for c.ending > 0 && ctx.Err() == nil {
 			c.ended.Wait()
 		}
+		late, at := c.ending > 0, c.path
 		c.mu.Unlock()
+		stop()
+		if late {
+			return &Uploading{at}
+		}
 	}
+	return nil
 }
 
 // forgetOpen is a delete: the open files keep what they have and are never
 // saved again.
 func (f *FS) forgetOpen(held []*content) {
 	f.openMu.Lock()
-	defer f.openMu.Unlock()
 	for _, c := range held {
 		c.mu.Lock()
 		c.gone = true
@@ -780,23 +966,54 @@ func (f *FS) forgetOpen(held []*content) {
 		}
 		c.mu.Unlock()
 	}
+	f.openMu.Unlock()
+	for _, c := range held {
+		c.unrecord()
+	}
 }
 
 // moveOpen is a rename: the open files go on under the new name.
 func (f *FS) moveOpen(from, to string) {
 	from, to = normalize(from), normalize(to)
+	f.moveIDs(from, to)
+	var renamed []*content
+	defer func() {
+		for _, c := range renamed {
+			c.moved()
+		}
+	}()
 	f.openMu.Lock()
 	defer f.openMu.Unlock()
 	for c := range f.open {
 		c.mu.Lock()
 		if within(c.path, from) && !c.gone {
 			was := c.path
-			c.path = normalize(to + strings.TrimPrefix(was, from))
+			c.path, c.meant = normalize(to+strings.TrimPrefix(was, from)), ""
+			renamed = append(renamed, c)
 			if f.current[was] == c {
 				delete(f.current, was)
 				f.current[c.path] = c
 			}
 		}
 		c.mu.Unlock()
+	}
+}
+
+// moveIDs has the server's records of from and what is under it go by to, or
+// forgets them when that is "".
+func (f *FS) moveIDs(from, to string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	moved := map[string]int64{}
+	for p, id := range f.ids {
+		if within(p, from) {
+			delete(f.ids, p)
+			if to != "" {
+				moved[normalize(to+strings.TrimPrefix(p, from))] = id
+			}
+		}
+	}
+	for p, id := range moved {
+		f.ids[p] = id
 	}
 }

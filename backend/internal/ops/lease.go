@@ -51,6 +51,13 @@ const (
 // before it: the server's earlier deaths under it count no more.
 const progressed = `, crashes=0, furthest=0`
 
+// markedAt is progressed for a job that says how far it is, given three times:
+// only further than before counts.
+//
+// ⚠ crashes first: MySQL reads a column assigned earlier in the same statement
+// as what it was just given.
+const markedAt = `crashes=CASE WHEN furthest < ? THEN 0 ELSE crashes END, furthest=CASE WHEN furthest < ? THEN ? ELSE furthest END`
+
 // released goes into a write that takes the row out of the job's hands.
 const released = `, owner='', lease_until=NULL`
 
@@ -284,9 +291,7 @@ func (s *Service) renew(ctx context.Context, h *hold, seen *int64) (bool, error)
 	if further {
 		set += progressed
 	} else if mark > 0 {
-		// ⚠ crashes first: MySQL reads a column assigned earlier in the same
-		// statement as what it was just given.
-		set += `, crashes=CASE WHEN furthest < ? THEN 0 ELSE crashes END, furthest=CASE WHEN furthest < ? THEN ? ELSE furthest END`
+		set += `, ` + markedAt
 		args = append(args, mark, mark, mark)
 	}
 	args = append(args, h.id, h.token)
@@ -456,6 +461,7 @@ func (s *Service) runReclaimer(ctx context.Context, stop <-chan struct{}, began 
 			s.resumeTrashEmpties(ctx)
 			s.resumeThumbRepairs(ctx)
 			s.resumeWaitingImports(ctx)
+			s.resumeRewinds(ctx)
 		}
 		_ = s.takeUp(ctx, s.lapsed())
 	}
@@ -481,7 +487,7 @@ func (s *Service) startAgain(ctx context.Context, id int64, kind string) {
 	switch {
 	case finishesOnceStarted(kind):
 		s.pokeFinishing()
-	case kind == OpTrashEmpty, kind == OpThumbRepair, kind == OpImport:
+	case kind == OpTrashEmpty, kind == OpThumbRepair, kind == OpImport, isRewind(kind):
 		op, err := s.Get(ctx, id)
 		if err != nil {
 			slog.Warn("ops: read a job to carry on", slog.Int64("op", id), slog.String("err", err.Error()))
@@ -493,6 +499,8 @@ func (s *Service) startAgain(ctx context.Context, id int64, kind string) {
 			s.startThumbRepair(op)
 		} else if kind == OpImport && s.imports.importer != nil {
 			s.startImport(op)
+		} else if isRewind(kind) && s.rewinds.rewinder != nil {
+			s.startRewind(op)
 		}
 	case kind == OpArchiveCreate, kind == OpArchiveExtract:
 		s.pokeArchive()
@@ -575,7 +583,7 @@ func (s *Service) reclaim(ctx context.Context, gone string) ([]orphan, error) {
 		s.pokeOthers(true)
 		s.pokeOthers(false)
 		switch {
-		case o.kind == OpImport:
+		case o.kind == OpImport, isRewind(o.kind):
 			// Beside the queue's start: it may ask the source's server to take a
 			// password back.
 			s.bg.Add(1)
@@ -624,7 +632,7 @@ func (s *Service) afterCrash(ctx context.Context, o orphan) (set string, args []
 // its own that says how its run ended, and a run that waited beside it could be
 // started a second time.
 func ownButton(kind string) bool {
-	return kind == OpTrashEmpty || kind == OpThumbRepair || kind == OpImport
+	return kind == OpTrashEmpty || kind == OpThumbRepair || kind == OpImport || isRewind(kind)
 }
 
 // noteCancelled is for a job that was cancelled while it ran, whose server went

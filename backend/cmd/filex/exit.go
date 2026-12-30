@@ -13,9 +13,15 @@ import "errors"
 // lock.go) — the desktop app, or a second copy of it, is syncing that folder.
 // The other pairs did run. `--watch` never exits with it: it waits for the
 // lock instead.
+//
+// exitMountPending and exitMountStuck are `filex mount status`: something that
+// was written is not on the server yet, or will not get there before somebody
+// decides about it.
 const (
-	exitSignedOut = 3
-	exitPairBusy  = 4
+	exitSignedOut    = 3
+	exitPairBusy     = 4
+	exitMountPending = 8
+	exitMountStuck   = 9
 )
 
 // exitError carries a process exit status alongside the error main prints.

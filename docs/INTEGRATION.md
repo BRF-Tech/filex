@@ -958,6 +958,25 @@ online: (at) => shell.serverIsBack(at),
 
 The listing is drawn read only, under a line that says the server is away.
 
+A host that can also change those folders by itself gives two more:
+
+```js
+// One change on this computer, sent when the server is back:
+//   { op: 'mkdir', path } | { op: 'add', path }   with the File beside it
+//   { op: 'move', path, to } | { op: 'remove', path } | { op: 'dismiss', pair, seq? }
+// Answers { ok: true } or { ok: false, code }; the explorer has the sentences
+// for the codes of `filex sync do` (docs/SYNC.md).
+offlineDo: (op, file) => shell.offlineDo(op, file),
+// What waits: { items: [{ pair, path, kind, from?, name?, dir, since?, problem?, seq? }], total, paused }.
+// `everything` is true while the server is away; else only what the host knows
+// without reading the folders. Poke `onChange` when the answer may differ.
+offlinePending: (everything) => shell.offlinePending(everything),
+```
+
+*New folder*, *Upload*, *Rename*, *Move to…* and *Delete* then stay available in a
+folder whose `offline` answer says `whole` and `can_write: true`. Without
+`offlineDo` nothing of it is offered.
+
 **Encrypted rows.** `prepare` and `start` are never called for a file of an
 end-to-end encrypted folder or a vault, nor for the encrypted folder itself,
 wherever the row is listed (its folder, a ⌘K result, Recent, Starred, a tag, a
@@ -1393,6 +1412,12 @@ ends. The hook itself must not be `async`: it answers at once. Never asked in an
 encrypted folder or a vault, nor for a dropped tree with a folder that lands in
 one. The whole contract:
 [API.md](API.md#download-share-and-back-for-a-host).
+
+**A word before an upload.** Since 0.76. A host that knows where a file comes from can stop it before it is stored for everybody to
+read: `config.confirmUpload: (files) => boolean | Promise<boolean>` is asked before files a
+person dropped or picked go into a folder that is not encrypted. `false`, or a rejection, and
+nothing is sent. The desktop app asks the person there, when the files come from an encrypted
+folder it shows as a drive.
 
 **A Back button.** Ask the explorer, do not read its screen:
 

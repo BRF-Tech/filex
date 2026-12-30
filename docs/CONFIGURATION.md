@@ -142,13 +142,13 @@ the `FILEX_FILE_CHECK*` family,
 and `FILEX_THUMBS_FOLDER_PREVIEWS` thumbnail settings, the `FILEX_USAGE_*`
 family, `FILEX_SEARCH_CONTENT`, `FILEX_SEARCH_PDF_OCR`, `FILEX_SEARCH_CONTENT_MAX`,
 `FILEX_SEARCH_MEMORY_PERCENT`, `FILEX_SEARCH_AUTO_REBUILD`, `FILEX_FTPS_ALLOW_PLAIN`,
-`FILEX_IMPORT_ENABLED`, `FILEX_IMPORT_ALLOW_PRIVATE` and
+`FILEX_IMPORT_ENABLED`, `FILEX_IMPORT_ALLOW_PRIVATE`, `FILEX_RULES_ENABLED` and
 `FILEX_SEARCH_EXTRACT_MEMORY_MB` (edited on
 **Admin → Settings → General**), and the server defaults edited on the admin
 panel: `FILEX_DEFAULT_LOCALE`, `FILEX_SYNC_INTERVAL`,
 `FILEX_UPLOAD_STAGING_TTL`, `FILEX_CACHE_MAX_BYTES`,
 `FILEX_THUMBS_SWEEP_INTERVAL`, `FILEX_FILE_LOCKS`,
-`FILEX_FILE_LOCKS_PER_USER` (**Admin → Settings → General**),
+`FILEX_FILE_LOCKS_PER_USER`, `FILEX_FILE_LOCKS_RELEASE_SECONDS` (**Admin → Settings → General**),
 `FILEX_VERSIONS_ON_OVERWRITE` (**Protection**), `FILEX_APP_PLUGIN_MAX_*_MB`,
 `FILEX_PLUGIN_REQUEST_TTL_DAYS`, `FILEX_COEDIT_MAX_MEMBERS`,
 `FILEX_COEDIT_UNSAVED_DAYS`, the five `FILEX_MEDIA_*` stream limits
@@ -793,9 +793,9 @@ next). Nothing to switch on: it is on by default.
 | **What counts** | A wrong password, and a wrong second-factor code. Not: the form asking for the code, a right password on a disabled account, an API token (not a password). |
 | **What resets** | A success resets the *account's* counter - never the address's, so one valid login between guesses cannot launder a spray. A protocol's cached credential and an API token do not reset it either (a busy client would wipe the counter with every request). |
 
-![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.493d578fad0e.png)
+![The sign-in form after a wrong password: how many tries are left](https://filex.sh/shots/loginsecurity/login-remaining-1440.c00a98fe9ec5.png)
 
-![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.e5909c412713.png)
+![The sign-in form on a locked account: the lock counted down on its button](https://filex.sh/shots/loginsecurity/login-locked-1440.48bebf57190f.png)
 
 **The IP allow-list** (`login.ip_allowlist`) is the way back in. An address on it is
 exempt from the per-address limit, and may sign in to **any** locked account (the
@@ -860,7 +860,7 @@ instance within a minute. A database read that fails keeps the last value known
 (the default when there is none). A `login.*` key written through the generic
 settings API reaches the running limit the same way.
 
-![Admin → Sign-in security: the limit, allowed addresses, trusted proxies, the locks and the sign-in trail](https://filex.sh/shots/loginsecurity/login-security-page-1440.9fc91bc4549b.png)
+![Admin → Sign-in security: the limit, allowed addresses, trusted proxies, the locks and the sign-in trail](https://filex.sh/shots/loginsecurity/login-security-page-1440.6d9e0f0ad594.png)
 
 | Key | Default | Range |
 |---|---|---|
@@ -893,6 +893,17 @@ People bring the files of their own Nextcloud account themselves
 | `FILEX_IMPORT_ALLOW_PRIVATE` | `false` | [**Seed**](#variables-that-seed-a-stored-setting) of `import.allow_private`. `true` lets an import reach a Nextcloud on the internal network, and accepts plain http for **every** address, public ones included. ⚠ Anybody who may import can then have the server open an internal address they choose. |
 
 In `config.yaml`: `import: { enabled: true, allow_private: false }`.
+
+## Rules
+
+What people let filex do with files by itself ([RULES.md](RULES.md)). The setting is on
+**Admin → Settings → General** and applies at once.
+
+| Variable | Default | |
+|---|---|---|
+| `FILEX_RULES_ENABLED` | `true` | [**Seed**](#variables-that-seed-a-stored-setting) of `rules.enabled`. `false`: nobody can make a rule and none runs. |
+
+In `config.yaml`: `rules: { enabled: true }`.
 
 ---
 
@@ -1449,7 +1460,10 @@ instead of failing the whole request, is in
 attempt entirely; `FILEX_VERSIONS_FAIL_OPEN=1` still attempts it and still
 records one when it succeeds. Note also that `versions.keep_n = 0` does **not**
 disable versioning - `0` means "unlimited", and the snapshot path falls back to
-its built-in retention default.
+its built-in retention default. Versions use additional disk space, and while
+the [protection period](TRASH-VERSIONING.md#the-protection-period) is on (30
+days by default, set in the panel, no variable) more of them are kept for files
+that change often.
 
 In `config.yaml`: `versions_on_overwrite: false` and `versions_fail_open: true`,
 both top-level alongside `upload:` / `cache:`.
@@ -1467,6 +1481,7 @@ should be able to make one.
 |---|---|---|
 | `FILEX_FILE_LOCKS` | `1` | [**Seed**](#variables-that-seed-a-stored-setting) of `file_locks.enabled` (**Admin → Settings → General**; applies at the next start). Clients may take a lock on a document they open for editing, and the explorer shows who has one open ([API.md](API.md#file-locks)). `0` switches that off: the endpoints answer `501` and clients open files without asking. WebDAV's own locks stay, they are part of the protocol. ⚠ Several filex processes on one database need clocks that agree (NTP): a lock lasts three minutes and is renewed every minute, so a clock two minutes ahead ends the locks of the others early. |
 | `FILEX_FILE_LOCKS_PER_USER` | `500` | [**Seed**](#variables-that-seed-a-stored-setting) of `file_locks.per_user` (10-10000, **Admin → Settings → General**; applies at the next start): how many files one account may hold locked at a time, WebDAV included. |
+| `FILEX_FILE_LOCKS_RELEASE_SECONDS` | `30` | [**Seed**](#variables-that-seed-a-stored-setting) of `file_locks.release_seconds` (5-600, **Admin → Settings → General**; applies at the next start): how long a mounted drive keeps the lock on a document after the last program closed it. Office closes a document and opens it again while it saves; with a very short time somebody else can take the lock in between. WebDAV programs give their locks back themselves. |
 | `FILEX_E2E_VAULT` | `0` | Turns the vault on: the API under `/api/files/e2e/vault` ([BACKEND.md](BACKEND.md#vault-encryption-level-3)), `e2e_vault: true` in `GET /api/files/capabilities` (a client offers level 3 only then), and the rule that inside a vault folder only that API writes - every other door (the explorer, the queue, the agent API and MCP, archives, apps, the document server's save, WebDAV, S3, SFTP, FTPS, NFS) is refused there. Off, every vault route answers `404 VAULT_DISABLED`, the capability is `false`, and the doors do not look for vaults: a vault made while it was on is then an ordinary encrypted folder to them, so do not turn it off on an instance whose people use vaults. |
 
 In `config.yaml`: `e2e_vault: true`, top-level. The vault's write lock lives in
@@ -2108,6 +2123,7 @@ automatically, is in [UPDATES.md](./UPDATES.md).
 | `FILEX_UPDATE_WINDOW` | - | Daily maintenance window for automatic upgrades, e.g. `03:00-05:00` (server local time). Empty = any time. |
 | `FILEX_UPDATE_INTERVAL` | `24h` | Time between checks. Anything under `1h` is raised to `1h`. |
 | `FILEX_UPDATE_PRE_COMMAND` | - | Shell command run immediately before a self-upgrade (database dump for postgres/mysql). **A non-zero exit aborts the upgrade.** sqlite is snapshotted by filex itself with `VACUUM INTO`. |
+| `FILEX_UPDATE_KEEP_BACKUPS` | `0` | How many copies of the replaced binary (`filex.bak-<version>`) stay beside it after a self-upgrade that succeeded, the newest first. The one just made always stays; `0` keeps them all ([UPDATES.md](./UPDATES.md#how-many-copies-are-kept)). |
 | `FILEX_INSTALL_MODE` | auto-detected | `binary`, `docker` or `package` (or the package manager by name: `homebrew`, `winget`, `snap`), when detection is wrong for your setup. Container installs never self-apply - the image layer is immutable, so a replaced binary reverts at the next `up`. Package-manager installs never self-apply either - the manager owns the binary and upgrades it ([UPDATES.md](./UPDATES.md#package-manager-installs)). |
 | `FILEX_SYSTEMD_UNIT` | auto-detected | The unit `systemctl restart` is run against after a self-upgrade, e.g. `filex.service`. Consulted only when the process runs under systemd; left unset, the unit is read from `/proc/self/cgroup`. Set it when that detection names the wrong unit. |
 

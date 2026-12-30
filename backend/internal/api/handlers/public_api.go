@@ -64,6 +64,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
+	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/share"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/templates"
@@ -847,6 +848,13 @@ func (h *PublicAPI) enqueueAsCreator(w http.ResponseWriter, r *http.Request, sh 
 	if !aclAllowForPluginAs(r.Context(), h.Apps.ACL, h.Store, creator, storageID, rel, need, p.Row.ID) {
 		h.jobRefused(w, http.StatusForbidden, "no_access")
 		return
+	}
+	// A new version of the document is a change to it, as authorise asks.
+	if mode == "version" {
+		if st, err := h.Store.GetStorage(r.Context(), storageID); err != nil || st == nil || !h.Apps.actorMay(r.Context(), creator, st, rel, perm.FilesModify) {
+			h.jobRefused(w, http.StatusForbidden, "no_access")
+			return
+		}
 	}
 	// A result that lands as a new file beside the anchor carries what the
 	// anchor holds: as the creator, what authorise asks (downloadLift at the

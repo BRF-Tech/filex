@@ -19,7 +19,7 @@ import net from 'node:net';
 
 import { test, expect, type Page } from '@playwright/test';
 import { apiLogin, loginAs } from '../helpers/auth';
-import { pickOption } from '../helpers/choiceSelect';
+import { pickDriver } from '../helpers/storageForm';
 
 const STAMP = Date.now();
 const TR_ADMIN = `dead-store-${STAMP}@example.com`;
@@ -35,7 +35,7 @@ async function deadPort(): Promise<number> {
 
 async function openS3Form(page: Page, driverLabel: string, advanced: string) {
   await page.goto('/admin/storages/new');
-  await pickOption(page.getByLabel(driverLabel, { exact: true }), 's3');
+  await pickDriver(page, driverLabel, 's3');
   // The driver's own "Advanced settings": the scan card under it has one
   // too since 0.63.0 (the catalogue repair, task #383).
   await page.getByTestId('storage-driver-fields').getByRole('button', { name: new RegExp(advanced) }).click();

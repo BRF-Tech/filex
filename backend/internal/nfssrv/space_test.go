@@ -8,7 +8,6 @@ import (
 	nfs "github.com/willscott/go-nfs"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/diskfree"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
@@ -54,7 +53,7 @@ func spaceMount(t *testing.T, export *model.NFSExport, names ...string) (*fs, di
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
-	hash, err := authlocal.HashPassword("NfsPass!1")
+	hash, err := dbtest.HashPassword("NfsPass!1")
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

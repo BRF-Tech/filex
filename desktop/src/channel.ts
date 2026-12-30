@@ -232,7 +232,7 @@ export function otherCopyOf(
  * What cannot work there is left out of this copy instead of failing in it:
  *
  *   updating itself       the App Store does it (wireAutoUpdate);
- *   "Mount as a drive"    a sandboxed app may not run mount_webdav;
+ *   "Mount as a drive"    a sandboxed app may attach no volume (drive.ts);
  *   "Open with filex"     one opened file is reachable, the folder around it
  *                         is not, and an edit is written back through a second
  *                         file beside it (openwith.ts);

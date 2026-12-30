@@ -91,6 +91,13 @@ export function takeDrop(dt: DataTransfer | null | undefined): DropSource[] {
   return Array.from(dt.files ?? []).map((file) => ({ kind: 'file' as const, file }));
 }
 
+/** The drop as the files it was made of, a folder as one of them: only for a
+ *  host that asks where they lie on its computer, never to be sent. Like
+ *  `takeDrop`, in the drop handler's own turn. */
+export function droppedAsOne(dt: DataTransfer | null | undefined): File[] {
+  return Array.from(dt?.files ?? []);
+}
+
 function fileOf(entry: DropEntry): Promise<File> {
   return new Promise((resolve, reject) => {
     if (typeof entry.file !== 'function') {

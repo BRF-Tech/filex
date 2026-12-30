@@ -44,8 +44,10 @@ export interface Answer {
 /** The staged upload's five calls, and the op tray (docs/UPLOADS.md). */
 export interface StagedTransport {
   begin(body: Record<string, unknown>): Promise<Answer>;
-  /** One part: bytes `start` up to (not including) `end` of `total`. */
-  put(id: string, start: number, end: number, total: number, body: Uint8Array): Promise<Answer>;
+  /** One part: bytes `start` up to (not including) `end` of `total`, and what
+   *  they are declared to be (`digestOf`). A part that arrives damaged is
+   *  answered 400, which is sent again (`transient`). */
+  put(id: string, start: number, end: number, total: number, body: Uint8Array, digest: string): Promise<Answer>;
   status(id: string): Promise<Answer>;
   commit(id: string): Promise<Answer>;
   abort(id: string): Promise<void>;
@@ -82,7 +84,7 @@ function num(json: unknown, ...names: string[]): number | null {
 
 /** What a refusal says: the server's own words when it sent some. */
 function refusal(what: string, a: Answer): string {
-  const said = field(a.json, 'error', 'message');
+  const said = field(a.json, 'message', 'error');
   return `${what}: ${typeof said === 'string' && said ? said : 'server said ' + a.status}`;
 }
 
@@ -105,6 +107,16 @@ export interface UploadSource {
   /** Bytes `start` up to (not including) `end`. */
   read(start: number, end: number): Promise<Uint8Array>;
   verify?(): Promise<void>;
+}
+
+/**
+ * What an upload declares about its bytes; the server refuses others. Web
+ * Crypto and not createHash: this is the app's main process, and hashing a
+ * part there would hold every window up.
+ */
+export async function digestOf(bytes: Uint8Array): Promise<string> {
+  const sum = await crypto.webcrypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
+  return 'sha256:' + Buffer.from(sum).toString('hex');
 }
 
 /** Bytes already in hand, as a source. */
@@ -190,22 +202,39 @@ export async function uploadStaged(t: StagedTransport, o: UploadOptions): Promis
   const asError = (err: unknown) => (err instanceof Error ? err : new TransferError(String(err)));
   o.onProgress?.(offset, total);
 
+  // A part ready to send. The one after it is read and hashed while it
+  // travels, so the digest never holds the upload up; two in memory at most.
+  const getReady = (start: number) => {
+    const part = src
+      .read(start, Math.min(start + chunk, total))
+      .then(async (body) => ({ body, digest: await digestOf(body) }));
+    part.catch(() => undefined); // heard when its turn comes
+    return { start, part };
+  };
+  let ahead: ReturnType<typeof getReady> | null = null;
+
   while (offset < total) {
     const end = Math.min(offset + chunk, total);
+    if (ahead && ahead.start !== offset) {
+      await ahead.part.catch(() => undefined); // a source is read by one call at a time
+      ahead = null;
+    }
     // ⚠ Outside the try below: a source that refuses is not a dropped
     // connection, and is never retried.
     let body: Uint8Array;
+    let digest: string;
     try {
-      body = await src.read(offset, end);
+      ({ body, digest } = await (ahead ?? getReady(offset)).part);
     } catch (err) {
       return giveUp(asError(err));
     }
     if (body.byteLength !== end - offset) {
       return giveUp(new TransferError(`the file gave ${body.byteLength} bytes for a part of ${end - offset}`));
     }
+    ahead = end < total ? getReady(end) : null;
     let answer: Answer | null = null;
     try {
-      answer = await t.put(id, offset, end, total, body);
+      answer = await t.put(id, offset, end, total, body, digest);
     } catch {
       answer = null; // the connection: the part may or may not have landed
     }

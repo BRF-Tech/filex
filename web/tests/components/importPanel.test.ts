@@ -53,6 +53,19 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe('ImportPanel', () => {
+  it.each([
+    ['en', en],
+    ['tr', tr],
+  ] as const)('sends people from other services to the guides (%s)', async (locale, words) => {
+    const { w } = setup({ 'GET /imports': state() }, locale);
+    await flushPromises();
+    const link = w.get(id('import-guides'));
+    expect(link.text()).toBe(words['imports.elsewhereLink']);
+    expect(link.attributes()).toMatchObject({ href: 'https://docs.filex.sh/MIGRATE', target: '_blank', rel: 'noopener noreferrer' });
+    expect(w.text()).toContain(words['imports.elsewhere']);
+    w.unmount();
+  });
+
   it('signs in at the other server, asks once at a time, and starts with what is on screen', async () => {
     let asked = 0;
     const started = { import: job({ running: true, status: 'pending' }), op: { id: 31, op_type: 'import', status: 'pending' } };

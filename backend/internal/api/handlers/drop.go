@@ -20,11 +20,13 @@ import (
 	"github.com/brf-tech/filex/backend/internal/captcha"
 	"github.com/brf-tech/filex/backend/internal/clientip"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/mailer"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
+	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/realtime"
@@ -330,6 +332,7 @@ var dropRefusalText = map[string]string{
 	"exceeds_remaining":   "server.public.drop_err_too_many",
 	"file_too_large":      "server.public.drop_err_large_any",
 	"ext_not_allowed":     "server.public.drop_err_ext_any",
+	"file_not_allowed":    "server.public.drop_err_not_allowed",
 	"storage_error":       "server.public.drop_err_storage",
 	"storage_unavailable": "server.public.drop_err_storage",
 	"quota_exceeded":      "server.public.drop_err_quota",
@@ -341,6 +344,9 @@ var dropRefusalText = map[string]string{
 	// A key file or `.fxe` the link creator may not create (refusesE2E): to
 	// the visitor, a file the link does not take.
 	"e2e_not_allowed": "server.public.drop_err_ext_any",
+	// Bytes that are not the ones the page declared (upload_checksum.go).
+	"checksum_mismatch": "server.error.checksum_mismatch",
+	"checksum_invalid":  "server.error.checksum_invalid",
 }
 
 // refuse answers a refused upload: the code a script can branch on, and the
@@ -367,6 +373,20 @@ func (h *Drop) refuse(w http.ResponseWriter, r *http.Request, status int, body m
 		body["message"] = srvtext.Text(lang, key, nil)
 	}
 	writeJSON(w, status, body)
+}
+
+// refuseChecksum is the package's refuseChecksum in the shape this page reads.
+func (h *Drop) refuseChecksum(w http.ResponseWriter, r *http.Request, status int, err error) bool {
+	var mismatch *filesum.MismatchError
+	switch {
+	case errors.As(err, &mismatch):
+		h.refuse(w, r, status, map[string]any{"error": "checksum_mismatch", "code": codeChecksumMismatch})
+	case errors.Is(err, filesum.ErrBadDeclared):
+		h.refuse(w, r, http.StatusBadRequest, map[string]any{"error": "checksum_invalid", "code": codeChecksumInvalid})
+	default:
+		return false
+	}
+	return true
 }
 
 // refuseOverCap answers an upload the link's total cap has no room for:
@@ -457,6 +477,12 @@ func (h *Drop) handleDrop(w http.ResponseWriter, r *http.Request, tok string) {
 	// Who may encrypt, for the link creator — before the submission folder or
 	// a byte is written (e2e_policy_gate.go).
 	if h.refusesE2E(w, r, l.sh, l.st, subRel, names) {
+		return
+	}
+	if _, err := verifyDeclaredParts(r.MultipartForm, files); err != nil {
+		if !h.refuseChecksum(w, r, http.StatusUnprocessableEntity, err) {
+			h.failWrite(w, r, err, "checksum", nil, "", 0)
+		}
 		return
 	}
 	h.deliverDrop(w, r, l, sub, subRel, uploaderName, r.FormValue("note"), len(files),
@@ -614,6 +640,11 @@ func (h *Drop) checkDropFiles(w http.ResponseWriter, r *http.Request, l *dropLin
 		return nil, false
 	}
 	maxBytes := int64(ds.MaxFileSizeMB) << 20
+	// The creator's own role: a file type it blocks, or a name or a folder
+	// part it adds nothing to. Asked where the file lands, in a submission
+	// folder of its own.
+	creator := linkCreatorSetOn(r.Context(), h.ACL, h.Store, l.sh, l.st)
+	_, subRel := h.submissionFolder(r.Context(), l, "")
 	for i := range names {
 		if sizes[i] > maxBytes {
 			h.refuse(w, r, http.StatusRequestEntityTooLarge, map[string]any{"error": "file_too_large", "max_file_size_mb": ds.MaxFileSizeMB})
@@ -623,10 +654,16 @@ func (h *Drop) checkDropFiles(w http.ResponseWriter, r *http.Request, l *dropLin
 			h.refuse(w, r, http.StatusUnsupportedMediaType, map[string]any{"error": "ext_not_allowed", "allowed_ext": ds.AllowedExt})
 			return nil, false
 		}
-		// The creator's own role may block the type outright (blocked
-		// extensions): the file lands in their storage as their file.
-		if ext := linkCreatorBlocksName(r.Context(), h.ACL, h.Store, l.sh, l.st, path.Join(l.node.Path, names[i])); ext != "" {
+		if creator == nil {
+			continue
+		}
+		at := path.Join(subRel, names[i])
+		if ext := creator.BlockedExtension(at); ext != "" {
 			h.refuse(w, r, http.StatusUnsupportedMediaType, map[string]any{"error": "ext_not_allowed", "extension": ext})
+			return nil, false
+		}
+		if !creator.AllowsAt(at, perm.FilesCreate) {
+			h.refuse(w, r, http.StatusForbidden, map[string]any{"error": "file_not_allowed"})
 			return nil, false
 		}
 	}
@@ -1001,7 +1038,7 @@ func dropScriptStrings(t map[string]string) map[string]string {
 		"drop_err_too_many", "drop_err_too_large", "drop_err_ext",
 		"drop_err_ext_any", "drop_err_large_any",
 		"drop_err_bad_pin", "drop_err_expired", "drop_err_rate",
-		"drop_err_no_files", "drop_err_storage", "drop_err_quota",
+		"drop_err_no_files", "drop_err_not_allowed", "drop_err_storage", "drop_err_quota",
 		"drop_err_bad_name", "drop_err_file_name_long",
 		"drop_err_generic",
 	}
@@ -1260,7 +1297,7 @@ function fail(code, res){
   // storage_unavailable is deliberately NOT the generic "try again" line: the
   // link and the files are fine, the backing storage is down, and telling the
   // visitor that is the difference between waiting and retrying into a wall.
-  var m={ too_many_files:fill(pl('drop_err_too_many', CFG.maxFiles), {count: CFG.maxFiles}), file_too_large:fill(T.drop_err_large_any, {mb: CFG.maxFileSizeMB}), ext_not_allowed:T.drop_err_ext_any, bad_pin:T.drop_err_bad_pin, expired:T.drop_err_expired, rate_limited:T.drop_err_rate, no_files:T.drop_err_no_files, storage_unavailable:T.drop_err_storage, quota_exceeded:T.drop_err_quota, bad_name:T.drop_err_bad_name, file_name_too_long:T.drop_err_file_name_long };
+  var m={ too_many_files:fill(pl('drop_err_too_many', CFG.maxFiles), {count: CFG.maxFiles}), file_too_large:fill(T.drop_err_large_any, {mb: CFG.maxFileSizeMB}), ext_not_allowed:T.drop_err_ext_any, file_not_allowed:T.drop_err_not_allowed, bad_pin:T.drop_err_bad_pin, expired:T.drop_err_expired, rate_limited:T.drop_err_rate, no_files:T.drop_err_no_files, storage_unavailable:T.drop_err_storage, quota_exceeded:T.drop_err_quota, bad_name:T.drop_err_bad_name, file_name_too_long:T.drop_err_file_name_long };
   msg.className='msg err'; msg.textContent = (m[code]||T.drop_err_generic);
 }
 render();

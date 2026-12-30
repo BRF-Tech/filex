@@ -22,11 +22,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // storageRootFix is tenant alpha's member and a storage with RBAC on: a file
@@ -279,7 +279,7 @@ func TestStorageRootGrant_RefusedWhileRBACIsOff(t *testing.T) {
 func TestStorageRootGrant_AViewerAccountIsGivenViewerOnly(t *testing.T) {
 	pf := storageRootFix(t)
 	ctx := context.Background()
-	hash, err := local.HashPassword("ViewerPass!1")
+	hash, err := dbtest.HashPassword("ViewerPass!1")
 	require.NoError(t, err)
 	v, err := pf.Store.CreateUser(ctx, "viewer@example.com", hash, model.RoleViewer, "en", "UTC")
 	require.NoError(t, err)

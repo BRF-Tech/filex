@@ -290,6 +290,19 @@ func TestSay_AnEncryptionRequestAndBothOfItsAnswers(t *testing.T) {
 // server has only ciphertext. The sentence is still the server's; the name
 // stands in it as the lock word, and the row says where, so a browser with
 // the folder unlocked swaps the real name in (and composes nothing).
+func TestSay_ARulesNoticeCountsWhatItDidAndSaysWhyNot(t *testing.T) {
+	row := func(count, failed int) *model.Notification {
+		return sayRow("rule.notice", "rule.notice", "", map[string]any{"node": map[string]any{"path": "Gelen/a.pdf", "name": "a.pdf"},
+			"rule": "Faturalar", "count": count, "failed_count": failed, "reason_code": "file_rule_locked"})
+	}
+	assert.Equal(t, [2]string{"Faturalar: 3 files", "Gelen/a.pdf"}, sayTB("en", row(3, 0)))
+	en, tr := sayTB("en", row(3, 1)), sayTB("tr", row(0, 2))
+	assert.Equal(t, "Faturalar: 3 files done, 1 not", en[0])
+	assert.Contains(t, en[1], "Gelen/a.pdf: Somebody was working")
+	assert.Equal(t, "Faturalar: 2 dosyada iş yapılamadı", tr[0])
+	assert.Contains(t, tr[1], "kilitli")
+}
+
 func TestSay_AnEncryptedNameIsTheLockWordAndSaysWhereItStands(t *testing.T) {
 	const S = "cnCYVvOrMoH0uQKjxUUeYr9h7KREShFsI3Y"
 	const DIR = "CiGQLHEtou8eDKjFPpDgRJ_zFRPkQ-q1qiCsooM.U1LSU6ksO0TVNYdn3zrSjQ"

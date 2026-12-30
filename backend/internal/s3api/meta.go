@@ -2,6 +2,7 @@ package s3api
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -49,6 +50,15 @@ func parseAmzMtime(h http.Header) (time.Time, bool) {
 	if raw == "" {
 		return time.Time{}, false
 	}
+	// Digit by digit where it can be: a float64 holds today's seconds to some
+	// 200 ns, and a client that compares nanoseconds (rclone) would find every
+	// file changed.
+	if at, ok := exactSeconds(raw); ok {
+		if at.Unix() >= maxMtime || !at.After(time.Unix(0, 0)) {
+			return time.Time{}, false // see below
+		}
+		return at, true
+	}
 	secs, err := strconv.ParseFloat(raw, 64)
 	if err != nil || math.IsNaN(secs) || math.IsInf(secs, 0) {
 		return time.Time{}, false
@@ -56,11 +66,40 @@ func parseAmzMtime(h http.Header) (time.Time, bool) {
 	// A timestamp before the epoch or far in the future is a client bug, and
 	// writing it onto a file makes the file sort strangely for ever. Ignore it
 	// rather than persist it — the bytes are still correct.
-	if secs <= 0 || secs > 4102444800 { // 2100-01-01
+	if secs <= 0 || secs > maxMtime {
 		return time.Time{}, false
 	}
 	whole, frac := math.Modf(secs)
 	return time.Unix(int64(whole), int64(frac*float64(time.Second))).UTC(), true
+}
+
+// maxMtime is 2100-01-01.
+const maxMtime = 4102444800
+
+// exactSeconds reads "1786891763" and "1786891763.935762812".
+func exactSeconds(raw string) (time.Time, bool) {
+	whole, frac, _ := strings.Cut(raw, ".")
+	secs, err := strconv.ParseUint(whole, 10, 40)
+	if err != nil {
+		return time.Time{}, false
+	}
+	var nanos uint64
+	if frac != "" {
+		frac = (frac + "000000000")[:9]
+		if nanos, err = strconv.ParseUint(frac, 10, 32); err != nil {
+			return time.Time{}, false
+		}
+	}
+	return time.Unix(int64(secs), int64(nanos)).UTC(), true
+}
+
+// formatAmzMtime is t as rclone writes it: the fraction only when there is one.
+func formatAmzMtime(t time.Time) string {
+	s := strconv.FormatInt(t.Unix(), 10)
+	if n := t.Nanosecond(); n != 0 {
+		s += "." + strings.TrimRight(fmt.Sprintf("%09d", n), "0")
+	}
+	return s
 }
 
 // applyMtime carries a client-supplied modification time onto the stored file.
@@ -74,8 +113,13 @@ func parseAmzMtime(h http.Header) (time.Time, bool) {
 // would refuse a good upload; the visible cost is that the next sync run copies
 // the file again, which is a slow surface rather than a wrong one.
 func (h *Handler) applyMtime(ctx context.Context, drv storage.Driver, st *model.Storage, key string, hdr http.Header) time.Time {
-	mtime, ok := parseAmzMtime(hdr)
-	if !ok {
+	mtime, _ := parseAmzMtime(hdr)
+	return h.setMtime(ctx, drv, st, key, mtime)
+}
+
+// setMtime is applyMtime for a time that is already read; zero is none.
+func (h *Handler) setMtime(ctx context.Context, drv storage.Driver, st *model.Storage, key string, mtime time.Time) time.Time {
+	if mtime.IsZero() {
 		return time.Time{}
 	}
 	toucher, ok := drv.(storage.Toucher)
@@ -84,10 +128,9 @@ func (h *Handler) applyMtime(ctx context.Context, drv storage.Driver, st *model.
 			slog.String("driver", drv.Name()), slog.String("key", key))
 		return time.Time{}
 	}
-	if err := toucher.SetMtime(ctx, key, mtime); err != nil {
+	if err := h.sync().SetMtime(ctx, st, drv, toucher, key, mtime); err != nil {
 		slog.Debug("s3api: set mtime", slog.String("key", key), slog.Any("err", err))
 		return time.Time{}
 	}
-	h.sync().Touch(ctx, st, key, mtime)
 	return mtime
 }

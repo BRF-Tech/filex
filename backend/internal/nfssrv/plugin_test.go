@@ -31,7 +31,6 @@ import (
 	"github.com/go-git/go-billy/v5"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -95,7 +94,7 @@ func newPluginFSWithCaps(t *testing.T, caps plugin.Capabilities) (*fs, *testplug
 		t.Fatalf("new server: %v", err)
 	}
 
-	hash, err := authlocal.HashPassword("NfsPass!1")
+	hash, err := dbtest.HashPassword("NfsPass!1")
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

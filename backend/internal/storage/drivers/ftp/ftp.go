@@ -191,6 +191,9 @@ func isTransport(err error) bool {
 
 // List implements storage.Driver.
 func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	var entries []*goftp.Entry
 	err := d.run(ctx, true, func(c *goftp.ServerConn) error {
 		var err error
@@ -231,6 +234,9 @@ func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
 // MLST — supported by modern servers) and fall back to listing the parent
 // directory and matching the basename.
 func (d *Driver) Stat(ctx context.Context, p string) (storage.Object, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return storage.Object{}, err
+	}
 	var found *goftp.Entry
 	err := d.run(ctx, true, func(c *goftp.ServerConn) error {
 		abs := d.join(p)
@@ -308,6 +314,9 @@ func (rc *ftpReadCloser) Close() error {
 // driver lock until Close — keep reads short or buffer the body if
 // long-lived locks are a concern.
 func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	return d.retr(ctx, p, 0)
 }
 
@@ -321,6 +330,9 @@ func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
 // 550 → ErrNotFound instead of an empty transfer). Callers that know the
 // size should not ask for it; the download seeker never does.
 func (d *Driver) ReadRange(ctx context.Context, p string, off, length int64) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	if off < 0 {
 		return nil, fmt.Errorf("ftp: negative range offset %d", off)
 	}
@@ -381,6 +393,9 @@ func (d *Driver) mkdirAll(c *goftp.ServerConn, abs string) error {
 // Write implements storage.Writer. Not sent again once it reached the
 // server: r is the caller's stream (see run).
 func (d *Driver) Write(ctx context.Context, p string, r io.Reader, _ int64) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.run(ctx, false, func(c *goftp.ServerConn) error {
 		abs := d.join(p)
 		_ = d.mkdirAll(c, path.Dir(abs))
@@ -391,6 +406,9 @@ func (d *Driver) Write(ctx context.Context, p string, r io.Reader, _ int64) erro
 // Move implements storage.Mover via RNFR + RNTO (the library's Rename
 // wraps both commands).
 func (d *Driver) Move(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	return d.run(ctx, false, func(c *goftp.ServerConn) error {
 		b := d.join(dst)
 		_ = d.mkdirAll(c, path.Dir(b))
@@ -402,6 +420,9 @@ func (d *Driver) Move(ctx context.Context, src, dst string) error {
 // command, so we stream the file through the control host: download the
 // source on one data connection, upload to the destination on the next.
 func (d *Driver) Copy(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	return d.run(ctx, false, func(c *goftp.ServerConn) error {
 		resp, err := c.Retr(d.join(src))
 		if err != nil {
@@ -437,6 +458,9 @@ func (d *Driver) Copy(ctx context.Context, src, dst string) error {
 
 // Delete implements storage.Deleter — tries DELE first, falls back to RMD.
 func (d *Driver) Delete(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.run(ctx, false, func(c *goftp.ServerConn) error {
 		abs := d.join(p)
 		err := c.Delete(abs)
@@ -453,6 +477,9 @@ func (d *Driver) Delete(ctx context.Context, p string) error {
 
 // Mkdir implements storage.Mkdirer.
 func (d *Driver) Mkdir(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.run(ctx, true, func(c *goftp.ServerConn) error {
 		return d.mkdirAll(c, d.join(p))
 	})
@@ -475,6 +502,9 @@ func (d *Driver) Close() error {
 // ⚠ "A link" is an answer, "a folder" is not one: MLSD has no portable word for
 // a link, and servers list one to a folder as `type=dir`. ErrUnsupported then.
 func (d *Driver) IsLink(ctx context.Context, p string) (bool, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return false, err
+	}
 	link, folder, found := false, false, false
 	err := d.run(ctx, true, func(c *goftp.ServerConn) error {
 		abs := d.join(p)
@@ -503,5 +533,8 @@ func (d *Driver) IsLink(ctx context.Context, p string) (bool, error) {
 // RemoveEmptyDir implements storage.EmptyDirRemover (RMD, which refuses a
 // folder that holds anything).
 func (d *Driver) RemoveEmptyDir(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.run(ctx, false, func(c *goftp.ServerConn) error { return c.RemoveDir(d.join(p)) })
 }

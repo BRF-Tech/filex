@@ -18,13 +18,13 @@ import { loginAs } from '../helpers/auth';
 
 /** Every page an administrator of a single-tenant install is offered, by address. */
 const EVERY_PAGE = [
-  '/admin/explore', '/admin/files', '/admin/shares', '/admin/trash', '/admin/tagged', '/admin/duplicates', '/admin/search',
-  '/admin/storages', '/admin/connections', '/admin/sync', '/admin/replica', '/admin/usage',
+  '/admin/explore', '/admin/files', '/admin/shares', '/admin/trash', '/admin/tagged', '/admin/duplicates', '/admin/rules', '/admin/search',
+  '/admin/storages', '/admin/storage-space', '/admin/connections', '/admin/sync', '/admin/replica', '/admin/usage',
   '/admin/users', '/admin/groups', '/admin/roles', '/admin/grants',
   '/admin/auth-providers', '/admin/login-security', '/admin/bot-protection', '/admin/encryption', '/admin/protection', '/admin/api-mcp',
   '/admin/plugins', '/admin/external', '/admin/webhooks', '/admin/notifications', '/admin/ai-assistant', '/admin/ai-search',
   '/admin/settings', '/admin/tenancy', '/admin/branding', '/admin/templates', '/admin/appearance', '/admin/archives',
-  '/admin/queue', '/admin/tools', '/admin/audit', '/admin/file-activity', '/admin/doctor', '/admin/updates', '/admin/about',
+  '/admin/queue', '/admin/tools', '/admin/audit', '/admin/file-activity', '/admin/rewind', '/admin/doctor', '/admin/updates', '/admin/about',
 ];
 
 /** The four top entries, in the bar's order: the bar reads Dashboard, Files &

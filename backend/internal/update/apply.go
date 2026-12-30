@@ -31,6 +31,9 @@ var ErrNotSelfApplicable = errors.New("this install cannot upgrade itself (conta
 // generous ceiling that still refuses an endless stream.
 const maxBinaryBytes = 256 << 20
 
+// executable is the binary an update replaces; a test puts its own there.
+var executable = os.Executable
+
 // PreApply, when set, runs immediately before the binary is swapped — this is
 // where a database snapshot is taken. A non-nil error aborts the upgrade with
 // nothing changed, which is the point: no backup, no upgrade.
@@ -52,7 +55,10 @@ func (s *Service) SetPreApply(fn PreApply) { s.preApply = fn }
 //     truncated download, wrong architecture, or a corrupt archive
 //  5. PreApply hook (database snapshot)
 //  6. keep the old binary as filex.bak-<version>, then rename into place
-//  7. restart if a supervisor is detected; otherwise report "restart required"
+//  7. delete the oldest of those copies beyond Config.KeepBackups. Not
+//     earlier, and not when step 6 could not make this update's own copy: a
+//     failed update never costs a version to go back to
+//  8. restart if a supervisor is detected; otherwise report "restart required"
 //
 // Everything before step 6 is reversible by doing nothing.
 func (s *Service) Apply(ctx context.Context, target Release) error {
@@ -67,7 +73,7 @@ func (s *Service) Apply(ctx context.Context, target Release) error {
 		return fmt.Errorf("release %s asset has no sha256 - refusing to install unverified bytes", target.Version)
 	}
 
-	exePath, err := os.Executable()
+	exePath, err := executable()
 	if err != nil {
 		return fmt.Errorf("cannot locate running binary: %w", err)
 	}
@@ -104,13 +110,14 @@ func (s *Service) Apply(ctx context.Context, target Release) error {
 		}
 	}
 
-	backup := filepath.Join(dir, filepath.Base(exePath)+".bak-"+s.cfg.CurrentVersion)
-	if err := copyFile(exePath, backup); err != nil {
-		slog.Warn("could not keep a backup of the current binary", "err", err)
-	}
+	backup := exePath + backupInfix + s.cfg.CurrentVersion
+	kept := keepBinary(exePath, backup, s.RestartRequired())
 	if err := replaceBinary(tmp, exePath, s.cfg.CurrentVersion, runtime.GOOS); err != nil {
 		s.recordApplyError(err)
 		return fmt.Errorf("cannot replace binary (restore from %s if needed): %w", backup, err)
+	}
+	if kept {
+		s.keepBackups(exePath, backup)
 	}
 
 	s.mu.Lock()

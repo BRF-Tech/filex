@@ -174,6 +174,9 @@ func (d *Driver) unkey(k string) string {
 
 // List implements storage.Driver.
 func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	prefix := d.key(p)
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
@@ -241,6 +244,9 @@ func (d *Driver) List(ctx context.Context, p string) ([]storage.Object, error) {
 // reported exactly once, before any object under it, so a caller grouping by
 // parent never meets a child whose folder it has not seen.
 func (d *Driver) WalkTree(ctx context.Context, p string, fn func(storage.Object) error) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	prefix := d.key(p)
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
@@ -325,6 +331,9 @@ func (d *Driver) WalkTree(ctx context.Context, p string, fn func(storage.Object)
 // storage.ErrNotFound so the manager handler can surface it as a clean
 // 404 instead of a 500. Every other error keeps its original message.
 func (d *Driver) Stat(ctx context.Context, p string) (storage.Object, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return storage.Object{}, err
+	}
 	resp, err := d.client.HeadObject(ctx, &s3.HeadObjectInput{
 		Bucket: aws.String(d.bucket),
 		Key:    aws.String(d.key(p)),
@@ -396,6 +405,9 @@ func isS3NotFound(err error) bool {
 
 // Read implements storage.Driver.
 func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	resp, err := d.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(d.bucket),
 		Key:    aws.String(d.key(p)),
@@ -417,6 +429,9 @@ func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
 // RangeReader contract that is a short read, not a failure, so it maps to
 // an empty (EOF) reader.
 func (d *Driver) ReadRange(ctx context.Context, p string, off, length int64) (io.ReadCloser, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return nil, err
+	}
 	if off < 0 {
 		return nil, fmt.Errorf("s3: negative range offset %d", off)
 	}
@@ -489,6 +504,9 @@ func isS3RangeNotSatisfiable(err error) bool {
 // its client and then failed the whole object at completion with the backing
 // store's EntityTooLarge.
 func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.write(ctx, p, r, size, "")
 }
 
@@ -496,6 +514,9 @@ func (d *Driver) Write(ctx context.Context, p string, r io.Reader, size int64) e
 // FileX returns the type the client declared rather than one guessed from the
 // key. S3 keeps it on the object as Content-Type.
 func (d *Driver) WriteWithMime(ctx context.Context, p string, r io.Reader, size int64, mime string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	return d.write(ctx, p, r, size, mime)
 }
 
@@ -708,6 +729,9 @@ const emptyMarker = storage.EmptyMarker
 // under the prefix — S3 has no folders, so a single DeleteObject on the bare
 // prefix key would be a no-op and orphan the contents.
 func (d *Driver) Delete(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	tally := storage.TallyOf(ctx)
 	if d.isDir(ctx, p) {
 		keys, err := d.listKeysUnder(ctx, p)
@@ -742,6 +766,9 @@ func (d *Driver) Delete(ctx context.Context, p string) error {
 // the old single-object move 404'd on any folder (empty or not) — the S3
 // folder-delete/rename bug this method fixes.
 func (d *Driver) Move(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	if d.isDir(ctx, src) {
 		return d.copyDir(ctx, src, dst, true)
 	}
@@ -770,6 +797,9 @@ func (d *Driver) Move(ctx context.Context, src, dst string) error {
 // missing source maps to storage.ErrNotFound so a delete can treat it as
 // already-done rather than failing the whole batch.
 func (d *Driver) Copy(ctx context.Context, src, dst string) error {
+	if err := storage.StaysUnder(src, dst); err != nil {
+		return err
+	}
 	if d.isDir(ctx, src) {
 		return d.copyDir(ctx, src, dst, false)
 	}
@@ -930,6 +960,9 @@ func (d *Driver) listKeysUnder(ctx context.Context, p string) ([]string, error) 
 // object store (and shows as a directory) without any visible child. The
 // marker is filtered from listings and moved/removed with the folder.
 func (d *Driver) Mkdir(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	_, err := d.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(d.bucket),
 		Key:    aws.String(d.key(p) + "/" + emptyMarker),
@@ -940,6 +973,9 @@ func (d *Driver) Mkdir(ctx context.Context, p string) error {
 
 // PresignDownload implements storage.Presigner.
 func (d *Driver) PresignDownload(ctx context.Context, p string, ttl time.Duration) (string, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return "", err
+	}
 	return d.PresignDownloadAs(ctx, p, ttl, "")
 }
 
@@ -950,6 +986,9 @@ func (d *Driver) PresignDownload(ctx context.Context, p string, ttl time.Duratio
 // httpx.ContentDisposition: the real name in filename*, no bidi control -
 // and not whatever the browser makes of the URL's last segment (task #238).
 func (d *Driver) PresignDownloadAs(ctx context.Context, p string, ttl time.Duration, disposition string) (string, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return "", err
+	}
 	in := &s3.GetObjectInput{
 		Bucket: aws.String(d.bucket),
 		Key:    aws.String(d.key(p)),
@@ -967,6 +1006,9 @@ func (d *Driver) PresignDownloadAs(ctx context.Context, p string, ttl time.Durat
 // PresignUpload implements storage.Presigner — returns a single PUT URL.
 // For multipart, use InitMultipart instead.
 func (d *Driver) PresignUpload(ctx context.Context, p string, _ int64) (storage.PresignedUpload, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return storage.PresignedUpload{}, err
+	}
 	req, err := d.presigner.PresignPutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(d.bucket),
 		Key:    aws.String(d.key(p)),
@@ -986,6 +1028,9 @@ func (d *Driver) PresignUpload(ctx context.Context, p string, _ int64) (storage.
 // upload's commit), and the presigned browser upload that once read them was
 // removed in 0.54.
 func (d *Driver) InitMultipart(ctx context.Context, p string, _ int64, _ int) (string, []string, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return "", nil, err
+	}
 	resp, err := d.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
 		Bucket: aws.String(d.bucket),
 		Key:    aws.String(d.key(p)),
@@ -1002,6 +1047,9 @@ func (d *Driver) InitMultipart(ctx context.Context, p string, _ int64, _ int) (s
 // size is always known at this point (it comes from the staging manifest), so
 // the body goes out with a Content-Length instead of chunked.
 func (d *Driver) UploadPart(ctx context.Context, p, uploadID string, partNumber int, r io.Reader, size int64) (string, error) {
+	if err := storage.StaysUnder(p); err != nil {
+		return "", err
+	}
 	body, release, err := partBody(r, size)
 	if err != nil {
 		return "", err
@@ -1074,6 +1122,9 @@ func partBody(r io.Reader, size int64) (io.Reader, func(), error) {
 
 // CompleteMultipart implements storage.MultipartUploader.
 func (d *Driver) CompleteMultipart(ctx context.Context, p, uploadID string, parts []storage.PartCompletion) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	completed := make([]s3types.CompletedPart, len(parts))
 	for i, pp := range parts {
 		completed[i] = s3types.CompletedPart{
@@ -1092,6 +1143,9 @@ func (d *Driver) CompleteMultipart(ctx context.Context, p, uploadID string, part
 
 // AbortMultipart implements storage.MultipartUploader.
 func (d *Driver) AbortMultipart(ctx context.Context, p, uploadID string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	_, err := d.client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{
 		Bucket:   aws.String(d.bucket),
 		Key:      aws.String(d.key(p)),
@@ -1104,6 +1158,9 @@ func (d *Driver) AbortMultipart(ctx context.Context, p, uploadID string) error {
 // long as a key is below it, so an empty one is its own marker keys (Mkdir,
 // and the "name/" other programs write).
 func (d *Driver) RemoveEmptyDir(ctx context.Context, p string) error {
+	if err := storage.StaysUnder(p); err != nil {
+		return err
+	}
 	in, err := d.List(ctx, p)
 	if err != nil {
 		return err

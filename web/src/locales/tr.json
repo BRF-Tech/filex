@@ -124,6 +124,7 @@
     "dashboard": "Panel",
     "files": "Dosyalar",
     "storages": "Depolar",
+    "storageSpace": "Depolama alanı",
     "users": "Kullanıcılar",
     "external": "Dış servisler",
     "authProviders": "Kimlik sağlayıcılar",
@@ -131,11 +132,13 @@
     "grants": "Klasör erişimi",
     "audit": "Denetim kaydı",
     "fileActivity": "Dosya etkinliği",
+    "rewind": "Geçmişe dön",
     "sync": "Senkron çalışmaları",
     "shares": "Paylaşımlar",
     "trash": "Çöp kutusu",
     "search": "Arama indeksi",
     "duplicates": "Yinelenenler",
+    "rules": "Kurallar",
     "tagged": "Etiketli dosyalar",
     "replica": "Replikasyon",
     "queue": "Kuyruk",
@@ -192,8 +195,10 @@
       "trash": "Silinen dosyalar, saklama süresi dolana kadar",
       "tagged": "Dosyalara etikete göre göz atın",
       "duplicates": "Aynı boyut ve içerikteki kopyalar",
+      "rules": "Kişilerin kurallarının dosyalara ne yaptığı ve onaylar",
       "search": "Arama indeksini inceleyin, yeniden oluşturun",
       "storages": "filex'in sunduğu depolar",
+      "storageSpace": "Kotayı dolduranlar ve açık yüklemeler",
       "connections": "Bağlayın ya da S3, SFTP veya uygulamayla erişin",
       "sync": "Her deponun değişiklik taramaları",
       "replica": "Dosyaları kurala göre ikinci bir yere kopyalayın",
@@ -222,6 +227,7 @@
       "tools": "Bilerek başlattığınız bakım işleri",
       "audit": "Yönetim panelinde yapılan her değişiklik",
       "fileActivity": "Dosyalara her protokolden ne yapıldığı",
+      "rewind": "Dosyaları önceki bir ana döndürün",
       "updates": "Yeni sürümler ve güncelleme kuralı",
       "about": "Sürüm ve derleme bilgisi",
       "aiAssistant": "Gezgindeki asistan: sağlayıcı, model, sınırlar",
@@ -707,6 +713,11 @@
       "activeContentRisk": "Bu depoya yükleme yapabilen herkes S3 adresinde çalışan sayfalar yayımlar. Bu adres filex ile aynı sitedeyse (files.example.com'un yanında s3.example.com gibi), böyle bir sayfa filex'e giden çerezler yazabilir ve filex'in çerezlerini taşıyan aynı-site istekleri gönderebilir. S3 ağ geçidine kendine ait bir alan adı verin ve onu filex'in güvenilen kaynaklarına asla eklemeyin.",
       "activeContentLocked": "Bu deponun sayfalarının S3 adresinde çalışmasına yalnız platform işletmecisi izin verebilir."
     },
+    "protocolVersions": {
+      "label": "SFTP, FTPS ve NFS ile üzerine yazılan dosyaların sürümünü tut",
+      "hint": "Bu bağlantılardan biriyle bir dosyanın yerine yenisi yazılmadan önce eski içerik sürüm olarak tutulur. Web, uygulamalar, WebDAV ve S3 bunu zaten yapar. Varsayılan olarak kapalıdır: eşitleme araçları ve kameralar aynı dosyaları gün boyu yazar.",
+      "disk": "Sürümler ek disk alanı kullanır: her biri dosyanın bu depodaki tam bir kopyasıdır."
+    },
     "openFirstSignIn": {
       "title": "Her yeni hesaba açık",
       "body": "{count} depo, {providers} üzerinden ilk kez oturum açan her hesaba o hesabın rolünün yetkisiyle açık: öğe bazlı erişim denetimi kapalı.",
@@ -744,7 +755,8 @@
       "sendInvite": "Davet e-postası gönder",
       "source": "Kaynak",
       "groups": "Gruplar",
-      "tenant": "Kiracı"
+      "tenant": "Kiracı",
+      "twoFactor": "İki adımlı"
     },
     "roles": {
       "admin": "Yönetici",
@@ -836,6 +848,21 @@
     "groupRoleConfirm": "{name}, “{group}” grubu üzerinden “{role}” rolüne sahip. Burada seçilen yerleşik rol bunun yerine geçmez: kişiye özel bir rol verin ya da onu gruptan çıkarın. Yine de kaydedilsin mi?",
     "groupRoleStill": "Kaydedildi, ancak “{group}” grubundan gelen “{role}” rolü geçerli olmaya devam ediyor.",
     "allGroups": "Tüm gruplar",
+    "twoFactor": {
+      "on": "Açık",
+      "off": "Kapalı",
+      "required": "Zorunlu, kurulmamış",
+      "onTitle": "Parolayla her oturum açışta kimlik doğrulama uygulamasından bir kod da istenir.",
+      "offTitle": "Yalnız parolayla oturum açar. Özel bir rol iki adımlı doğrulamayı zorunlu tutabilir.",
+      "offSsoTitle": "SSO ile oturum açar: oradaki ikinci adım kimlik sağlayıcısına aittir, filex bunu göremez.",
+      "requiredTitle": "Bu hesabın rolü iki adımlı doğrulamayı zorunlu tutuyor. Kişi bir sonraki oturum açışında, başka bir şey yapabilmek için önce bunu kurmak zorunda.",
+      "any": "İki adımlı: tümü",
+      "filter": {
+        "on": "İki adımlı açık",
+        "off": "İki adımlı kapalı",
+        "required": "Zorunlu, kurulmamış"
+      }
+    },
     "filter": {
       "anyState": "Tüm hesaplar",
       "waiting": "Bekleyenler ({count})"
@@ -1004,9 +1031,13 @@
         "label": "Bir kişinin kilitli tutabileceği belge sayısı",
         "hint": "WebDAV üzerinden alınan kilitler de sayılır."
       },
+      "file_locks_release_seconds": {
+        "label": "Belgeyi serbest bırakma süresi",
+        "hint": "Son program belgeyi kapattıktan sonra bağlı sürücünün kilidi ne kadar tuttuğu. Programlar kaydederken belgeyi kapatıp yeniden açar; çok kısa bir süre, kaydın ortasında başkasının girmesine yol açabilir."
+      },
       "versions_on_overwrite": {
         "label": "Üzerine yazmadan önce sürüm tut",
-        "hint": "Bir yazma bir dosyanın yerine geçmeden önce eski içerik sürüm olarak tutulur. Kapalıyken üzerine yazma geri alınamaz; yalnızca kendi sürümlemesi yeten bir depo için kapatın."
+        "hint": "Bir yazma bir dosyanın yerine geçmeden önce eski içerik sürüm olarak tutulur. Sürümler ek disk alanı kullanır. Kapalıyken üzerine yazma geri alınamaz; yalnızca kendi sürümlemesi yeten bir depo için kapatın."
       },
       "apps_max_input_mb": {
         "label": "Bir uygulamanın okuyabileceği en büyük dosya",
@@ -1064,6 +1095,10 @@
         "label": "Varsayılan webhook'un dili",
         "hint": "Varsayılan webhook'a giden iletilerin yazıldığı dil.",
         "none": "Sunucunun varsayılan dili"
+      },
+      "rules_enabled": {
+        "label": "Kurallar",
+        "hint": "Kişiler, değiştirebildikleri klasörlerde filex'in dosyaları kendiliğinden etiketlemesini, kopyalamasını, taşımasını ya da çöpe atmasını isteyebilir. Dosyaları çöpe atan kural yönetici onayı ister. Kapalıyken hiçbir kural çalışmaz, kurallar durur."
       },
       "import_enabled": {
         "label": "Nextcloud'dan içe aktarma",
@@ -1593,6 +1628,7 @@
       "path": "Yol",
       "size": "Boyut",
       "protocol": "Protokol",
+      "client": "Program",
       "ip": "IP",
       "result": "Sonuç",
       "from": "Başlangıç",
@@ -1604,6 +1640,223 @@
     "any": "{field}: tümü",
     "exportCsv": "CSV olarak dışa aktar",
     "dropped": "Sunucu başladığından beri {count} satır kaydedilemedi: günlük dosya işlemlerinin gerisinde kaldı."
+  },
+  "rewind": {
+    "title": "Geçmişe dön",
+    "subtitle": "Bir depoyu ya da klasörü önceki bir andaki hâline döndürün. Önce önizlemeyi görürsünüz, siz başlatmadan hiçbir şey değişmez.",
+    "new": "Yeni geri dönüş",
+    "step": {
+      "1": "Seçin",
+      "2": "Önizlemeye bakın",
+      "3": "Geri dönün"
+    },
+    "storage": "Depo",
+    "pickStorage": "Depo seçin",
+    "folder": "Klasör",
+    "wholeStorage": "Deponun tamamı",
+    "chooseFolder": "Klasör seç",
+    "useWhole": "Deponun tamamını kullan",
+    "pickTitle": "Geçmişe dönecek klasör",
+    "moment": "Dönülecek an",
+    "date": "Tarih",
+    "time": "Saat",
+    "zone": "Saat dilimi",
+    "utc": "UTC olarak: {when}",
+    "utcEmpty": "Tarih ve saat girin ya da grafikte bir çubuğa basın.",
+    "clock": {
+      "skipped": "Saatler ileri alındığı için bu saat yaşanmadı. Değişiklikten sonraki ilk an kullanılır.",
+      "twice": "Saatler geri alındığı için bu saat iki kez yaşandı. İlki kullanılır."
+    },
+    "beforeRecord": "Değişiklik kaydı bu ana kadar uzanmıyor. Kayıt başlamadan önce değişen dosyalar \"Kesin değil\" olarak işaretlenir.",
+    "timeline": {
+      "title": "Zaman içindeki değişiklikler",
+      "spanLabel": "Gösterilen süre",
+      "span": "{count} gün",
+      "hint": "O değişikliklerden hemen öncesine dönmek için bir çubuğa basın.",
+      "nothing": "değişiklik yok",
+      "now": "Şimdi",
+      "since": "Kayıt şu tarihte başladı: {when}",
+      "noRecord": "Burası için henüz değişiklik kaydı yok.",
+      "gap": "Kayıt yok: {from} ile {to} arası. Bu sürede neyin değiştiği bilinmiyor.",
+      "kind": {
+        "modified": "Değişen",
+        "deleted": "Silinen",
+        "created": "Yeni",
+        "renamed": "Taşınan ya da adı değişen",
+        "unknown": "Kayıt yok"
+      },
+      "n": {
+        "modified": "{count} değişen",
+        "deleted": "{count} silinen",
+        "created": "{count} yeni",
+        "renamed": "{count} taşınan ya da adı değişen"
+      }
+    },
+    "whose": {
+      "title": "Kimin değişiklikleri geri alınsın",
+      "all": "Herkesin değişiklikleri",
+      "allHint": "Her dosya o andaki hâline döner.",
+      "some": "Yalnız şu hesaplar",
+      "someHint": "Başkasının da değiştirdiği dosyalar çakışma olarak işaretlenir, kararı size kalır."
+    },
+    "accounts": {
+      "title": "O andan beri değişiklik yapan hesaplar",
+      "first": "Önce depo ve an seçin.",
+      "none": "O andan beri burada hiçbir hesap değişiklik yapmadı.",
+      "name": "Hesap",
+      "changes": "Değişiklik",
+      "last": "Son değişiklik"
+    },
+    "newFiles": {
+      "title": "O andan sonra oluşan dosyalar",
+      "trash": "Çöp kutusuna taşı",
+      "trashHint": "Oradan geri getirebilirsiniz.",
+      "folder": "Ayrı bir klasöre taşı",
+      "folderHint": "Sonradan bakmak için kullanışlıdır.",
+      "keep": "Yerinde bırak",
+      "keepHint": "Bu dosyalara dokunulmaz.",
+      "noFolder": "Klasör seçilmedi",
+      "pickTitle": "Yeni dosyaların gideceği klasör"
+    },
+    "need": {
+      "storage": "Bir depo seçin.",
+      "moment": "Bir an seçin.",
+      "past": "Bu an gelecekte. Geçmişte bir an seçin.",
+      "account": "En az bir hesap seçin.",
+      "folder": "Yeni dosyaların gideceği klasörü seçin."
+    },
+    "preview": "Önizle",
+    "previewHint": "Yalnız bakılır, hiçbir dosya değişmez.",
+    "onlyAccounts": "Yalnız şu hesapların değişiklikleri: {names}",
+    "state": {
+      "preparing": "Hazırlanıyor",
+      "ready": "Başlatılabilir",
+      "running": "Sürüyor",
+      "stopped": "Durduruldu",
+      "done": "Bitti",
+      "failed": "Başarısız"
+    },
+    "preparing": "Neyin değiştiği çıkarılıyor. Büyük bir depoda birkaç dakika sürebilir. Bu sayfadan ayrılabilirsiniz.",
+    "failed": "Önizleme hazırlanamadı.",
+    "change": "Seçimleri değiştir",
+    "again": "Yeniden önizle",
+    "csv": "CSV indir",
+    "tilesLabel": "Ne olacağına göre dosyalar",
+    "status": {
+      "restore": "Eski içeriğine döner",
+      "from_trash": "Çöp kutusundan döner",
+      "created": "Sonradan oluşan",
+      "conflict": "Çakışma",
+      "uncertain": "Kesin değil",
+      "impossible": "Geri getirilemez",
+      "skipped": "Yapılacak bir şey yok"
+    },
+    "statusHint": {
+      "restore": "Bu dosyalar o andaki içeriğine döner. Şimdiki içerik sürüm geçmişinde kalır.",
+      "from_trash": "Bu dosyalar o andan sonra silinmiş, çöp kutusundan geri gelir.",
+      "created": "Bu dosyalar o anda yoktu.",
+      "conflict": "Bu dosyaları seçmediğiniz biri de değiştirmiş. Geri dönmek onun işini de geri alır, bu yüzden hiçbiri seçili değil. İstediklerinizi seçin.",
+      "uncertain": "Bu dosyaların o andaki içeriği kesin bilinmiyor, bu yüzden hiçbiri seçili değil. İstediklerinizi seçin.",
+      "impossible": "O andan kalma bir kopya yok. Bu dosyalar olduğu gibi kalır.",
+      "skipped": "Bu dosyalar zaten o andaki gibi ya da yalnız taşınmış. Olduğu gibi kalır."
+    },
+    "conflictNote": "{count} dosyayı seçmediğiniz biri de değiştirmiş. Bunlar seçili değil.",
+    "itemsLabel": "Bu geri dönüşteki dosyalar",
+    "col": {
+      "path": "Dosya",
+      "status": "Ne olacak",
+      "result": "Sonuç",
+      "by": "Değiştiren",
+      "last": "Son değişiklik",
+      "version": "İçeriğin tarihi",
+      "size": "Boyut"
+    },
+    "sizes": "{now}, o anda {then}",
+    "movedFrom": "Eski yeri: {path}",
+    "search": "Yola göre ara",
+    "noMatch": "Bu filtrelere uyan dosya yok.",
+    "nothing": "O andan beri burada hiçbir şey değişmedi.",
+    "picks": {
+      "label": "Seçim",
+      "all": "Tüm dosyalar",
+      "yes": "Seçili",
+      "no": "Seçili değil"
+    },
+    "tickThese": "Bunların hepsini seç",
+    "tickSuggested": "Önerilenleri seç",
+    "tickNone": "Seçimi temizle",
+    "fate": {
+      "all": "Yeni dosyalara ne olsun…",
+      "trash": "Çöp kutusuna gider",
+      "folder": "Ayrı klasöre gider",
+      "keep": "Yerinde kalır"
+    },
+    "fateDo": {
+      "trash": "Çöp kutusuna taşı",
+      "folder": "Ayrı klasöre taşı",
+      "keep": "Yerinde bırak"
+    },
+    "selected": "{count} dosya seçili",
+    "impossible": "{count} dosya geri getirilemez",
+    "space": "{need} gerekiyor, {free} boş",
+    "spaceUnknown": "{need} gerekiyor. Bu depo ne kadar boş yer olduğunu bildirmiyor.",
+    "start": "Geri dönüşü başlat",
+    "startHint": "Bir şey değişmeden önce özetini görürsünüz.",
+    "block": {
+      "old": "Bu önizleme bir günden eski. Başlatmak için yeniden önizleyin.",
+      "space": "Boş yer yetmiyor: {size} daha gerekiyor. Yer açın ya da daha az dosya seçin.",
+      "none": "En az bir dosya seçin."
+    },
+    "confirm": {
+      "title": "Geri dönüş başlatılsın mı?",
+      "what": "{place} şu ana döner: {when}.",
+      "first": "Önce zarara yol açanı durdurun",
+      "firstBody": "Şüphelendiğiniz hesabı kapatın ve API anahtarlarını silin. Yoksa dosyaları yeniden değiştirebilir.",
+      "openUsers": "Kullanıcı listesini aç"
+    },
+    "plan": {
+      "restore": "{count} dosya eski içeriğine döner",
+      "from_trash": "{count} dosya çöp kutusundan geri gelir",
+      "uncertain": "Eski içeriği kesin olmayan, sizin seçtiğiniz {count} dosya geri döner",
+      "conflict": "{count} dosya geri döner ve başkasının bu dosyalardaki işi de geri alınır",
+      "trash": "{count} yeni dosya çöp kutusuna gider",
+      "folder": "{count} yeni dosya şuraya gider: {folder}",
+      "keep": "{count} yeni dosya yerinde kalır"
+    },
+    "stop": "Durdur",
+    "resume": "Sürdür",
+    "progress": "Geri dönüşün ilerlemesi",
+    "run": {
+      "running": "Geri dönülüyor",
+      "stopped": "Durduruldu",
+      "done": "Bitti",
+      "failed": "Geri dönüş başarısız oldu",
+      "through": "{count} dosyadan {done} tanesi bitti.",
+      "failedN": "{count} dosya başarısız oldu.",
+      "skippedN": "{count} dosya atlandı.",
+      "missedHint": "Bu sırada değişen dosyalar atlanır. Kalanı görmek için yeniden önizleyin.",
+      "undo": "Değiştirilen içerik her dosyanın sürüm geçmişinde durur."
+    },
+    "result": {
+      "all": "Tüm sonuçlar",
+      "pending": "Bekliyor",
+      "started": "Sürüyor",
+      "done": "Bitti",
+      "skipped": "Atlandı",
+      "failed": "Başarısız"
+    },
+    "list": {
+      "title": "Önceki geri dönüşler",
+      "empty": "Henüz geri dönüş yok.",
+      "place": "Yer",
+      "at": "An",
+      "state": "Durum",
+      "files": "Dosya",
+      "by": "Başlatan",
+      "created": "Oluşturma",
+      "open": "Aç",
+      "delete": "Önizlemeyi sil"
+    }
   },
   "sync": {
     "title": "Senkron çalışmaları",
@@ -1821,8 +2074,10 @@
       "trash": "silinen dosyalar, geri dönüşüm",
       "tagged": "etiketler",
       "duplicates": "kopyalar, aynı dosyalar",
+      "rules": "otomasyon, otomatik, zamanlama, onay",
       "search": "indeks, indeksi yeniden oluşturma",
       "storages": "disk, kova, S3, birim",
+      "storageSpace": "kota, kullanım, yarım yükleme, disk alanı",
       "connections": "WebDAV, SFTP, FTP, S3, NFS, bağlama, masaüstü uygulaması",
       "sync": "taramalar, tarama geçmişi",
       "replica": "replikasyon, yedek, ayna",
@@ -1851,6 +2106,7 @@
       "tools": "bakım, onarım",
       "audit": "kayıt, geçmiş, değişiklikler",
       "fileActivity": "dosya günlüğü, dosya denetimi, indirmeler, yüklemeler, dosyayı kim değiştirdi, erişim günlüğü, CSV",
+      "rewind": "geri al, zamanda geri, fidye yazılımı, toplu geri yükleme, kurtarma, eski hâline döndür",
       "updates": "yükseltme, yeni sürüm",
       "about": "sürüm, derleme, lisans",
       "smtp": "e-posta sunucusu, giden posta",
@@ -1999,6 +2255,13 @@
       "skipped": "{count} öğe yerinde kaldı: orada aynı adla bir şey var ya da klasörü henüz katalogda değil.",
       "discard_queued": "{path} çöpe taşınıyor."
     }
+  },
+  "protectedDelete": {
+    "title": "Koruma süresi dolmadan silinsin mi?",
+    "body": "Koruma süresi bunu, bir hata ya da saldırı geri alınabilsin diye tutuyor. Şimdi silinirse geri getirilemez. Gerekçe, adınızla birlikte denetim kaydına geçer.",
+    "reason": "Gerekçe",
+    "confirm": "Kalıcı olarak sil",
+    "include": "Koruma süresinin hâlâ tuttuklarını da sil"
   },
   "tools": {
     "title": "Araçlar",
@@ -2159,7 +2422,7 @@
     "creds": "Demo hesabı: {email} · parola: {password}",
     "sandbox": "Ortak deneme alanı - her gece sıfırlanır; burada depolama, eklenti ve uygulamalar kapalıdır.",
     "adminHint": "Burada yönetim paneli her hesap için salt okunur - gösterdiklerini değiştirmek için kendi filex'inizi çalıştırın.",
-    "alsoIncluded": "Ayrıca: uygulamalar - izin incelemesinden geçerek kurulan WebAssembly eklentileri, e-İmza, Dönüştür, ofis düzenleyici, filextext, draw.io, video oynatıcı ve klasör renkleri ile birlikte · izin verdiğiniz bir uygulamayla bir dosyayı birlikte düzenleme ya da şifreli bir klasördeki dosyayı tarayıcınızda çözülmüş olarak açma · dil paketleri ve sağdan sola yerleşim · Görünüm ekranından kurum temaları · oluşturduğunuz bağlantılar, Paylaştıklarım'da · yükleyiciler - ShareX, curl ya da bir betik için, her yüklemeye bir bağlantıyla yanıt veren bir anahtar · düzenlenebilir bir şablon olarak her e-posta ve herkese açık sayfa · kişisel ve takım etiketleri · birçok öğeyi tek kuralla yeniden adlandırma · seçtiğiniz bir modelle anlama göre arama ve etiket önerileri · Nextcloud'dan dosya getirme · sembolik bağlantılı klasörler · klasör başına hatırlanan görünüm ve sıralama · roller, gruplar ve kişiye özel istisnalar, dosya ve klasör bazında erişim ve uygulamaların kendi izinleri · her kiracının kendi realm'iyle (oturum açma adıyla) çok kiracılık; kiracı kendi oturum açma sağlayıcılarını, alan adını ve sertifikasını kendisi yönetir · OIDC SSO, LDAP / Active Directory ve Windows ya da Linux hesabıyla oturum açma · IP izin listesiyle giriş denemesi sınırı · yerinde görüntüleyiciler ve düzenleyiciler, ofis düzenleyici uygulamasında ya da ONLYOFFICE ile Office belgeleri · ofis belgesi, SVG, HEIC, metin ve arşiv küçük resimleri, içine en son gelen dosyalarla çizilen klasörler · Varsayılan uygulamalar: bir dosya türünü hangi uygulamanın açacağı · + Yeni menüsünden belge oluşturma - Markdown, metin, CSV ve kod her yerde; Word, Excel, PowerPoint ve OpenDocument ise ONLYOFFICE bağlıyken ya da ofis düzenleyici uygulaması kuruluyken · tüm seçimi tek akışlı arşiv olarak indirme · çöp kutusu ve sürümleme · replikasyon · kotalar · denetim kaydı · webhook ve uygulama içi bildirimler · depolama eklentileri · canlı izlenen yerel depolar ve başka bir makinedeki disk için filex-watch · kalıcı işlem kuyruğu · depolama sağlayıcınızın kendi günlük raporundan üretilen kullanım ve maliyet görünümü.",
+    "alsoIncluded": "Ayrıca: uygulamalar - izin incelemesinden geçerek kurulan WebAssembly eklentileri, e-İmza, Dönüştür, ofis düzenleyici, filextext, draw.io, video oynatıcı ve klasör renkleri ile birlikte · birkaç kişinin aynı metni aynı anda yazması, şifreli klasörde de · izin verdiğiniz bir uygulamayla bir dosyayı birlikte düzenleme ya da şifreli bir klasördeki dosyayı tarayıcınızda çözülmüş olarak açma · dosyaları geldikçe ya da belirli zamanlarda etiketleyen, kopyalayan, taşıyan ya da silen kurallar · dil paketleri ve sağdan sola yerleşim · Görünüm ekranından kurum temaları · oluşturduğunuz bağlantılar, Paylaştıklarım'da · yükleyiciler - ShareX, curl ya da bir betik için, her yüklemeye bir bağlantıyla yanıt veren bir anahtar · düzenlenebilir bir şablon olarak her e-posta ve herkese açık sayfa · kişisel ve takım etiketleri · birçok öğeyi tek kuralla yeniden adlandırma · seçtiğiniz bir modelle anlama göre arama ve etiket önerileri · Nextcloud'dan dosya getirme; bir bulut hizmetinden gelenler için rehberler · sembolik bağlantılı klasörler · klasör başına hatırlanan görünüm ve sıralama · roller, gruplar ve kişiye özel istisnalar, dosya ve klasör bazında erişim ve uygulamaların kendi izinleri · her kiracının kendi realm'iyle (oturum açma adıyla) çok kiracılık; kiracı kendi oturum açma sağlayıcılarını, alan adını ve sertifikasını kendisi yönetir · OIDC SSO, LDAP / Active Directory ve Windows ya da Linux hesabıyla oturum açma · IP izin listesiyle giriş denemesi sınırı · yerinde görüntüleyiciler ve düzenleyiciler, ofis düzenleyici uygulamasında ya da ONLYOFFICE ile Office belgeleri · ofis belgesi, SVG, HEIC, metin ve arşiv küçük resimleri, içine en son gelen dosyalarla çizilen klasörler · Varsayılan uygulamalar: bir dosya türünü hangi uygulamanın açacağı · + Yeni menüsünden belge oluşturma - Markdown, metin, CSV ve kod her yerde; Word, Excel, PowerPoint ve OpenDocument ise ONLYOFFICE bağlıyken ya da ofis düzenleyici uygulaması kuruluyken · tüm seçimi tek akışlı arşiv olarak indirme · çöp kutusu ve sürümleme, hiçbir şeyin kalıcı olarak silinmediği 30 gün ve bir depoyu önceki bir âna döndüren Geçmişe dön · replikasyon · kotalar · denetim kaydı · webhook ve uygulama içi bildirimler · depolama eklentileri · canlı izlenen yerel depolar ve başka bir makinedeki disk için filex-watch · kalıcı işlem kuyruğu · depolama sağlayıcınızın kendi günlük raporundan üretilen kullanım ve maliyet görünümü.",
     "features": {
       "storageTitle": "6 depolama sürücüsü, iki yönde",
       "storageBody": "Yerel diskleri, S3'ü, SFTP'yi, WebDAV'ı, FTP/FTPS'i ve SMB/NAS paylaşımlarını tek bir ağaçta yan yana bağlayın - sonra aynı ağaca S3, SFTP, FTPS, NFSv3 ya da WebDAV olarak geri erişin.",
@@ -2168,7 +2431,7 @@
       "shareTitle": "Paylaşım, dosya isteme · Uçtan uca şifreleme",
       "shareBody": "PIN'li, son kullanma tarihli ve indirme limitli genel bağlantılar, başkalarından dosya toplayan yükleme bağlantıları - ve sunucunun okuyamadığı, uçtan uca şifreli klasörler.",
       "desktopTitle": "Masaüstü uygulaması + klasör eşitleme",
-      "desktopBody": "Aynı gezgin, Windows, Linux ve macOS uygulaması olarak: aynı anda birden çok hesap, tepsiden canlı çift yönlü eşitleme - iki taraftaki değişiklik yaklaşık bir saniyede karşıya geçer - yazılım kuramayacağınız makineler için her platformda kurulum gerektirmeyen bir sürüm ve uzak sunucuyu Linux'ta klasör, Windows'ta sürücü olarak bağlayan “filex mount”.",
+      "desktopBody": "Aynı gezgin, Windows, Linux ve macOS uygulaması olarak: aynı anda birden çok hesap, tepsiden canlı çift yönlü eşitleme - iki taraftaki değişiklik yaklaşık bir saniyede karşıya geçer - yazılım kuramayacağınız makineler için her platformda kurulum gerektirmeyen bir sürüm ve Windows, macOS ve Linux'ta sürücü olarak açılan sunucu.",
       "embedTitle": "Gömülebilir · ajanlar için MCP",
       "embedBody": "Gerçek dosya yöneticisini Vue 3, React ya da çatısız bir web bileşeni olarak kendi ürününüze gömün; yapay zekâ ajanlarına API anahtarıyla sınırlanan bir REST yüzeyi ve dahili MCP sunucusu verin.",
       "openTitle": "Açık kaynak · MIT",
@@ -2299,6 +2562,10 @@
       "e2e_password_changed": "Klasör parolası değişti",
       "e2e_request_created": "Şifreleme isteği",
       "e2e_request_decided": "Şifreleme isteği yanıtlandı",
+      "rule_notice": "Kural bildirimi",
+      "rule_paused": "Kural durdu",
+      "rule_approval_requested": "Kural onay bekliyor",
+      "rule_approval_decided": "Kural yanıtlandı",
       "plugin_notice": "Uygulama bildirimi",
       "update_available": "Güncelleme var",
       "update_applied": "Güncelleme uygulandı",
@@ -2574,6 +2841,8 @@
       "move": "Taşınıyor",
       "rename": "Yeniden adlandırılıyor",
       "restore": "Geri getiriliyor",
+      "rewind": "Geçmişe dönülüyor",
+      "rewindPreview": "Geri dönüş önizlemesi hazırlanıyor",
       "purge": "Kalıcı olarak siliniyor",
       "delete": "Siliniyor",
       "trash": "Çöp kutusu boşaltılıyor",
@@ -2606,6 +2875,9 @@
     "dismiss": "Kapat",
     "hide": "Gizle",
     "cancel": "İptal et"
+  },
+  "rulesAdmin": {
+    "subtitle": "Kişilerin dosyalarına filex'in kendiliğinden yaptıkları. Dosyaları çöpe atan bir kural yalnız siz onaylayınca çalışır."
   },
   "duplicates": {
     "title": "Yinelenen dosyalar",
@@ -2652,6 +2924,10 @@
       "e2e_password_changed": "Şifreli bir klasörün parolası değiştirildi ya da kurtarma anahtarıyla sıfırlandı",
       "e2e_request_created": "Şifreleme isteği - onay politikasında biri bir klasörü ya da dosyayı şifrelemek istedi",
       "e2e_request_decided": "Şifreleme isteği bir yönetici tarafından onaylandı ya da reddedildi",
+      "rule_notice": "Kural bildirimi - birinin kuralı dosyalarla ilgilendi ve haber vermesi istenmişti",
+      "rule_paused": "Kural durdu - filex (çok fazla dosya, hata, erişim yok) ya da bir yönetici durdurdu",
+      "rule_approval_requested": "Kural onay bekliyor - dosyaları çöpe atan bir kural yönetici onayı istiyor",
+      "rule_approval_decided": "Kural bir yönetici tarafından onaylandı ya da reddedildi",
       "plugin_notice": "Uygulama bildirimi - kurulu bir uygulama mesaj gönderdi (imza isteği, biten iş, …)",
       "notification_digest": "Bildirim özeti - bir kişinin bekletilen bildirimleri, bekleme süresinin sonunda birlikte (yalnızca bunu işaretleyen hedefe gönderilir)",
       "device_connected": "Cihaz bağlandı - bir kişinin hesabına telefon, bilgisayar ya da uygulama bağlandı, bağlandığı adresle birlikte (yalnızca bunu işaretleyen hedefe gönderilir)",
@@ -2692,17 +2968,25 @@
     "subtitle": "Çöp kutusu saklama süresi, sürüm politikası, paylaşım bağlantısı süresi, taslaklar ve antivirüs",
     "unsupported": "Sunucu bu sürümü desteklemiyor - koruma ayarları API'si bulunamadı. Backend güncellemesinden sonra bu sayfa etkinleşir.",
     "savedOk": "Koruma ayarları kaydedildi",
+    "recovery": {
+      "title": "Koruma süresi",
+      "desc": "Süre dolana kadar silinen ya da değiştirilen hiçbir şey, kim isterse istesin, kalıcı olarak gitmez: ne çöp kutusundan ne de sürümlerden. Platform işletmecisi bir şeyi gerekçe yazarak daha önce silebilir; gerekçe denetim kaydına geçer. Doğrudan depoda silinen ya da adı değişen dosyaların sürümleri de tutulur ve dosyayla birlikte geri gelir.",
+      "label": "Tutma süresi",
+      "days": "{n} gün | {n} gün",
+      "off": "Kapalı",
+      "disk": "Ek disk alanı kullanır: silinen dosyalar ve sık değişen dosyaların daha çok sürümü süre dolana kadar kalır. Kapattığınızda yalnızca onun tuttuğu her şey bir sonraki temizlikte silinir."
+    },
     "trash": {
       "title": "Çöp kutusu saklama",
-      "desc": "Silinen dosyalar çöp kutusunda burada belirtilen gün sayısı kadar tutulur, süre dolunca kalıcı olarak temizlenir.",
+      "desc": "Silinen dosyalar burada belirlenen gün sayısı kadar çöp kutusunda tutulur, sonra kalıcı olarak silinir; koruma süresi dolmadan silinmez.",
       "label": "Saklama süresi (gün)",
       "hint": "En az 1 gün"
     },
     "versions": {
       "title": "Sürüm politikası",
-      "desc": "Dosya başına saklanacak sürüm sayısı. Limit aşıldığında en eski sürümler günlük temizlik işiyle silinir.",
+      "desc": "Her dosya için tutulan en yeni sürüm sayısı. Bunların dışında koruma süresi, iki gün boyunca her saatin, sonrasında da her günün ilk sürümünü tutar; gerisini günlük temizlik işi siler. Sürümler ek disk alanı kullanır: her biri tam bir kopyadır.",
       "label": "Saklanacak sürüm sayısı",
-      "hint": "0 = sınırsız (temizlik yapılmaz)"
+      "hint": "0 = sınırsız: günlük temizlik yalnızca koruma süresinin artık tutmadıklarını siler"
     },
     "share": {
       "title": "Paylaşım bağlantıları",
@@ -2740,7 +3024,12 @@
       "colFile": "Dosya",
       "colStorage": "Depo",
       "colSize": "Boyut",
-      "colFound": "Bulunma"
+      "colFound": "Bulunma",
+      "colVersion": "Geri yüklenebilecek sürüm",
+      "version": "Sürüm {n}, {when}",
+      "versionSame": "Bozulmadan önceki içerikle aynı",
+      "versionOlder": "Daha eski içerik",
+      "versionNone": "Saklanan sürüm yok"
     },
     "av": {
       "title": "Antivirüs",
@@ -3884,6 +4173,63 @@
       "title": "Günlük"
     }
   },
+  "storageSpace": {
+    "title": "Depolama alanı",
+    "subtitle": "Depolama kotasını neyin doldurduğu ve hâlâ yer tutan yüklemeler",
+    "scope": "Kimin alanı gösterilsin",
+    "wholeServer": "Tüm sunucu",
+    "counting": "Hesaplanıyor…",
+    "countedTitle": "Kotaya sayılanlar",
+    "live": "Dosyalar",
+    "trash": "Çöp kutusu",
+    "trashHint": "Çöp kutusu boşaltılınca ya da saklama süresi dolunca açılır; koruma süresi bitmeden açılmaz.",
+    "pending": "Süren yüklemeler",
+    "pendingHint": "Her yüklemenin tam boyutu, başladığı andan itibaren ayrılır.",
+    "unmatched": "Kullanım sayaçlarındaki fark",
+    "unmatchedHint": "Hesapların sayaçları ile dosyaları arasında bu kadar fark var. Kullanıcının sayfasındaki “{action}” bunu düzeltir.",
+    "total": "Toplam",
+    "ofQuota": "{used} / {quota} ({percent})",
+    "noQuota": "Bu kiracının depolama kotası yok.",
+    "serverTotalHint": "Bütün hesapların toplam kullanımı. Kota kullanıcı ya da kiracı başına belirlenir.",
+    "besideTitle": "Kotaya sayılmayanlar",
+    "versions": "Sürüm geçmişi",
+    "versionsHint": "Dosyaların {n} eski sürümü. Depoda yer tutar ama hiçbir kotaya sayılmaz. | Dosyaların {n} eski sürümü. Depoda yer tutar ama hiçbir kotaya sayılmaz.",
+    "versionsGoneHint": "Bunun {size} kadarı deponun kendisinde silinmiş dosyalardan kalmadır ve koruma süresi bitene kadar saklanır.",
+    "shared": "Ortak depolardaki dosyalar",
+    "sharedHint": "Birden çok kiracının kullandığı depolarda. Yalnız sahibinin kendi kotasına sayılır.",
+    "unowned": "Sahibi olmayan dosyalar",
+    "unownedHint": "Depolarda senkronun bulduğu ya da silinen bir hesaptan kalan dosyalar.",
+    "measuredAt": "Ölçüm zamanı: {when}",
+    "uploads": {
+      "title": "Açık yüklemeler",
+      "subtitle": "Kim başlatmış olursa olsun, bitmemiş yüklemeler.",
+      "file": "Dosya",
+      "owner": "Sahibi",
+      "state": "Durum",
+      "state_staging": "Geliyor",
+      "state_committing": "Depoya yazılıyor",
+      "state_failed": "Depoya yazılamadı",
+      "reserved": "Ayrılan",
+      "received": "Gelen",
+      "receivedOf": "{received} / {total}",
+      "lastActivity": "Son hareket",
+      "cleanup": "Temizlenme zamanı",
+      "cleanupDue": "Bir sonraki denetimde",
+      "cleanupNote": "Denetim aralığı {every}; {ttl} boyunca hareketsiz kalan yükleme kaldırılır.",
+      "elsewhere": "Başka bir kiracının deposunda",
+      "empty": "Yer tutan yükleme yok."
+    },
+    "cancel": {
+      "action": "Yüklemeyi iptal et",
+      "title": "Bu yükleme iptal edilsin mi?",
+      "body": "“{name}”, başlatan: {owner}. Gelen: {received} / {total}.",
+      "warning": "Gelen kısım silinir ve yükleme kaldığı yerden devam edemez, baştan başlaması gerekir. Ayırdığı alan hemen serbest kalır.",
+      "keep": "Vazgeç",
+      "done": "Yükleme iptal edildi, {size} serbest kaldı.",
+      "not_stored": "Bütünüyle geldi ve depoya yazılıyor.",
+      "not_file": "Listede artık bir dosya olarak duruyor."
+    }
+  },
   "archivesAdmin": {
     "title": "Arşivler",
     "subtitle": "Arşiv oluşturma, çıkarma, şifreleme ve güvenlik sınırlarını yapılandırın.",
@@ -3997,6 +4343,10 @@
         "e2e_password_changed": "Şifreli klasörünüzün parolası değiştiğinde",
         "e2e_request_created": "Biri bir klasörü ya da dosyayı şifrelemek istediğinde",
         "e2e_request_decided": "Şifreleme isteğiniz yanıtlandığında",
+        "rule_notice": "Bir kuralınız dosyalarla ilgilendiğinde ya da bunu yapamadığında",
+        "rule_paused": "Bir kuralınız durdurulduğunda",
+        "rule_approval_requested": "Bir kural onayınızı beklediğinde",
+        "rule_approval_decided": "Kuralınız onaylandığında ya da reddedildiğinde",
         "plugin_notice": "Kurulu bir uygulama size mesaj gönderdiğinde",
         "notification_digest": "Acil olarak işaretlemediğim bildirimlerin özeti"
       }

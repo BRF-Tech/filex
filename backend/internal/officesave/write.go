@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
@@ -179,7 +180,8 @@ func Write(ctx context.Context, env Env, node *model.Node, src io.Reader, length
 	if err != nil {
 		return &Written{For: editors}, err
 	}
-	if err := env.Writer.Write(ctx, s.Target, src, length); err != nil {
+	ctx, err = filesum.Write(ctx, env.Writer, s.Target, src, length)
+	if err != nil {
 		return nil, fmt.Errorf("write beside: %w", err)
 	}
 	mime := s.Mime

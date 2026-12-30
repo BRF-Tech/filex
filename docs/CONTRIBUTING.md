@@ -209,9 +209,19 @@ nothing; deadlines of 3 to 20 s sized on a quiet machine went red under
 a row, each time in another test. A wait that measures how soon something
 happens keeps its own bound.
 
+**What a drive of `filex mount` has to do is one list**, `internal/mountfs/mounttest`:
+two computers with one server, reading and saving the way programs do. Every
+way to attach a drive (`internal/mountvia`) runs all of it and expects the same;
+what one cannot do is named beside it with the reason, and anything else that
+differs is a failure. `internal/mountdav` runs it with the requests Windows'
+WebDAV client was recorded sending. `internal/mountsmb` runs it with
+an SMB client of the tests' own, and with the system's when
+`FILEX_MOUNT_TEST_SMB=1` (on Linux as root, with cifs-utils). A new rule about saving or locking gets its
+scenario there.
+
 **`filex mount` is tested on a real mount where there is a driver.** The
-`TestLive_` tests of `internal/mountfs` mount one server twice, as two
-computers would, and read and write through both: on Linux with `/dev/fuse`
+`TestLive_` tests of `internal/mountfs` run that list on one server mounted
+twice: on Linux with `/dev/fuse`
 and `fusermount3` (the `fuse3` package), on Windows with WinFsp. Without a
 driver they skip; `FILEX_MOUNT_TEST=1` makes that a failure, as the public
 CI's Go parts do. A change to `internal/mountfs` is not tested until they ran.
@@ -219,6 +229,14 @@ Windows with WinFsp, and Windows' own WebDAV client (a drive mapped with
 `net use`, for a change to `internal/dav` or `internal/davlock`), run in the
 public lab, started by hand: `mount.yml` and `webdav.yml`
 ([packaging/windows-lab](../packaging/windows-lab/README.md)).
+
+**And a second time in an encrypted folder.** `FILEX_MOUNT_TEST_E2E=1` makes the
+whole storage of `internal/mountfs`, `internal/mountdav`, `internal/mountsmb` and
+`internal/mountvia`'s tests an end-to-end encrypted folder, `=2` one whose names
+are encrypted too (`internal/mountfs/e2etest`). A change to saving, reading or
+renaming on the drive has to pass both. A test asks the server with
+`rig.program()` or `Rig.Program()`, who has the password, and writes to the disk
+with `Folder.Bytes`.
 
 For driver tests, we have integration suites under `internal/storage/*/integration_test.go`
 guarded by `//go:build integration`. Run with:
@@ -471,6 +489,19 @@ most, because the browser jobs that queue behind the `-race` ones decide it;
 the last `-race` job ends about ten minutes sooner.
 `web/tests/deploy/testShards.test.ts` holds the count.
 
+0.76 found where most of that time went: a handlers shard's 203 tests took
+1103 seconds, and take 194 with three things done once in a test process
+instead of in every test. The last measurement, before it, gave the handlers
+360 minutes; the tests of all twelve units take 47 now. ⚠ A new test keeps
+them:
+
+- an app registry gets `CacheDir: wasmfixture.CacheDir(t)`, or the echo
+  module is compiled again (35-39 seconds under `-race`);
+- an account made for a test gets its hash from `dbtest.HashPassword`, or
+  every sign-in compares one at the production cost (a second);
+- a migrated SQLite database comes from `dbtest.NewTestDB`, `LoadMigrated` or
+  `WriteMigrated`, or the test runs every migration (20 seconds).
+
 After any change here, and after a merge of branches that each added tests,
 run `rebalance --write` once on the merged tree (two branches' lists merged
 line by line pass `check` and can still leave a unit over the budget), then
@@ -493,6 +524,10 @@ done
 node scripts/test-shards.mjs times --from race-logs --source "GitHub Actions ubuntu-latest: the -race jobs of runs <ids> (<versions>)" --write
 node scripts/test-shards.mjs rebalance --write
 ```
+
+Logs of another machine can stand in for GitHub's: run a few packages of the
+measured version there too, and give the ratio of GitHub's seconds to that
+machine's as `times --scale <n>`. The jobs the model is held to stay GitHub's.
 
 `times` keeps the file's `model` and prints it against the new jobs: set it
 by hand when it is off (`$comment` says how it was measured). One log of a
@@ -573,7 +608,7 @@ above): the chain asks `node scripts/test-shards.mjs go --profile go|race
 other runner does. Each job is named after its shard (`go-handlers-1-4`,
 `race-handlers-3`, `race-rest`), and its expected minutes come from the
 list's weights - GitHub's seconds, scaled to the host (`SHARD_TIMING` in
-`scripts/chain/plan.mjs`: 0.8 for a cut shard, 0.67 for a package one). A
+`scripts/chain/plan.mjs`: 0.72 for a cut shard, 0.59 for a package one). A
 `-race` shard of a cut package runs `-v`, so its
 `out/race-<shard>/race.out` is what `rebalance` reads: put a package's
 shards' logs together (`cat out/race-handlers-*/race.out`) and re-cut it from
@@ -1084,6 +1119,18 @@ a phone". Right after the sign-in the next page's manifest load failed with
 the session cookie nor the token, the server answered 401 and the page was
 the sign-in page (the server had answered the same requests 200 a moment
 before). The 1440x900 and laptop runs of the same test before it passed.
+
+Proven without filex (2026-12-29): a bare Node server, a page that keeps
+fetching from it and a `page.goto` every few milliseconds lost the network
+process of Playwright 1.59.1's WebKit 26.4 four times in 4250 navigations,
+its process id a new one each time (`e2e/lib/webkit-network-crash.mjs`). What
+sets it off is a navigation that cancels requests on their way: in the traces
+of 134, 171 and 230 the entry just before the error is a request of the start
+page, "Load request cancelled". The same script letting every request end
+before it navigates (`rest`): none lost in 8425. So the sign-in helper
+(`loginAs`) hands the page over at rest in WebKit; a spec that leaves a page of
+its own with a `goto` should wait for that page's answers first, or open its
+page with `openSignedIn`.
 
 Left the list with the commit that removed their cause (task #199, and
 task #260 for the first one):

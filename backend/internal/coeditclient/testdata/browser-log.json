@@ -1,0 +1,82 @@
+{
+ "folder_key": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
+ "sid": "00112233445566778899aabbccddeeff",
+ "doc": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+ "sealed_key": "qizxOR5amVk55CpDa5aUhFN+oaL+/soJ4gXZ6MSTjCx2oPDWrcDcqU2Vh5jTVJYdNta4EHUzw9W2ZJZ5",
+ "base": "9Zfv2BSXvUwfO84it1mKGa/W4BlQC0Ym34x4+681kX/osNALrKUcb6vKjXn1opiNYtkjJg==",
+ "base_text": "﻿# Plan\r\n😀 café\r\n",
+ "entries": [
+  {
+   "seq": 1,
+   "at": 1800000000000,
+   "client": "c1",
+   "kind": "join",
+   "member": {
+    "client": "c1",
+    "user": "c1u",
+    "name": "Alice",
+    "index_user": 1,
+    "can_edit": true
+   }
+  },
+  {
+   "seq": 2,
+   "at": 1800000000000,
+   "client": "c2",
+   "kind": "join",
+   "member": {
+    "client": "c2",
+    "user": "c2u",
+    "name": "Bob",
+    "index_user": 1,
+    "can_edit": true
+   }
+  },
+  {
+   "seq": 3,
+   "at": 1800000000000,
+   "client": "c1",
+   "kind": "text",
+   "ctr": 1,
+   "ct": "pcW4g0SngbeBQ3moc5VDpZZyG1Q7cMly1po446m+SkThhhXlYkGFIGdmwfnMnabiQnAfQFyyb1jE7PDXXh447xhhZI+R"
+  },
+  {
+   "seq": 4,
+   "at": 1800000000000,
+   "client": "c2",
+   "kind": "text",
+   "ctr": 1,
+   "ct": "wDBmAHhKhHUv1qq0O/zBjxgYvcy0AlDgZrFZw1aTJo7j8wK+w2jeVH3rlvqEoFCLvmnMOdYiIwIovmsM7xiKb7F7Z8ELtijreqv9493IxZj2KvfDwI9KTP/bB3xZdCpiQ0WktWnEb1fT5B4mNRHhE3Bc2+j6jvM="
+  },
+  {
+   "seq": 5,
+   "at": 1800000000000,
+   "client": "c1",
+   "kind": "text",
+   "ctr": 2,
+   "ct": "kDq3BI/3gbyMFh5A1cNY4zqQg5u10yAVYfTVlTqXpgvoobGiUNEG8LE7ImQNTxGoCnqTMDStVTx1h7+tP5UOerPJHZ+803UtuUZKv5RGRRQY2JW2iTdT6yvBWjHGqG+Hco0whZ8xoxTLJj5Sye4e4oTSzU05pvsOfOvlXg7CoZ6PbIrj"
+  },
+  {
+   "seq": 6,
+   "at": 1800000000000,
+   "client": "c1",
+   "kind": "saved",
+   "through": 5
+  },
+  {
+   "seq": 7,
+   "at": 1800000000000,
+   "client": "c2",
+   "kind": "text",
+   "ctr": 2,
+   "ct": "pdr/PJd7eWc20hBWQaaxUFrCVDk3V9ytLFJY+eBoXQlktFHt8zQx0C9NfAcvvIMyr+grgEju9OVilERS94HW5mGlKF8amF/aESopsDXsFVAffVClQebkfRKeFRFz3YW270Z6pF6mslGk3i3no0Ge7A=="
+  },
+  {
+   "seq": 8,
+   "at": 1800000000000,
+   "client": "c2",
+   "kind": "leave"
+  }
+ ],
+ "text": " Plan <1 & 2> \"\\\"  \r\n😀 café\r\nsonı\r\n👩‍👧"
+}

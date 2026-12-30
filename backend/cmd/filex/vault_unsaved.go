@@ -147,7 +147,7 @@ func (m *vaultMount) reportUnsaved(u vaultUnsaved) {
 		m.logf("Still being written, so not kept: %s", strings.Join(u.open, "; "))
 	}
 	for _, sp := range u.spools {
-		sp.release()
+		sp.Discard()
 	}
 }
 

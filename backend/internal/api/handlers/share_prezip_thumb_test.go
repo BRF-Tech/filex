@@ -15,6 +15,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -102,6 +104,20 @@ func TestShareBrowse_ThumbServesCachedThumbnail(t *testing.T) {
 	// Second fetch comes from the cache; same bytes, no re-render.
 	again := browseGetFile(h, sh.Token, "a.gif", "?thumb=1")
 	require.Equal(t, rec.Body.String(), again.Body.String())
+
+	// The file holds something else now, and nobody has listed the folder in
+	// the app since (a rewind, a change on the storage): a visitor sees the new
+	// picture, not the one that was replaced.
+	n, err := store.GetNodeByPath(ctx, st.ID, mutTestPathHash(st.ID, "album/a.gif"))
+	require.NoError(t, err)
+	var other bytes.Buffer
+	require.NoError(t, png.Encode(&other, image.NewGray(image.Rect(0, 0, 40, 10))))
+	require.NoError(t, drv.Write(ctx, "album/a.gif", bytes.NewReader(other.Bytes()), int64(other.Len())))
+	require.NoError(t, store.UpdateNodeMeta(ctx, n.ID, int64(other.Len()), "image/png", "two", time.Now()))
+	fresh := browseGetFile(h, sh.Token, "a.gif", "?thumb=1")
+	require.Equal(t, 200, fresh.Code)
+	require.Equal(t, "image/jpeg", fresh.Header().Get("Content-Type"))
+	require.NotEqual(t, rec.Body.String(), fresh.Body.String(), "the picture is of what was replaced")
 }
 
 // A file the pipeline cannot render (or that was never indexed) must still be

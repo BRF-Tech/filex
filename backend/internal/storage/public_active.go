@@ -35,21 +35,7 @@ const PublicActiveContentKey = "public_active_content"
 // PublicActiveContentIn reports whether a storage's config turns the switch
 // on: only the JSON value true does. Anything else - absent, false, a string,
 // a config that does not parse - is off, so a doubtful row stays inert.
-func PublicActiveContentIn(raw []byte) bool {
-	if len(raw) == 0 {
-		return false
-	}
-	var cfg map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return false
-	}
-	v, ok := cfg[PublicActiveContentKey]
-	if !ok {
-		return false
-	}
-	var on bool
-	return json.Unmarshal(v, &on) == nil && on
-}
+func PublicActiveContentIn(raw []byte) bool { return switchIn(raw, PublicActiveContentKey) }
 
 // ValidatePublicActiveContent refuses a value of the switch other than true or
 // false, before it is stored: "yes" or 1 would read as off, and the person who
@@ -70,6 +56,10 @@ func ValidatePublicActiveContent(cfg map[string]any) error {
 // with it is written again without it (keys in Go's order). A config that does
 // not parse comes back unchanged: the validators refuse it with their reason.
 func WithoutPublicActiveContent(raw json.RawMessage) (json.RawMessage, bool) {
+	return withoutKeys(raw, PublicActiveContentKey)
+}
+
+func withoutKeys(raw json.RawMessage, keys ...string) (json.RawMessage, bool) {
 	if len(raw) == 0 {
 		return raw, false
 	}
@@ -77,13 +67,27 @@ func WithoutPublicActiveContent(raw json.RawMessage) (json.RawMessage, bool) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return raw, false
 	}
-	if _, ok := cfg[PublicActiveContentKey]; !ok {
+	had := false
+	for _, k := range keys {
+		if _, ok := cfg[k]; ok {
+			delete(cfg, k)
+			had = true
+		}
+	}
+	if !had {
 		return raw, false
 	}
-	delete(cfg, PublicActiveContentKey)
 	out, err := json.Marshal(cfg)
 	if err != nil {
 		return raw, false
 	}
 	return out, true
+}
+
+// WithoutServingSwitches returns raw without the switches that neither the
+// driver nor the scan reads: a save that changes only those must not cut a
+// running scan off.
+func WithoutServingSwitches(raw json.RawMessage) json.RawMessage {
+	out, _ := withoutKeys(raw, PublicActiveContentKey, ProtocolVersionsKey)
+	return out
 }

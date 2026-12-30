@@ -52,16 +52,16 @@ export const VIEWER_MATRIX: Record<string, ExtMatch> = {
   pdf: { primary: 'object[type="application/pdf"], .filex-viewer-pdf__page', fallback: '.fe-preview__fallback' },
 
   // Markdown — split editor in edit mode (the audit always uses edit).
-  md: { primary: '.fe-preview__md-split-input' },
+  md: { primary: '.fe-together .fe-code-editor, .fe-preview__md-split-input' },
 
   // Code — Monaco container OR highlight.js <pre> fallback.
-  json: { primary: '.fe-preview__code-editor, .fe-preview__pre' },
-  yaml: { primary: '.fe-preview__code-editor, .fe-preview__pre' },
-  xml: { primary: '.fe-preview__code-editor, .fe-preview__pre' },
-  html: { primary: '.fe-preview__code-editor, .fe-preview__pre' },
-  js: { primary: '.fe-preview__code-editor, .fe-preview__pre' },
-  py: { primary: '.fe-preview__code-editor, .fe-preview__pre' },
-  go: { primary: '.fe-preview__code-editor, .fe-preview__pre' },
+  json: { primary: '.fe-together .fe-code-editor, .fe-preview__code-editor, .fe-preview__pre' },
+  yaml: { primary: '.fe-together .fe-code-editor, .fe-preview__code-editor, .fe-preview__pre' },
+  xml: { primary: '.fe-together .fe-code-editor, .fe-preview__code-editor, .fe-preview__pre' },
+  html: { primary: '.fe-together .fe-code-editor, .fe-preview__code-editor, .fe-preview__pre' },
+  js: { primary: '.fe-together .fe-code-editor, .fe-preview__code-editor, .fe-preview__pre' },
+  py: { primary: '.fe-together .fe-code-editor, .fe-preview__code-editor, .fe-preview__pre' },
+  go: { primary: '.fe-together .fe-code-editor, .fe-preview__code-editor, .fe-preview__pre' },
 
   // Office — OnlyOffice's api.js REPLACES the `.fe-preview__office` mount
   // with its own `iframe[name="frameEditor"]`: the div is gone, so nothing is
@@ -89,7 +89,7 @@ export const VIEWER_MATRIX: Record<string, ExtMatch> = {
   // as text (#216 - the viewer only draws and has no save): `mmd@edit`.
   mmd:     { primary: '.filex-viewer-mermaid svg', fallback: '.filex-viewer-mermaid' },
   mermaid: { primary: '.filex-viewer-mermaid svg', fallback: '.filex-viewer-mermaid' },
-  'mmd@edit': { primary: '.fe-preview__code-editor, .fe-preview__pre' },
+  'mmd@edit': { primary: '.fe-together .fe-code-editor, .fe-preview__code-editor, .fe-preview__pre' },
 
   // Epub — epubjs rendition mount.
   epub: { primary: '.filex-viewer-epub__rendition, .filex-viewer-epub iframe', fallback: '.filex-viewer-epub' },

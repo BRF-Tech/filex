@@ -78,6 +78,20 @@ type markerSlots struct {
 	Esc    *escrowSlot   `json:"esc,omitempty"`
 	Req    []string      `json:"req,omitempty"`
 	Names  *NamesSlot    `json:"names,omitempty"`
+	KeyID  *e2e.KeyID    `json:"key_id,omitempty"`
+}
+
+// keyIDInfo names the derivation of a folder key's id.
+const keyIDInfo = "filex-e2e-keyid-v1"
+
+// KeyID is the id of a folder key: eight bytes that name it and open nothing
+// (internal/e2e, keyid.go). The browser makes the same (keyIdSlot).
+func KeyID(fmk []byte) (string, error) {
+	id, err := hkdf.Key(sha256.New, fmk, nil, keyIDInfo, 8)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(id), nil
 }
 
 type escrowSlot struct {
@@ -244,7 +258,12 @@ func CreateFolder(password string, opts CreateOptions) (*Created, error) {
 	if err != nil {
 		return nil, err
 	}
+	id, err := KeyID(fmk)
+	if err != nil {
+		return nil, err
+	}
 	m := markerSlots{
+		KeyID:  e2e.NewKeyID(id, verify),
 		V:      markerVersion,
 		Salt:   base64.StdEncoding.EncodeToString(salt),
 		Iter:   iter,

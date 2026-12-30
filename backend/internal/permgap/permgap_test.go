@@ -15,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/notify"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/permgap"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 var counter atomic.Int64
@@ -26,7 +27,7 @@ func newStore(t *testing.T) db.Store {
 	conn, err := drv.Open(context.Background(), dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	require.NoError(t, db.Migrate(context.Background(), drv, conn))
+	require.NoError(t, dbtest.LoadMigrated(conn))
 	return drv.NewStore(conn)
 }
 

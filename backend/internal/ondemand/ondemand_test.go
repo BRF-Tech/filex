@@ -298,6 +298,33 @@ func TestEditUploadsWithPrecondition(t *testing.T) {
 	eq(t, "no second upload", g.r.count("upload"), n)
 }
 
+// Windows takes the mark off a file that is renamed: nothing was changed in it.
+func TestARenamedFileIsNotSentAgain(t *testing.T) {
+	g := newRig(t)
+	g.r.put("doc.txt", "one")
+	g.open("")
+	g.read("doc.txt")
+	at := time.UnixMilli(g.identity("doc.txt").MTime)
+	eq(t, "touch", os.Chtimes(g.path("doc.txt"), at, at), nil)
+	eq(t, "mark", g.f.SetInSync(g.path("doc.txt"), false), nil)
+	g.tick(false)
+	eq(t, "uploads", g.r.count("upload"), 0)
+	eq(t, "in sync", g.state("doc.txt").InSync, true)
+}
+
+func TestTheSameEditOnBothSidesMakesNoCopy(t *testing.T) {
+	g := newRig(t)
+	g.r.put("doc.txt", "one")
+	g.open("")
+	g.read("doc.txt")
+	g.f.edit(t, g.path("doc.txt"), "the same")
+	g.r.put("doc.txt", "the same")
+	g.tick(false)
+	eq(t, "no copy here", names(t, g.root), []string{"doc.txt"})
+	eq(t, "nobody is told of a copy", len(g.r.kept), 0)
+	eq(t, "in sync", g.state("doc.txt").InSync, true)
+}
+
 func TestEditAgainstServerChangeKeepsBoth(t *testing.T) {
 	g := newRig(t)
 	g.r.put("doc.txt", "one")
@@ -708,4 +735,56 @@ func TestFileDatedAheadUploadsAtOnce(t *testing.T) {
 	at = at.Add(Settle)
 	g.tick(false)
 	eq(t, "uploaded once settled", g.r.has("fresh.txt"), true)
+}
+
+// What is new or changed here is listed without the server, by a provider that
+// hosts nothing.
+func TestWaiting(t *testing.T) {
+	g := newRig(t)
+	g.r.put("dir/a.txt", "a")
+	g.r.put("dir/b.txt", "b")
+	g.r.put("shut/x.txt", "x")
+	g.open("")
+	g.open("dir")
+	g.read("dir/a.txt")
+	look := &Provider{Root: g.root, Remote: adapter, P: g.f, Skip: func(p string) bool { return p == g.path("kept") }}
+	list := func() []string {
+		t.Helper()
+		got, err := look.Waiting(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, w := range got {
+			s := "changed "
+			if w.New {
+				s = "new "
+			}
+			if w.Dir {
+				s += "folder "
+			}
+			out = append(out, s+strings.TrimPrefix(w.Remote, adapter))
+		}
+		return out
+	}
+	eq(t, "in step", list(), []string{})
+
+	for _, d := range []string{"empty", "made/inner", "kept"} {
+		if err := os.MkdirAll(g.path(d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"made/inner/n.txt", "dir/new.txt", "kept/not-ours.txt"} {
+		if err := os.WriteFile(g.path(f), []byte("n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.f.edit(t, g.path("dir/a.txt"), "edited")
+	calls := g.r.count("list")
+	eq(t, "waiting", list(), []string{"changed dir/a.txt", "new dir/new.txt", "new folder empty", "new made/inner/n.txt"})
+	eq(t, "nobody asked", g.r.count("list"), calls)
+	eq(t, "a folder nobody listed stays that way", g.state("shut").Partial, true)
+
+	g.tick(false)
+	eq(t, "sent", list(), []string{})
 }

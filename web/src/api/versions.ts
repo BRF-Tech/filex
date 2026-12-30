@@ -57,8 +57,12 @@ export const versionsApi = {
     });
   },
 
-  /** Admin-only hard delete of a single version row + its storage object. */
-  async hardDelete(versionId: number): Promise<void> {
-    await api.delete(`/admin/versions/${versionId}`);
+  /** Admin-only hard delete of a single version row + its storage object.
+   *  `reason`: why it goes while the protection period still holds it. */
+  async hardDelete(versionId: number, reason?: string): Promise<void> {
+    await api.delete(
+      `/admin/versions/${versionId}`,
+      reason ? { params: { override_reason: reason } } : undefined,
+    );
   },
 };

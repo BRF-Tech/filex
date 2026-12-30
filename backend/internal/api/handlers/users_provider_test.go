@@ -9,11 +9,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // multiTenantServer is a test server with multi-tenant mode on, which is what
@@ -50,7 +50,7 @@ func seedTenant(t *testing.T, store db.Store, slug, email string, supertenant bo
 	require.NoError(t, err)
 
 	password := "TenantAdmin!1"
-	hash, err := local.HashPassword(password)
+	hash, err := dbtest.HashPassword(password)
 	require.NoError(t, err)
 	u, err := store.CreateUser(ctx, email, hash, model.RoleAdmin, "en", "UTC")
 	require.NoError(t, err)

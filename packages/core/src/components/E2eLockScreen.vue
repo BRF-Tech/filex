@@ -4,7 +4,8 @@
  *
  * One component for every pane that can stand inside an encrypted folder:
  * the main pane and the split pane draw the same screen, and the same unlock
- * opens the folder for both (the key ring is the explorer's, shared). The
+ * opens the folder for both (the key ring is the explorer's, shared). So does
+ * the page of one document of such a folder (E2eDocumentGate, `folder`). The
  * password is checked against the folder's key file in the browser; it never
  * reaches the server. Collects the password; the unlocking is the parent's.
  */
@@ -22,8 +23,11 @@ const props = withDefaults(
     showRecovery?: boolean;
     /** Smaller, for a narrow pane. */
     compact?: boolean;
+    /** The screen stands before ONE document of the folder of this name, and
+     *  says which password it asks for. */
+    folder?: string;
   }>(),
-  { busy: false, error: '', showRecovery: true, compact: false },
+  { busy: false, error: '', showRecovery: true, compact: false, folder: '' },
 );
 const emit = defineEmits<{
   (e: 'unlock', password: string): void;
@@ -58,8 +62,8 @@ defineExpose({ clear: () => (pw.value = '') });
       <circle cx="60" cy="59" r="3" fill="currentColor" stroke="none" />
       <path d="M60 62v7" />
     </svg>
-    <p class="fe-state__title">{{ t('e2e.locked.title') }}</p>
-    <p class="fe-state__hint">{{ t('e2e.locked.hint') }}</p>
+    <p class="fe-state__title">{{ folder ? t('e2e.page.locked') : t('e2e.locked.title') }}</p>
+    <p class="fe-state__hint">{{ folder ? t('e2e.page.locked_hint', { folder }) : t('e2e.locked.hint') }}</p>
     <form class="fe-e2e-lock__form" @submit.prevent="submit">
       <input
         v-model="pw"

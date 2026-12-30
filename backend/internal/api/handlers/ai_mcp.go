@@ -64,6 +64,8 @@ type AIMCP struct {
 	thumbs    *thumb.Pipeline
 	staged    *StagedUpload
 	e2e       *e2epolicy.Service
+	// plainMarks: aiOps.plainMarks, for every ops core built below.
+	plainMarks PlainMarker
 	// index is held rather than pushed into the core once, because a fresh
 	// aiOps is built per tool call below.
 	index   *search.Index
@@ -74,6 +76,9 @@ type AIMCP struct {
 	doors   *AIDoors
 	handler http.Handler
 }
+
+// AttachPlainMarks wires the `plaintext` an entry says (nil = none says it).
+func (h *AIMCP) AttachPlainMarks(m PlainMarker) { h.plainMarks = m }
 
 // AttachDoors wires the explorer's handlers the door tools run in process.
 func (h *AIMCP) AttachDoors(d *AIDoors) { h.doors = d }
@@ -182,6 +187,7 @@ func (h *AIMCP) opsFor() *aiOps {
 	ops.tenants = h.tenants
 	ops.acl = h.acl
 	ops.e2e = h.e2e
+	ops.plainMarks = h.plainMarks
 	ops.thumbs = h.thumbs
 	ops.staged = h.staged
 	ops.body = h.body
@@ -281,6 +287,14 @@ var fileToolVerb = map[string]string{
 	"archive_extract":      auth.VerbWrite,
 	"share_list":           auth.VerbRead,
 	"file_request_create":  auth.VerbWrite,
+	// Rules (ai_doors_rules.go). One that deletes asks `delete` as well, in
+	// the handler (mayDelete).
+	"rules_list":   auth.VerbRead,
+	"rule_runs":    auth.VerbRead,
+	"rule_preview": auth.VerbRead,
+	"rule_save":    auth.VerbWrite,
+	"rule_state":   auth.VerbWrite,
+	"rule_delete":  auth.VerbWrite,
 
 	// The bell, stars, comments and item permissions (ai_doors_people.go).
 	// Marking one's own notices read is bookkeeping (`read`, as the bell's
@@ -340,8 +354,8 @@ func withdrawUngrantedFileTools(srv *mcp.Server, tok *model.APIToken) {
 // ───── tool input/output types ─────
 
 type mcpListIn struct {
-	Path string `json:"path,omitempty" jsonschema:"adapter://dir path to list; empty = first storage root"`
-	Sort string `json:"sort,omitempty" jsonschema:"order: name (default), modified, size or type; a leading - reverses it (-modified = newest first). Folders always come before files."`
+	Path string `json:"path,omitempty" jsonschema:"folder to list, as adapter://folder (main://reports); empty = the root of the first storage"`
+	Sort string `json:"sort,omitempty" jsonschema:"name (default), modified, size or type; a leading - reverses it (-modified = newest first). Folders always come before files."`
 }
 type mcpEntriesOut struct {
 	Entries []aiEntry `json:"entries"`
@@ -351,7 +365,7 @@ type mcpEntriesOut struct {
 type mcpRootIn struct{}
 
 type mcpReadIn struct {
-	Path string `json:"path" jsonschema:"adapter://file path to read"`
+	Path string `json:"path" jsonschema:"the file, as adapter://folder/name (main://notes/todo.md)"`
 }
 type mcpReadOut struct {
 	Path     string `json:"path"`
@@ -361,18 +375,18 @@ type mcpReadOut struct {
 }
 
 type mcpWriteIn struct {
-	Path          string `json:"path" jsonschema:"adapter://file path to create or overwrite"`
-	Content       string `json:"content,omitempty" jsonschema:"UTF-8 text content (use content_base64 for binary)"`
-	ContentBase64 string `json:"content_base64,omitempty" jsonschema:"base64-encoded binary content"`
+	Path          string `json:"path" jsonschema:"where the file goes, name included: adapter://folder/name (main://notes/todo.md)"`
+	Content       string `json:"content,omitempty" jsonschema:"the whole new content as UTF-8 text; left out with no content_base64 = an empty file"`
+	ContentBase64 string `json:"content_base64,omitempty" jsonschema:"the whole new content as standard base64, for binary; used instead of content when both are given"`
 }
 type mcpEntryOut struct {
 	Entry *aiEntry `json:"entry"`
 }
 
 type mcpUploadTicketIn struct {
-	Path             string `json:"path" jsonschema:"adapter://file path the upload will land at (a FILE path, not a folder)"`
-	ExpiresInSeconds int    `json:"expires_in_seconds,omitempty" jsonschema:"how long the URL stays valid (default 1800, max 86400)"`
-	MaxBytes         int64  `json:"max_bytes,omitempty" jsonschema:"optional lower ceiling than the server maximum"`
+	Path             string `json:"path" jsonschema:"where the upload lands, file name included (main://video/talk.mp4); a FILE path, not a folder"`
+	ExpiresInSeconds int    `json:"expires_in_seconds,omitempty" jsonschema:"how long the URL stays valid (default 1800, at most 86400; more counts as 86400)"`
+	MaxBytes         int64  `json:"max_bytes,omitempty" jsonschema:"largest upload the URL takes, in bytes; default and most 536870912 (512 MiB)"`
 }
 type mcpUploadTicketOut struct {
 	URL        string `json:"url"`
@@ -385,33 +399,37 @@ type mcpUploadTicketOut struct {
 }
 
 type mcpPathIn struct {
-	Path string `json:"path" jsonschema:"adapter://path"`
+	Path string `json:"path" jsonschema:"the file or folder, as adapter://folder/name (main://reports/q1.pdf)"`
 }
 type mcpOKOut struct {
 	OK bool `json:"ok"`
 }
 
+type mcpMkdirIn struct {
+	Path string `json:"path" jsonschema:"the folder to create, its own name included (main://reports/2026)"`
+}
+
 type mcpMoveIn struct {
-	Src string `json:"src" jsonschema:"source adapter://path"`
-	Dst string `json:"dst" jsonschema:"destination adapter://path (same storage)"`
+	Src string `json:"src" jsonschema:"what to move, as adapter://folder/name (main://in/a.pdf)"`
+	Dst string `json:"dst" jsonschema:"where it lands, its new name included (main://done/a.pdf, not main://done); another storage is allowed"`
 }
 
 type mcpSearchIn struct {
-	Path  string `json:"path,omitempty" jsonschema:"adapter:// scope for the search; empty = first storage"`
-	Query string `json:"query" jsonschema:"text to match against file/dir names (and file contents unless content=false); separators and typos are forgiven, and tag:NAME / -tag:NAME filter by tag"`
+	Path  string `json:"path,omitempty" jsonschema:"storage or folder to search in (main:// or main://reports); empty = the first storage"`
+	Query string `json:"query" jsonschema:"words to find, e.g. invoice 2026 tag:paid"`
 	// Content is a *bool so an omitted argument defaults to TRUE (the
 	// frozen v0.2 contract) while an explicit false still turns it off.
-	Content *bool `json:"content,omitempty" jsonschema:"also match inside extracted file contents and return snippets (default true)"`
+	Content *bool `json:"content,omitempty" jsonschema:"also match inside file contents and return snippets (default true); false = names only"`
 	// The narrowing (filex 0.54): the same parameters /api/files/search
 	// takes, applied before the result count is cut.
 	Type           string `json:"type,omitempty" jsonschema:"only this kind: file, dir, document, spreadsheet, presentation, pdf, image, video, audio, archive, code, text or other"`
 	Mime           string `json:"mime,omitempty" jsonschema:"only mime types starting with this (image/, application/pdf)"`
 	ModifiedAfter  string `json:"modified_after,omitempty" jsonschema:"modified at or after: RFC 3339, YYYY-MM-DD or unix milliseconds"`
 	ModifiedBefore string `json:"modified_before,omitempty" jsonschema:"modified at or before: RFC 3339, YYYY-MM-DD or unix milliseconds"`
-	MinSize        string `json:"min_size,omitempty" jsonschema:"at least this many bytes (folders never match a size bound)"`
-	MaxSize        string `json:"max_size,omitempty" jsonschema:"at most this many bytes"`
-	Under          string `json:"under,omitempty" jsonschema:"only inside this folder (adapter://dir or a storage-relative path)"`
-	NotUnder       string `json:"not_under,omitempty" jsonschema:"only outside this folder"`
+	MinSize        string `json:"min_size,omitempty" jsonschema:"at least this many bytes, digits only; folders never match a size bound"`
+	MaxSize        string `json:"max_size,omitempty" jsonschema:"at most this many bytes, digits only"`
+	Under          string `json:"under,omitempty" jsonschema:"only inside this folder (main://reports, or a path within the storage)"`
+	NotUnder       string `json:"not_under,omitempty" jsonschema:"only outside this folder, written like under"`
 	Owner          string `json:"owner,omitempty" jsonschema:"me, system (nobody put it there through filex) or an account id"`
 	Hidden         string `json:"hidden,omitempty" jsonschema:"false drops names starting with a dot; default keeps them"`
 }
@@ -441,8 +459,8 @@ func (in mcpSearchIn) filterValues() url.Values {
 // mcpTagsIn is the file_tags input. `Set` is a pointer so "not given" (read)
 // and "given, empty" (clear every tag you can see) are different calls.
 type mcpTagsIn struct {
-	Path string     `json:"path" jsonschema:"adapter://path of the file or folder"`
-	Set  *[]tagItem `json:"set,omitempty" jsonschema:"omit to only read. When given, the file's tags that YOU can see become exactly this list ([] clears them). Every item is {name, kind}: kind personal = only you see it; kind team = everyone in your tenant who can see the file, and adding or removing one needs edit permission on it. Names keep their capitals; matching ignores case (Turkish I/ı/İ/i count as one letter)."`
+	Path string     `json:"path" jsonschema:"the file or folder, as adapter://folder/name (main://reports/q1.pdf)"`
+	Set  *[]tagItem `json:"set,omitempty" jsonschema:"omit to only read. The complete new list, e.g. [{name: paid, kind: team}]; [] clears every tag you can see. Names keep their capitals; matching ignores case (Turkish I/ı/İ/i count as one letter)."`
 }
 
 // mcpSearchEntry is one file_search hit: the classic entry plus the v0.2
@@ -461,25 +479,25 @@ type mcpSearchOut struct {
 }
 
 type mcpShareIn struct {
-	Path           string `json:"path" jsonschema:"adapter://file-or-folder to share (folders download as a zip)"`
-	Pin            bool   `json:"pin,omitempty" jsonschema:"generate a random PIN to protect the link"`
-	ExpiresInDays  int    `json:"expires_in_days,omitempty" jsonschema:"link expiry in days (0 = never)"`
-	MaxDownloads   int    `json:"max_downloads,omitempty" jsonschema:"max downloads (0 = unlimited)"`
-	NotifyDownload bool   `json:"notify_download,omitempty" jsonschema:"notify the account that makes the link when it is first downloaded"`
+	Path           string `json:"path" jsonschema:"the file or folder to share, as adapter://folder/name (main://reports/q1.pdf)"`
+	Pin            bool   `json:"pin,omitempty" jsonschema:"protect the link with a generated PIN, answered once (default false)"`
+	ExpiresInDays  int    `json:"expires_in_days,omitempty" jsonschema:"days the link lives; 0, left out or too many = as long as the server allows"`
+	MaxDownloads   int    `json:"max_downloads,omitempty" jsonschema:"stop after this many downloads; 0 or left out = no limit"`
+	NotifyDownload bool   `json:"notify_download,omitempty" jsonschema:"notify you when the link is first downloaded (default false)"`
 }
 
 type mcpUnshareIn struct {
-	Token string `json:"token" jsonschema:"the share token to revoke"`
+	Token string `json:"token" jsonschema:"the link's token (not its URL), from file_share, file_request_create or share_list"`
 }
 
 type mcpZipIn struct {
-	Sources []string `json:"sources" jsonschema:"adapter:// paths to pack (files and/or folders; folders are zipped recursively)"`
-	Dest    string   `json:"dest" jsonschema:"adapter:// path of the .zip to create (same storage as the sources)"`
+	Sources []string `json:"sources" jsonschema:"files and folders to pack, as adapter://folder/name, all on dest's storage"`
+	Dest    string   `json:"dest" jsonschema:"the .zip to write, name included (main://out/reports.zip)"`
 }
 
 type mcpUnzipIn struct {
-	Src     string `json:"src" jsonschema:"adapter:// path of the .zip to extract"`
-	DestDir string `json:"dest_dir" jsonschema:"adapter:// directory to extract into (same storage as src)"`
+	Src     string `json:"src" jsonschema:"the .zip to extract, as adapter://folder/name (main://in/photos.zip)"`
+	DestDir string `json:"dest_dir" jsonschema:"folder to extract into, on src's storage (main://photos)"`
 }
 type mcpUnzipOut struct {
 	Extracted int `json:"extracted"` // number of files written
@@ -488,7 +506,8 @@ type mcpUnzipOut struct {
 	// zip-slip entry or a kind conflict.
 	Refused int `json:"refused,omitempty"`
 	// Skipped: the members left out, one by one (name and reason:
-	// unsafe_path, name_not_allowed, name_too_long, encrypted_folder), at
+	// unsafe_path, name_not_allowed, name_too_long, encrypted_folder,
+	// no_permission, blocked_file_type), at
 	// most 100;
 	// SkippedMore counts the rest (task #238).
 	Skipped     []skippedMember `json:"skipped,omitempty"`
@@ -509,230 +528,188 @@ func (h *AIMCP) searchIndex() *search.Index {
 // registerFilexTools wires every MCP tool onto srv, bound to ops. idx (may
 // be nil) powers file_search's content mode.
 func registerFilexTools(srv *mcp.Server, ops *aiOps, idx *search.Index) {
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "file_root",
-		Description: "Report your access scope FIRST: the confinement root you're locked to (if any) and the storage adapter names you can address. If confined, address files with bare relative paths (they resolve UNDER your root) or full adapter://root/... paths - never guess adapter names.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ mcpRootIn) (*mcp.CallToolResult, aiRootInfo, error) {
-		return nil, ops.RootInfo(ctx), nil
-	})
-
-	mcp.AddTool(srv, &mcp.Tool{
-		Name: "file_list",
-		Description: "List files and folders in a directory. Path is adapter://dir (adapter = storage name); empty path lists the first storage's root. " +
-			"An entry with encrypted: true is end-to-end encrypted (inside the encrypted folder named by e2e_root, or a single encrypted .fxe file): filex holds no key, so its content cannot be read here.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpListIn) (*mcp.CallToolResult, mcpEntriesOut, error) {
-		order, ok := listorder.Parse(in.Sort, listorder.Default)
-		if !ok {
-			return toolErr[mcpEntriesOut](fmt.Errorf("bad sort %q: use name, modified, size or type, optionally with a leading -", in.Sort))
-		}
-		entries, err := ops.ListSorted(ctx, in.Path, order)
-		if err != nil {
-			return toolErr[mcpEntriesOut](err)
-		}
-		return nil, mcpEntriesOut{Entries: entries}, nil
-	})
-
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "file_info",
-		Description: "Get metadata (size, mime, type, modified time, SHA-256 when known) for a single file or folder, including encrypted / e2e_root as file_list reports them.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpPathIn) (*mcp.CallToolResult, mcpEntryOut, error) {
-		e, err := ops.Info(ctx, in.Path)
-		if err != nil {
-			return toolErr[mcpEntryOut](err)
-		}
-		return nil, mcpEntryOut{Entry: e}, nil
-	})
-
-	mcp.AddTool(srv, &mcp.Tool{
-		Name: "file_read",
-		Description: "Read a file's contents. Returns UTF-8 text when the bytes are valid UTF-8, otherwise base64. Files above 8 MiB are rejected - use the REST download endpoint for those. " +
-			"An end-to-end encrypted file (encrypted: true) is refused with E2E_ENCRYPTED: filex holds no key; the person decrypts it in the filex web UI or with `filex decrypt`.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpReadIn) (*mcp.CallToolResult, mcpReadOut, error) {
-		data, mime, err := ops.ReadBytes(ctx, in.Path)
-		if err != nil {
-			return toolErr[mcpReadOut](err)
-		}
-		out := mcpReadOut{Path: in.Path, Mime: mime}
-		if utf8.Valid(data) {
-			out.Encoding = "utf-8"
-			out.Content = string(data)
-		} else {
-			out.Encoding = "base64"
-			out.Content = base64.StdEncoding.EncodeToString(data)
-		}
-		return nil, out, nil
-	})
-
-	mcp.AddTool(srv, &mcp.Tool{
-		Name: "file_write",
-		Description: "Create or overwrite a file from content you produce here: UTF-8 text in `content`, or small binary as base64 in `content_base64`. These bytes travel inside the tool call, so a file that already exists on YOUR disk - anything more than ~1 MB - must NOT be sent this way: call `file_upload_ticket` instead and stream it with curl. " +
-			"A path inside an end-to-end encrypted folder is refused with E2E_PLAINTEXT_REFUSED, because filex would store the bytes there unencrypted: the person uploads it in the filex web UI with the folder unlocked.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpWriteIn) (*mcp.CallToolResult, mcpEntryOut, error) {
-		var data []byte
-		if in.ContentBase64 != "" {
-			b, derr := base64.StdEncoding.DecodeString(in.ContentBase64)
-			if derr != nil {
-				return toolErr[mcpEntryOut](errors.New("bad base64: " + derr.Error()))
-			}
-			data = b
-		} else {
-			data = []byte(in.Content)
-		}
-		e, err := ops.Write(ctx, in.Path, data)
-		if err != nil {
-			return toolErr[mcpEntryOut](err)
-		}
-		mcpAuditWrite(ctx, ops.store, "file_write")
-		return nil, mcpEntryOut{Entry: e}, nil
-	})
-
-	mcp.AddTool(srv, &mcp.Tool{
-		Name: "file_upload_ticket",
-		Description: "Upload a LOCAL file of any size (video, dataset, spreadsheet, archive) without its bytes " +
-			"passing through this conversation. Returns a short-lived, credential-free URL plus the exact `curl` " +
-			"line to run: `curl -T <local-file> <url>`. The destination is fixed by this call, the URL accepts " +
-			"exactly one upload and needs NO token, so an agent without filex credentials can still finish the " +
-			"transfer. Use this whenever the file is already on disk - never base64 it into file_write. Run the " +
-			"returned line on the machine that HOLDS the file (a `powershell` variant is returned too); if you " +
-			"cannot run commands at all, hand the line to the user. Confirm the result with file_info afterwards.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUploadTicketIn) (*mcp.CallToolResult, mcpUploadTicketOut, error) {
-		info, err := ops.CreateUploadTicket(ctx, uploadTicketRequest{
-			Path:             in.Path,
-			ExpiresInSeconds: in.ExpiresInSeconds,
-			MaxBytes:         in.MaxBytes,
+	addTool(srv, "file_root", "Report what this key can reach: the folder it is confined to, if any, and the names of the storages (adapters) it can address. Call it FIRST, before you know any path; it changes nothing. A confined key addresses files with bare relative paths, which resolve UNDER its root, or with full adapter://root/... paths. Never guess an adapter name.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ mcpRootIn) (*mcp.CallToolResult, aiRootInfo, error) {
+			return nil, ops.RootInfo(ctx), nil
 		})
-		if err != nil {
-			return toolErr[mcpUploadTicketOut](err)
-		}
-		mcpAuditWrite(ctx, ops.store, "file_upload_ticket")
-		return nil, mcpUploadTicketOut{
-			URL:        info.URL,
-			Path:       info.Path,
-			MaxBytes:   info.MaxBytes,
-			ExpiresAt:  info.ExpiresAt,
-			Curl:       info.Curl,
-			PowerShell: info.PowerShell,
-			Next:       info.Next,
-		}, nil
-	})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "file_delete",
-		Description: "Soft-delete a file or folder (moved to filex trash, recoverable from the UI).",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpPathIn) (*mcp.CallToolResult, mcpOKOut, error) {
-		if err := ops.Delete(ctx, in.Path); err != nil {
-			return toolErr[mcpOKOut](err)
-		}
-		mcpAuditWrite(ctx, ops.store, "file_delete")
-		return nil, mcpOKOut{OK: true}, nil
-	})
+	addTool(srv, "file_list", "List one folder: every file and folder directly in it that you may see, in one answer (no paging, not recursive). To find something by name or content use file_search; for one path you already have, file_info. An entry with encrypted: true is end-to-end encrypted (inside the folder e2e_root names, or a single .fxe file): filex holds no key, so its content cannot be read here. plaintext: true on such an entry means it was stored in that folder unencrypted.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpListIn) (*mcp.CallToolResult, mcpEntriesOut, error) {
+			order, ok := listorder.Parse(in.Sort, listorder.Default)
+			if !ok {
+				return toolErr[mcpEntriesOut](fmt.Errorf("bad sort %q: use name, modified, size or type, optionally with a leading -", in.Sort))
+			}
+			entries, err := ops.ListSorted(ctx, in.Path, order)
+			if err != nil {
+				return toolErr[mcpEntriesOut](err)
+			}
+			return nil, mcpEntriesOut{Entries: entries}, nil
+		})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name: "file_move",
-		// ⚠⚠ "Never overwrites" is here, in the text the model actually reads,
-		// and not only in docs/MCP.md. An agent that believes a move replaces
-		// the destination reports the path it asked for, and after a
-		// de-collision that path holds somebody else's file — it would tell its
-		// user the file is somewhere it is not. The stale "within the same
-		// storage" this line used to say was the same kind of lie in the other
-		// direction: cross-storage moves have worked since v0.27.0.
-		Description: "Move or rename a file/folder, within a storage or across two (the bytes are copied and verified, then the source is removed). Never overwrites: if dst is taken the item lands on a free name beside it (rapor-copy.txt), so use the returned entry.path - it may differ from what you asked for. entry.type says what moved: \"dir\" for a folder, \"file\" for a file. Moving an item onto its own path does nothing. A folder moved across storages that holds links filex cannot follow is copied WITHOUT them and its source is KEPT: then entry.source_kept is true and entry.left_behind names each one - a success, do not retry.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpMoveIn) (*mcp.CallToolResult, mcpEntryOut, error) {
-		e, err := ops.Move(ctx, in.Src, in.Dst)
-		if err != nil {
-			return toolErr[mcpEntryOut](err)
-		}
-		mcpAuditWrite(ctx, ops.store, "file_move")
-		return nil, mcpEntryOut{Entry: e}, nil
-	})
+	addTool(srv, "file_info", "Get the metadata of one file or folder by its exact path: type, size, mime, modified time and, when known, SHA-256. Read-only; for the content use file_read, for a folder's entries file_list. Use it to check that a path exists or an upload arrived: one that is not there, or that you may not see, is a not-found error, and a storage's root is refused. Without sha256, sha256_state says why: none (never recorded) or outdated (changed outside filex since). encrypted and e2e_root are as in file_list.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpPathIn) (*mcp.CallToolResult, mcpEntryOut, error) {
+			e, err := ops.Info(ctx, in.Path)
+			if err != nil {
+				return toolErr[mcpEntryOut](err)
+			}
+			return nil, mcpEntryOut{Entry: e}, nil
+		})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "file_mkdir",
-		Description: "Create a directory at the given adapter://path.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpPathIn) (*mcp.CallToolResult, mcpEntryOut, error) {
-		e, err := ops.Mkdir(ctx, in.Path)
-		if err != nil {
-			return toolErr[mcpEntryOut](err)
-		}
-		mcpAuditWrite(ctx, ops.store, "file_mkdir")
-		return nil, mcpEntryOut{Entry: e}, nil
-	})
+	addTool(srv, "file_read", "Read a file's whole content: UTF-8 text when the bytes are valid UTF-8, otherwise base64 (encoding says which). Needs files.download on it. A folder is refused (file_list), and so is a file above 8 MiB, of which no part can be read here: hand it to a person with file_share, or download it over the REST API. An end-to-end encrypted file is refused with E2E_ENCRYPTED: filex holds no key; the person decrypts it in the filex web UI or with `filex decrypt`.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpReadIn) (*mcp.CallToolResult, mcpReadOut, error) {
+			data, mime, err := ops.ReadBytes(ctx, in.Path)
+			if err != nil {
+				return toolErr[mcpReadOut](err)
+			}
+			out := mcpReadOut{Path: in.Path, Mime: mime}
+			if utf8.Valid(data) {
+				out.Encoding = "utf-8"
+				out.Content = string(data)
+			} else {
+				out.Encoding = "base64"
+				out.Content = base64.StdEncoding.EncodeToString(data)
+			}
+			return nil, out, nil
+		})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "file_search",
-		Description: "Search file/folder names AND (by default) inside extracted file contents within a storage. Name matching is forgiving: `.`, `-`, `_` and a space are interchangeable (`invoice 2026` finds `invoice_2026.pdf`), every word must match, and one typo is tolerated. A query may carry `tag:<name>` / `-tag:<name>` filters, which narrow to (or exclude) files carrying that tag - your personal tag of that name or your team's, both count; a tag that does not exist returns nothing. Results are ranked: exact filename, prefix, name, path, fuzzy, then content-only. Content hits include a plain-text snippet with matches wrapped in « ». Pass content=false for the old name-only behavior.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpSearchIn) (*mcp.CallToolResult, mcpSearchOut, error) {
-		withContent := in.Content == nil || *in.Content
-		entries, err := mcpSearch(ctx, ops, idx, in.Path, in.Query, withContent, in.filterValues())
-		if err != nil {
-			return toolErr[mcpSearchOut](err)
-		}
-		return nil, mcpSearchOut{Entries: entries}, nil
-	})
+	addTool(srv, "file_write", "Create a file, or REPLACE the whole content of an existing one (there is no append), with content you produce here: text in `content`, small binary as base64 in `content_base64`. The content it replaces is kept as a version (file_versions) unless the server has that switched off. Needs files.create for a new file, files.modify for an existing one; a path that is a folder is refused. The bytes travel inside this call: a file that is already on a disk, or anything over ~1 MB, goes with file_upload_ticket. Inside an end-to-end encrypted folder it is refused (E2E_PLAINTEXT_REFUSED), because filex would store the bytes unencrypted: the person uploads there in the web UI.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpWriteIn) (*mcp.CallToolResult, mcpEntryOut, error) {
+			var data []byte
+			if in.ContentBase64 != "" {
+				b, derr := base64.StdEncoding.DecodeString(in.ContentBase64)
+				if derr != nil {
+					return toolErr[mcpEntryOut](errors.New("bad base64: " + derr.Error()))
+				}
+				data = b
+			} else {
+				data = []byte(in.Content)
+			}
+			e, err := ops.Write(ctx, in.Path, data)
+			if err != nil {
+				return toolErr[mcpEntryOut](err)
+			}
+			mcpAuditWrite(ctx, ops.store, "file_write")
+			return nil, mcpEntryOut{Entry: e}, nil
+		})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "file_tags",
-		Description: "Read or set a file's tags. Tags come in two kinds and every tag says which: `personal` (only you - the token's user - see it, like a star) and `team` (shared with everyone in your tenant who can see the file; adding or removing one needs edit permission, see can_edit_team). Without `set` it only reads. With `set` the tags you can see become exactly that list - always name the kind of each; there is no default. Other people's personal tags and other tenants' tags are never shown or touched.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpTagsIn) (*mcp.CallToolResult, aiTagsResult, error) {
-		res, err := ops.Tags(ctx, in.Path, in.Set)
-		if err != nil {
-			return toolErr[aiTagsResult](err)
-		}
-		if in.Set != nil {
-			mcpAuditWrite(ctx, ops.store, "file_tags")
-		}
-		return nil, *res, nil
-	})
+	addTool(srv, "file_upload_ticket", "Upload a file from a LOCAL disk, up to 512 MiB, without its bytes passing through this conversation. The call itself uploads nothing: it answers a URL and the exact `curl -T <local-file> <url>` line (and a `powershell` one) to run on the machine that HOLDS the file; if you cannot run commands, hand the line to the user. The URL fixes the destination, takes exactly one upload and needs NO key, so whoever holds it can use it until it expires. The upload replaces an existing file as file_write does and needs the same rights. Check the result with file_info. For content you generate, use file_write.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUploadTicketIn) (*mcp.CallToolResult, mcpUploadTicketOut, error) {
+			info, err := ops.CreateUploadTicket(ctx, uploadTicketRequest{
+				Path:             in.Path,
+				ExpiresInSeconds: in.ExpiresInSeconds,
+				MaxBytes:         in.MaxBytes,
+			})
+			if err != nil {
+				return toolErr[mcpUploadTicketOut](err)
+			}
+			mcpAuditWrite(ctx, ops.store, "file_upload_ticket")
+			return nil, mcpUploadTicketOut{
+				URL:        info.URL,
+				Path:       info.Path,
+				MaxBytes:   info.MaxBytes,
+				ExpiresAt:  info.ExpiresAt,
+				Curl:       info.Curl,
+				PowerShell: info.PowerShell,
+				Next:       info.Next,
+			}, nil
+		})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name: "file_share",
-		Description: "Create a public share link for a file or folder (folders download as a ZIP). Returns the URL, a one-time PIN if pin=true, and download_command: the ready curl and PowerShell lines that fetch it (PIN, folder ZIP and redirects already handled - pass them on as they are). Use this to hand a file to someone without filex access - do NOT stream large files back through file_read. " +
-			"An end-to-end encrypted folder and anything inside it is never shared (E2E_ENCRYPTED). A single encrypted file (.fxe) is: the result says encrypted: true, and its recipient needs the file's password to open it.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpShareIn) (*mcp.CallToolResult, aiShareResult, error) {
-		res, err := ops.CreateShare(ctx, in.Path, in.Pin, in.ExpiresInDays, in.MaxDownloads, in.NotifyDownload)
-		if err != nil {
-			return toolErr[aiShareResult](err)
-		}
-		mcpAuditWrite(ctx, ops.store, "file_share")
-		return nil, *res, nil
-	})
+	addTool(srv, "file_delete", "Delete a file, or a folder with everything in it. It goes to the trash, where trash_list shows it and trash_restore brings it back; only on a storage that cannot keep a trash is it gone for good. Needs files.delete on the item and, for a folder, on everything inside it: if one thing in it may not be deleted, nothing is.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpPathIn) (*mcp.CallToolResult, mcpOKOut, error) {
+			if err := ops.Delete(ctx, in.Path); err != nil {
+				return toolErr[mcpOKOut](err)
+			}
+			mcpAuditWrite(ctx, ops.store, "file_delete")
+			return nil, mcpOKOut{OK: true}, nil
+		})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "file_unshare",
-		Description: "Revoke a public link or a file request by its token (file_share and file_request_create answer it; share_list lists yours).",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUnshareIn) (*mcp.CallToolResult, mcpOKOut, error) {
-		if err := ops.RevokeShare(ctx, in.Token); err != nil {
-			return toolErr[mcpOKOut](err)
-		}
-		mcpAuditWrite(ctx, ops.store, "file_unshare")
-		return nil, mcpOKOut{OK: true}, nil
-	})
+	// ⚠⚠ "Never overwrites" is here, in the text the model actually reads,
+	// and not only in docs/MCP.md. An agent that believes a move replaces
+	// the destination reports the path it asked for, and after a
+	// de-collision that path holds somebody else's file — it would tell its
+	// user the file is somewhere it is not. The stale "within the same
+	// storage" this line used to say was the same kind of lie in the other
+	// direction: cross-storage moves have worked since v0.27.0.
+	addTool(srv, "file_move", "Move or rename a file or folder, within a storage or across two (the bytes are copied and verified, then the source is removed). Never overwrites: if dst is taken the item lands on a free name beside it (rapor-copy.txt), so use the returned entry.path - it may differ from what you asked for. A new name needs files.rename, another folder files.move; to keep the original use file_copy. Moving an item onto its own path does nothing. A folder moved across storages that holds links filex cannot follow is copied WITHOUT them and its source is KEPT: then entry.source_kept is true and entry.left_behind names each one - a success, do not retry.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpMoveIn) (*mcp.CallToolResult, mcpEntryOut, error) {
+			e, err := ops.Move(ctx, in.Src, in.Dst)
+			if err != nil {
+				return toolErr[mcpEntryOut](err)
+			}
+			mcpAuditWrite(ctx, ops.store, "file_move")
+			return nil, mcpEntryOut{Entry: e}, nil
+		})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name: "file_zip",
-		Description: "Pack one or more files/folders into a .zip ON THE SERVER (folders recurse). The archive is written to storage at `dest` - the bytes never travel over MCP. To let someone download a big zip, call file_share on `dest`; do NOT file_read it. " +
-			"Packing needs download permission on every source. Files inside an end-to-end encrypted folder cannot be packed into a zip outside it (E2E_BOUNDARY); the encrypted folder itself can, with its key file.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpZipIn) (*mcp.CallToolResult, mcpEntryOut, error) {
-		e, err := ops.Zip(ctx, in.Sources, in.Dest)
-		if err != nil {
-			return toolErr[mcpEntryOut](err)
-		}
-		mcpAuditWrite(ctx, ops.store, "file_zip")
-		return nil, mcpEntryOut{Entry: e}, nil
-	})
+	addTool(srv, "file_mkdir", "Create an empty folder and answer its entry. A folder that already exists is left as it is and the call succeeds, so repeating it is safe; a FILE of that name is an error. Missing folders above it are made too, except on a WebDAV storage, where the parent has to exist. Needs files.create in the folder that gains it. To put a folder you already have somewhere else use file_copy or file_move.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpMkdirIn) (*mcp.CallToolResult, mcpEntryOut, error) {
+			e, err := ops.Mkdir(ctx, in.Path)
+			if err != nil {
+				return toolErr[mcpEntryOut](err)
+			}
+			mcpAuditWrite(ctx, ops.store, "file_mkdir")
+			return nil, mcpEntryOut{Entry: e}, nil
+		})
 
-	mcp.AddTool(srv, &mcp.Tool{
-		Name: "file_unzip",
-		Description: "Extract a .zip already in storage into dest_dir ON THE SERVER (zip-slip protected; every entry stays within your confinement root). Returns the number of files written. " +
-			"Extracting into an end-to-end encrypted folder is refused with E2E_PLAINTEXT_REFUSED.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUnzipIn) (*mcp.CallToolResult, mcpUnzipOut, error) {
-		n, refused, skips, err := ops.Unzip(ctx, in.Src, in.DestDir)
-		if err != nil {
-			return toolErr[mcpUnzipOut](err)
-		}
-		mcpAuditWrite(ctx, ops.store, "file_unzip")
-		return nil, mcpUnzipOut{Extracted: n, Refused: refused, Skipped: skips.List, SkippedMore: skips.More}, nil
-	})
+	addTool(srv, "file_search", "Find files and folders by name AND (by default) by the text inside them, in one storage per call. To see what is in a folder use file_list. Forgiving: `.`, `-`, `_` and a space are interchangeable (`invoice 2026` finds `invoice_2026.pdf`), every word must match, one typo is tolerated. `tag:<name>` / `-tag:<name>` in the query keep or drop files with that tag, yours or your team's; a tag that does not exist finds nothing. Best match first: exact name, prefix, name, path, fuzzy, then content only, with a plain-text snippet that marks matches « ». No paging, and a long result is cut (a few hundred): narrow it with the filters.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpSearchIn) (*mcp.CallToolResult, mcpSearchOut, error) {
+			withContent := in.Content == nil || *in.Content
+			entries, err := mcpSearch(ctx, ops, idx, in.Path, in.Query, withContent, in.filterValues())
+			if err != nil {
+				return toolErr[mcpSearchOut](err)
+			}
+			return nil, mcpSearchOut{Entries: entries}, nil
+		})
+
+	addTool(srv, "file_tags", "Read the tags of a file or folder or, with `set`, replace them. Without `set` nothing changes. With `set` the tags you can see become exactly that list and one you leave out is removed, so read first. Each tag is `personal` (only you see it) or `team` (everyone in your tenant who can see the file); there is no default kind. Setting needs a key with write, and changing a team tag edit permission (can_edit_team). Other people's personal tags and other tenants' tags are never shown or touched. For a plain bookmark use file_star.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpTagsIn) (*mcp.CallToolResult, aiTagsResult, error) {
+			res, err := ops.Tags(ctx, in.Path, in.Set)
+			if err != nil {
+				return toolErr[aiTagsResult](err)
+			}
+			if in.Set != nil {
+				mcpAuditWrite(ctx, ops.store, "file_tags")
+			}
+			return nil, *res, nil
+		})
+
+	addTool(srv, "file_share", "Make a public download link: whoever has the URL gets the file, or the folder as a ZIP, without an account. To let people send files IN use file_request_create; to let a colleague in, file_permission_set. Each call makes another link: share_list shows yours, file_unshare stops one. Needs edit rights and files.download on the item and the account's share.links; not for a storage's root. The server caps how long a link lives (7 days unless an administrator changed it): read expires_at. Answers url, token, the PIN (once) and download_command, ready curl and PowerShell lines to pass on as they are. An end-to-end encrypted folder and anything inside it is never shared (E2E_ENCRYPTED); a single encrypted file (.fxe) is, and its recipient needs the file's password.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpShareIn) (*mcp.CallToolResult, aiShareResult, error) {
+			res, err := ops.CreateShare(ctx, in.Path, in.Pin, in.ExpiresInDays, in.MaxDownloads, in.NotifyDownload)
+			if err != nil {
+				return toolErr[aiShareResult](err)
+			}
+			mcpAuditWrite(ctx, ops.store, "file_share")
+			return nil, *res, nil
+		})
+
+	addTool(srv, "file_unshare", "Stop a public link, made by file_share or file_request_create, by its token. It stops working at once and cannot be switched on again - make a new one; the shared files, and what was uploaded through it, stay. You can stop your own links, an administrator anybody's. An unknown token is an error (share not found); stopping a stopped link again succeeds. share_list has the tokens. To take a person's access away use file_permission_revoke.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUnshareIn) (*mcp.CallToolResult, mcpOKOut, error) {
+			if err := ops.RevokeShare(ctx, in.Token); err != nil {
+				return toolErr[mcpOKOut](err)
+			}
+			mcpAuditWrite(ctx, ops.store, "file_unshare")
+			return nil, mcpOKOut{OK: true}, nil
+		})
+
+	addTool(srv, "file_zip", "Pack files and folders (recursively) into a .zip on the server and answer when it is there. REPLACES an existing file at dest (kept as a version, as by file_write). Use archive_create for 7z or TAR, a password, sources from several storages, a big job, or to refuse a taken dest. Needs files.download on every source and file_write's rights at dest; what you may not download inside a folder is left out. The bytes never travel over MCP: to hand the zip out call file_share on dest, do NOT file_read it. Files inside an end-to-end encrypted folder cannot be packed outside it (E2E_BOUNDARY); the whole folder can, with its key file.",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpZipIn) (*mcp.CallToolResult, mcpEntryOut, error) {
+			e, err := ops.Zip(ctx, in.Sources, in.Dest)
+			if err != nil {
+				return toolErr[mcpEntryOut](err)
+			}
+			mcpAuditWrite(ctx, ops.store, "file_zip")
+			return nil, mcpEntryOut{Entry: e}, nil
+		})
+
+	addTool(srv, "file_unzip", "Extract a .zip that is already in storage into dest_dir on the server and answer when it is done. REPLACES files of the same name (kept as versions, as by file_write). Use archive_extract for another format, a password, only some entries, or a big job. Needs files.create in dest_dir. Entries that would land outside dest_dir or are not allowed there are left out; skipped says which and why. Into an end-to-end encrypted folder it is refused (E2E_PLAINTEXT_REFUSED).",
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpUnzipIn) (*mcp.CallToolResult, mcpUnzipOut, error) {
+			n, refused, skips, err := ops.Unzip(ctx, in.Src, in.DestDir)
+			if err != nil {
+				return toolErr[mcpUnzipOut](err)
+			}
+			mcpAuditWrite(ctx, ops.store, "file_unzip")
+			return nil, mcpUnzipOut{Extracted: n, Refused: refused, Skipped: skips.List, SkippedMore: skips.More}, nil
+		})
 
 	registerDoorTools(srv, ops)
 }
@@ -769,6 +746,9 @@ var mcpWriteTwin = map[string]string{
 	"archive_create":       "/api/ai/archive/create",
 	"archive_extract":      "/api/ai/archive/extract",
 	"file_request_create":  "/api/ai/share/request",
+	"rule_save":            "/api/ai/rules",
+	"rule_state":           "/api/ai/rules/{id}/state",
+	"rule_delete":          "/api/ai/rules/{id}/delete",
 
 	"file_star":              "/api/ai/star",
 	"file_comment_add":       "/api/ai/comments",
@@ -914,6 +894,7 @@ func mcpSearch(ctx context.Context, ops *aiOps, idx *search.Index, p, query stri
 			e.LastModified = n.BackendMtime.UnixMilli()
 		}
 		markE2e(ctx, roots, s, n.Path, &e)
+		e.Plaintext = ops.plaintextAmong(ctx, []*model.Node{n})[n.ID]
 		out = append(out, mcpSearchEntry{aiEntry: e, Snippet: hit.Snippet, Matched: hit.Matched})
 		seen[e.Path] = true
 	}

@@ -3856,6 +3856,11 @@ filex-explorer {
 .fe-opc__item.is-error .fe-opc__state {
   color: var(--fe-danger);
 }
+/* Why it failed is read whole: cut to one line, it ends before the reason. */
+.fe-opc__item.is-error .fe-opc__state {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* An administrator's second line under a failure: the raw words behind the
    sentence (lib/errorWords). Muted and monospace — it is evidence, not the
    message. */
@@ -4721,6 +4726,12 @@ filex-explorer {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A badge under the name (a link, an app's lock, a storage that did not answer,
+   a file that is not encrypted): centred like the name, off the card's edge. */
+.fe-gal__card > .fe-gal__meta-line {
+  padding: 0 9px 8px;
+  text-align: center;
+}
 .fe-gal__meta-line--path {
   color: var(--fe-text-muted);
   font-style: italic;
@@ -5492,6 +5503,9 @@ filex-explorer {
 .fe-keepbadge--syncing {
   color: var(--fe-primary);
   animation: fe-keep-spin 1.2s linear infinite;
+}
+.fe-keepbadge--waiting {
+  color: var(--fe-primary);
 }
 @keyframes fe-keep-spin {
   to {
@@ -8404,6 +8418,10 @@ filex-explorer {
   flex-direction: column;
   min-width: 0;
   gap: 1px;
+}
+.fe-viewer__name--unsaved::before {
+  content: '\25CF\00A0';
+  color: var(--fe-warning);
 }
 .fe-viewer__name {
   font-size: var(--fe-text-sm);
@@ -12977,6 +12995,24 @@ filex-explorer {
 .fe-list__col--lead .fe-list__cell-text {
   font-weight: 500;
 }
+/* What waits for the server (OfflinePendingModal). */
+.fe-waiting__file {
+  display: flex;
+  flex-direction: column;
+}
+.fe-waiting__file > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fe-waiting__folder {
+  color: var(--fe-text-muted);
+  font-size: var(--fe-text-sm);
+}
+.fe-waiting__note {
+  padding-block: 6px;
+  white-space: normal;
+}
 /* A labelled Actions control is wider than the explorer's ⋮ and reads best
    flush with the row's right edge; the header's column ⋮ lines up with it. */
 .fe-list__head .fe-list__col--menu.is-wide,
@@ -15831,6 +15867,29 @@ filex-explorer {
   cursor: help;
 }
 
+/* #630 - a file of an encrypted folder that is not encrypted. The link badge's
+ * chip with the warning border; the words stay in the text colour, which the
+ * amber would not be readable in on a light page. */
+.fe-plainmark {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  height: 18px;
+  border-radius: 9px;
+  border: 1px solid var(--fe-warning);
+  background: var(--fe-bg-elev);
+  color: var(--fe-text);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: help;
+}
+.fe-plainmark__glyph {
+  font-size: 11px;
+}
+
 /* One notice box, two names: an app's hold on a file and a link that cannot be
  * opened are the same shape of fact — the thing above the panel's facts that
  * explains why the facts alone mislead. */
@@ -17011,6 +17070,138 @@ filex-explorer {
   margin-block-start: 6px;
   margin-inline-start: 6px;
 }
+/* As high as the box it is in, with no frame of its own. */
+.fe-code-editor--fill {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+.fe-code-editor--fill .fe-code-editor__box,
+.fe-code-editor--fill .fe-code-editor__plain {
+  height: 100%;
+  resize: none;
+}
+/* Somebody else's cursor, and what they have selected. */
+.fe-code-editor__caret {
+  position: relative;
+  border-inline-start: 2px solid var(--fe-person);
+  margin-inline-end: -2px;
+}
+.fe-code-editor__picked {
+  background: color-mix(in srgb, var(--fe-person) 24%, transparent);
+}
+/* === /CodeEditor === */
+
+/* === TextTogether (components/TextTogether.vue): a text several people have open === */
+/* (.fe-person--0 is the token's own colour, styles/variables.css.) */
+.fe-person--1 { --fe-person: #b45309; }
+.fe-person--2 { --fe-person: #15803d; }
+.fe-person--3 { --fe-person: #be185d; }
+.fe-person--4 { --fe-person: #7c3aed; }
+.fe-person--5 { --fe-person: #0f766e; }
+.fe-together {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--fe-bg);
+  color: var(--fe-text);
+}
+.fe-together__bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  background: var(--fe-bg-elev);
+  border-bottom: 1px solid var(--fe-border);
+  font-size: 12px;
+}
+.fe-together__bar > .fe-btn {
+  margin-inline-start: auto;
+}
+/* What the file does not have yet: a mark and a colour, not only a word. */
+.fe-together__unsaved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--fe-warning);
+  border-radius: 999px;
+  font-weight: 600;
+}
+.fe-together__unsaved::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fe-warning);
+}
+.fe-together__people {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fe-together__person {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--fe-person);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+}
+.fe-together__person.is-watching {
+  background: transparent;
+  color: var(--fe-text);
+  box-shadow: inset 0 0 0 2px var(--fe-person);
+}
+.fe-together__note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--fe-border);
+  background: color-mix(in srgb, var(--fe-warning, #b45309) 12%, var(--fe-bg));
+  font-size: 13px;
+}
+.fe-together__ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.fe-together__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.fe-together__body.has-side {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.fe-together__body.has-side > .fe-code-editor {
+  border-inline-end: 1px solid var(--fe-border);
+}
+@media (max-width: 900px) {
+  .fe-together__body.has-side {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+/* === /TextTogether === */
 /* === /CodeEditor === */
 
 /* === A row swiped sideways (composables/useRowSwipe, ListView) ===

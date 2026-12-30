@@ -165,6 +165,8 @@ const host: UserSettingsHost = {
     },
     // Import from another cloud (core ImportPanel).
     importsCall: async (method, path, body) => (await api.request({ method, url: `/files${path}`, data: body })).data,
+    // Rules (core RulesPanel).
+    rulesCall: async (method, path, body) => (await api.request({ method, url: `/files${path}`, data: body })).data,
     // The person's connected apps, and "Connect a phone" (core DevicesPanel):
     // this app holds the person's session, the one credential that may.
     devices: async () => connectedApps((await api.get<{ tokens: ApiToken[] }>('/tokens')).data.tokens),

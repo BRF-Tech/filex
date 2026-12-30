@@ -76,10 +76,13 @@ Settings also opens a full-screen **Connections** surface, and that too is the
 shared component (`<filex-connections>`) rather than an app-specific screen: it
 manages the account's storages and mints the credentials for reaching the same
 server *without* a browser - S3 access keys, SSH keys for SFTP, NFS exports and
-the API tokens FTPS, WebDAV and `filex mount` sign in with. ⚠ On Windows the
-bundled CLI also mounts a real drive letter (`filex mount Z:`, needs the free
-[WinFsp](https://winfsp.dev)); see
+the API tokens FTPS, WebDAV and `filex mount` sign in with; see
 [docs/PROTOCOLS.md](../docs/PROTOCOLS.md).
+
+*App settings → Mount as a drive* attaches the server as a drive with the bundled
+CLI's `filex mount` (`src/drive.ts`), with nothing to install on Windows and macOS
+([docs/DESKTOP.md → Mounting the server as a
+drive](../docs/DESKTOP.md#mounting-the-server-as-a-drive)).
 
 ## Layout
 
@@ -754,6 +757,7 @@ a server and credentials (`FILEX_SERVER`, `FILEX_EMAIL`, `FILEX_PASSWORD`), and
 | `shell-e2e.mjs` | The shell windows (settings, pickers) open and answer |
 | `dragout-e2e.mjs` | Dragging files OUT: what lands on this computer before an OS drag can start, that a copy goes out only on the server's word, and what still does without a server. `scripts/chain/job/desktop.sh` runs it after `keep-e2e.mjs`, so it holds every release on Linux; Windows and macOS runs of it are by hand |
 | `offline-e2e.mjs` | The window without a server, through a relay the script cuts: it opens on what this computer keeps, lists only the way to it above it, opens a file and never a script, a change made meanwhile goes up when the server is back, and the window comes back by itself. `FILEX_SHOTS_DIR` saves screenshots. `scripts/chain/job/desktop.sh` runs it after `dragout-e2e.mjs`, so it holds every release on Linux |
+| `offline-lang-e2e.mjs` | The same start in a language pack's language: the app is closed and started again without the server and the file list still speaks German; the kept words follow the server's, a damaged file does not keep the window from opening, and signing out leaves nothing of it. `FILEX_LANGUAGE_PACK` uses a real pack's `filex-app.json`. `scripts/chain/job/desktop.sh` runs it after `offline-e2e.mjs` |
 | `search-e2e.mjs` | ⌘K "Everywhere" in the app window: the rows are exactly the server's answer; a hit downloads and drags out from its row; a drop on the palette is not an upload; with two accounts on the rail (one server, two people) one badge per account, the second person sees only what they may, another account's hit downloads and drags as THAT account, and opening it switches the rail. Needs an ADMIN (it creates its own storage, files and second user); `FILEX_SHOTS_DIR` saves two screenshots |
 | `docwin-e2e.mjs` | A document window's trail in the log, on the real Electron: a torn-down, a 503, a stalled request, a console burst, a cross-site frame whose renderer is killed, the renderer crashed, the window closed - and no piece of the secrets put in those URLs and messages in the log. Starts its own server (`FILEX_BIN`) behind a proxy of its own; no window comes on screen (`pnpm e2e:docwin`) |
 | `send-e2e.mjs` | "Send to filex": eight starts at once are one window with one question, Escape sends nothing, a `filex://` link never sends, a thousand long names are one selection, closing the window is a Cancel, a link in a folder brings nothing from outside it, a selection with a folder tree arrives byte for byte, two accounts are offered and the other one receives, a closed app starts with the question. Needs an ADMIN (it creates its own storage and second user); `FILEX_SHOTS_DIR` saves screenshots |

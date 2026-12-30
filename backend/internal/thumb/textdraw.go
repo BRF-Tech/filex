@@ -219,9 +219,13 @@ func put(dst draw.Image, face font.Face, ink color.Color, x, baseline int, s str
 
 // fit cuts s to width pixels, ending in an ellipsis when it had to cut.
 func fit(face font.Face, s string, width int) string {
-	if font.MeasureString(face, s).Round() <= width {
+	end, over := within(face, s, width)
+	if !over {
 		return s
 	}
+	// Past the edge nothing counts: a file of one line can be of any length,
+	// and measuring it again for every letter taken off took seconds.
+	s = s[:end]
 	const ell = "…"
 	for len(s) > 0 {
 		_, size := utf8.DecodeLastRuneInString(s)
@@ -231,4 +235,23 @@ func fit(face font.Face, s string, width int) string {
 		}
 	}
 	return ell
+}
+
+// within is how much of s, measured as font.MeasureString does, is drawn
+// before the width is passed; over is whether it is passed at all.
+func within(face font.Face, s string, width int) (end int, over bool) {
+	var at fixed.Int26_6
+	prev := rune(-1)
+	for i, r := range s {
+		if prev >= 0 {
+			at += face.Kern(prev, r)
+		}
+		a, _ := face.GlyphAdvance(r)
+		at += a
+		if at.Round() > width {
+			return min(i+utf8.RuneLen(r), len(s)), true
+		}
+		prev = r
+	}
+	return len(s), false
 }

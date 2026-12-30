@@ -525,7 +525,7 @@ func (s *Syncer) writtenAsSave(ctx context.Context, st *model.Storage, rel strin
 		return nil, false
 	}
 	size, etag, mtime := s.landed(ctx, st.ID, rel, size)
-	return s.adoptFromTrash(ctx, st, old, dst, nil, landedMeta{size: size, etag: etag, mtime: mtime, mime: mime})
+	return s.adoptFromTrash(ctx, st, old, dst, nil, landedMeta{size: size, etag: etag, mtime: mtime, mime: mime, sha: db.WrittenDigest(ctx, dst, size)})
 }
 
 // adoptStanding is adoptFromTrash for a new copy that has a row at dst. The
@@ -581,6 +581,12 @@ func (s *Syncer) adoptFromTrash(ctx context.Context, st *model.Storage, old *mod
 			slog.Int64("node", old.ID), slog.String("path", dst), slog.String("err", err.Error()))
 	}
 	s.grantsBackFrom(ctx, st, key, dst)
+	// The editing session went with the rename that began this save, and comes
+	// back with the document. The bytes are new to it: its next save finds the
+	// file changed.
+	if from := NormalizePath(old.StorageKey); from != dst {
+		s.tellMoved(ctx, st.ID, from, st.ID, dst)
+	}
 	doc, err := s.Store.GetNode(ctx, old.ID)
 	if err != nil || doc == nil {
 		return nil, false
@@ -711,14 +717,14 @@ func (s *Syncer) dropRow(ctx context.Context, st *model.Storage, n *model.Node) 
 		return false
 	}
 	s.RemoveFromIndex(ctx, n.ID)
-	versioning.Forget(ctx, drv, n.ID, history)
+	versioning.Forget(ctx, s.Store, drv, n.ID, history)
 	return true
 }
 
 // recatalogue records the bytes at dst as a new file again, when a save could
 // not be joined after the copy's row was dropped.
 func (s *Syncer) recatalogue(ctx context.Context, st *model.Storage, dst string, m landedMeta) {
-	if n, ok := s.createFileRow(ctx, st, dst, m.size, m.mime, m.etag, m.mtime); ok {
+	if n, ok := s.createFileRow(db.WithWrittenDigest(ctx, dst, m.size, m.sha), st, dst, m.size, m.mime, m.etag, m.mtime); ok {
 		s.IndexNode(ctx, n)
 	}
 }

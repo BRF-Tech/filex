@@ -170,6 +170,9 @@ func (s *Store) addPair(p Pair, before func(id string) error) (Pair, error) {
 		}
 	}
 
+	if err := checkPlace(p); err != nil {
+		return p, err
+	}
 	pairs, err := s.LoadPairs()
 	if err != nil {
 		return p, err
@@ -204,6 +207,16 @@ func (s *Store) addPair(p Pair, before func(id string) error) (Pair, error) {
 // whose two sides carry different mtimes — which is every file this machine
 // ever uploaded.
 func (s *Store) MovePairLocal(id, newLocal string) (Pair, error) {
+	return s.movePairLocal(id, newLocal, false)
+}
+
+// MovePairNotFilex is MovePairLocal with the person's word for the new folder
+// (NotFilex). The word for the old one does not go along.
+func (s *Store) MovePairNotFilex(id, newLocal string) (Pair, error) {
+	return s.movePairLocal(id, newLocal, true)
+}
+
+func (s *Store) movePairLocal(id, newLocal string, notFilex bool) (Pair, error) {
 	abs, err := filepath.Abs(newLocal)
 	if err != nil {
 		return Pair{}, err
@@ -250,7 +263,17 @@ func (s *Store) MovePairLocal(id, newLocal string) (Pair, error) {
 	if !pairs[idx].File && !info.IsDir() {
 		return Pair{}, fmt.Errorf("%s is a folder pair but %s is not a folder", id, abs)
 	}
-	pairs[idx].Local = abs
+	moved := pairs[idx]
+	moved.Local, moved.Allowed = abs, ""
+	if notFilex {
+		moved, err = NotFilex(moved)
+	} else {
+		err = checkPlace(moved)
+	}
+	if err != nil {
+		return Pair{}, err
+	}
+	pairs[idx] = moved
 	return pairs[idx], s.SavePairs(pairs)
 }
 
@@ -308,8 +331,10 @@ func (s *Store) RemovePair(id string) error {
 	if err := os.Remove(s.path("held", id+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Remove(s.path("names", id+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	for _, kept := range []string{"names", "intents", "access"} {
+		if err := os.Remove(s.path(kept, id+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }

@@ -143,7 +143,12 @@ How the limits hold while an archive is unpacked depends on who reads it:
   member that would land unencrypted inside an end-to-end encrypted folder is
   left out the same way (`encrypted_folder`, or `not_extracted` for somebody
   who may not see that folder); the encrypted files of an
-  archived encrypted folder go back into it. The key file of an encrypted
+  archived encrypted folder go back into it. A member the account may not
+  write where it lands is left out as well, each one judged as an upload to its
+  own path would be: `files.create` for a new file or folder, `files.modify`
+  for a file that is there, the role's part for some folders
+  (`no_permission`), and the file types it blocks (`blocked_file_type`).
+  The key file of an encrypted
   folder inside another one is left out too: encrypted folders do not nest. Nor
   does a key file replace the one a folder already has. A
   member name starting with two dots (`..notes`) or a digit and a colon

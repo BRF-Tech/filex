@@ -676,14 +676,19 @@ describe('a full run, replayed with the minutes the build host measured', () => 
     expect(sim.maxHeavy).toBe(1);
   });
 
-  it('runs the Go shards and -race next to Chromium, and -race next to the engines after it', () => {
+  it('runs the Go shards and -race next to Chromium and Firefox, and has every light one done before WebKit', () => {
     // ⚠ #194: the round holds Firefox's 6.5 GiB (with the Document Server)
     // until Firefox is done, the databases 1: the pool has 2.5 of 10 beside
     // Chromium and Firefox, 2.75 beside WebKit.
     const c = at('e2e-chromium');
     const beside = sim.timeline.filter((e: { name: string; start: number; end: number }) => e.lane === 'pool' && e.start < c.end && e.end > c.start);
     expect(beside.filter((e: { name: string }) => e.name.startsWith('go-')).length).toBeGreaterThanOrEqual(3);
-    for (const line of ['e2e-chromium', 'e2e-firefox', 'e2e-webkit']) {
+    // Next to WebKit too until 0.76, whose test setup made a cut -race shard
+    // a tenth of what it was: what may run beside an engine is done by then.
+    const light = full.pool.filter((j: Job) => /^(go|race)-/.test(j.name) && ioOf(j) === 'light');
+    expect(light.length).toBeGreaterThan(20);
+    expect(light.filter((j: Job) => at(j.name).end > at('e2e-webkit').start).map((j: Job) => j.name)).toEqual([]);
+    for (const line of ['e2e-chromium', 'e2e-firefox']) {
       const l = at(line);
       const race = sim.timeline.filter(
         (e: { name: string; start: number; end: number }) => e.name.startsWith('race-') && !e.name.startsWith('race-build') && e.start < l.end && e.end > l.start,

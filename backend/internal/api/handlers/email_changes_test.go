@@ -14,7 +14,6 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/api"
 	"github.com/brf-tech/filex/backend/internal/auth"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/mailer"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -55,7 +54,7 @@ func newChangeFix(t *testing.T, mail bool) changeFix {
 
 func (f changeFix) account(t *testing.T, email, locale string) *model.User {
 	t.Helper()
-	hash, err := authlocal.HashPassword(personPassword)
+	hash, err := dbtest.HashPassword(personPassword)
 	require.NoError(t, err)
 	u, err := f.store.CreateUser(context.Background(), email, hash, model.RoleUser, locale, "UTC")
 	require.NoError(t, err)

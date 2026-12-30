@@ -49,6 +49,8 @@ func TestStorageID_EveryHandlerThatTakesOneAsksWhoseItIs(t *testing.T) {
 		"(*AI).TrashList":       "aiOps.TrashList runs Trash.List",
 		"(*FileActivity).query": "auditTenant pins the tenant, whatever storage is named",
 		"emptyRequest":          "its callers narrow the job to trash.Reach",
+		"(*Rewinds).Create":     "(*Rewinds).storage asks rewindRefusal: the tenant's own storage, shared with no other",
+		"(*Rewinds).place":      "as (*Rewinds).Create",
 	}
 
 	entries, err := os.ReadDir(".")

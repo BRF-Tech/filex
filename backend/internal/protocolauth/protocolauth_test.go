@@ -9,13 +9,13 @@ import (
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/apitoken"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 const testPassword = "ProtocolPass!1"
@@ -30,7 +30,7 @@ func newStore(t *testing.T) db.Store {
 
 func mkUser(t *testing.T, store db.Store, email string, role string) *model.User {
 	t.Helper()
-	hash, err := authlocal.HashPassword(testPassword)
+	hash, err := dbtest.HashPassword(testPassword)
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

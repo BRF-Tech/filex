@@ -69,6 +69,7 @@ const (
 	refusedNoCreate     = "server.onlyoffice.refused_no_create"
 	refusedNoEditor     = "server.onlyoffice.refused_no_editor"
 	refusedNoModify     = "server.onlyoffice.refused_no_modify"
+	refusedEncrypted    = "server.onlyoffice.refused_encrypted"
 
 	// A CSV save (officesave.Refusal): a character the file's encoding cannot
 	// hold; bytes that are not text in an encoding filex can read for it.

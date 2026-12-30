@@ -229,10 +229,10 @@ describe("this repository's release plan", () => {
     const gateScript = fs.readFileSync(path.join(REPO, 'scripts', 'release', 'gates', 'desktop-keep.mjs'), 'utf8');
     expect(gateScript).toContain("'scripts/chain/job/desktop.sh'");
     const job = fs.readFileSync(path.join(REPO, 'scripts', 'chain', 'job', 'desktop.sh'), 'utf8');
-    expect(job).toContain('node "scripts/$SUITE.mjs"');
+    expect(job).toContain('node --experimental-strip-types "scripts/$SUITE.mjs"');
     expect(job).toMatch(/^\s*one keep-e2e /m);
     expect(job).toMatch(/ANSWERS="\$\{DESKTOP_UNKEEP-1 0\}"/);
-    expect(job, 'dragging files out, the window without a server and Send to filex hold a release too').toMatch(/SUITES="\$\{DESKTOP_SUITES-dragout-e2e offline-e2e send-e2e\}"/);
+    expect(job, 'dragging files out, the window without a server and Send to filex hold a release too').toMatch(/SUITES="\$\{DESKTOP_SUITES-dragout-e2e offline-e2e offline-kill-e2e offline-lang-e2e send-e2e\}"/);
     const win = String(on('win32').sh);
     expect(win).toContain('node scripts/fetch-cli.mjs --platform win32');
     expect(win).toContain('packaging/windows-lab/keep.ps1 -Filex . -Server bin/filex-release-e2e.exe -Choice 1');

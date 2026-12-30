@@ -99,7 +99,7 @@ const sizeClass = {
 <template>
   <dialog
     ref="dialog"
-    class="m-0 w-full rounded-lg bg-transparent p-0 backdrop:bg-zinc-950/60 backdrop:backdrop-blur-sm"
+    class="m-0 w-full max-w-none rounded-lg bg-transparent px-3 py-0 backdrop:bg-zinc-950/60 backdrop:backdrop-blur-sm"
     @cancel="onCancel"
     @close="onNativeClose"
     @click="onBackdropClick"

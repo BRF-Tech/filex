@@ -33,6 +33,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/testutil/opswait"
 	"github.com/brf-tech/filex/backend/internal/trash"
 )
@@ -61,6 +62,7 @@ func (h *heldPurge) free() { h.freeOnce.Do(func() { close(h.release) }) }
 func slowTrash(t *testing.T, n int) (*httptest.Server, db.Store, *heldPurge, int64) {
 	t.Helper()
 	conn, store := testutil.NewTestDB(t)
+	dbtest.NoProtection(t, store)
 	st, err := store.CreateStorage(context.Background(), &model.Storage{
 		Name: "big", Driver: "local", MountPath: "big", Enabled: true, ConfigJSON: []byte(`{}`),
 	})
@@ -220,6 +222,7 @@ func TestTrashEmpty_ANarrowingItCannotReadPurgesNothing(t *testing.T) {
 // told there is none.
 func TestTrashEmptyStatus_IsTheTenantsOwn(t *testing.T) {
 	srv, client, store := ownershipServer(t, true)
+	dbtest.NoProtection(t, store)
 	mine := seedFullTenant(t, store, "globex")
 	theirs := seedFullTenant(t, store, "initech")
 	testutil.LoginAs(t, srv, client, mine.adminEmail, mine.adminPass)
@@ -259,6 +262,7 @@ func TestTrashEmpty_IsAnOpsRowOfItsTenant(t *testing.T) {
 			t.Cleanup(d.Ops.Stop)
 			t.Cleanup(held.free)
 		})
+	dbtest.NoProtection(t, store)
 	mine := seedFullTenant(t, store, "globex")
 	theirs := seedFullTenant(t, store, "initech")
 	testutil.LoginAs(t, srv, client, mine.adminEmail, mine.adminPass)

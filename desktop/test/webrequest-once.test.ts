@@ -93,6 +93,6 @@ test('every document window is watched', () => {
   assert.match(make, /docDiag\.track\(win\.webContents, \{ kind, name: title, home: originOf\(acc\.serverUrl\) \}\)/);
   // And each of its callers says which kind it is.
   const calls = [...main.matchAll(/makeDocumentWindow\(acc, [^\n]*/g)].map((m) => m[0]);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   for (const c of calls) assert.match(c, /'(viewer|editor|store)'/, c);
 });

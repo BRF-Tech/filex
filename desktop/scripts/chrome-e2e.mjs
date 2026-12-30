@@ -13,7 +13,18 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { REPO, check, finish, launchApp, signIn, skipTour, sleep } from './lib/harness.mjs';
+import { EMAIL, PASSWORD, REPO, SERVER, check, finish, launchApp, signIn, skipTour, sleep } from './lib/harness.mjs';
+
+// The rail draws a server's OWN logo, and a fresh server has none. Only a
+// throwaway server on this machine is given one: never a real server's brand.
+if (/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(`${SERVER}/`)) {
+  const json = { 'content-type': 'application/json' };
+  const login = await fetch(`${SERVER}/api/auth/login`, { method: 'POST', headers: json, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) });
+  const cookie = (login.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
+  const logo = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#2563eb"/></svg>').toString('base64')}`;
+  const set = await fetch(`${SERVER}/api/admin/settings`, { method: 'PATCH', headers: { ...json, cookie }, body: JSON.stringify({ 'branding.logo_url': logo }) });
+  if (!set.ok) throw new Error(`could not give the server a logo (${set.status}): ${(await set.text()).slice(0, 200)}`);
+}
 
 const { app } = await launchApp();
 const { win } = await signIn(app, { label: 'filex desktop — chrome-e2e' });

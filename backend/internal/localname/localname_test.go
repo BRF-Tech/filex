@@ -204,3 +204,20 @@ func TestIsConflict(t *testing.T) {
 		}
 	}
 }
+
+// İ is no capital i and ı no small I, on NTFS and on APFS: taken for one, a save
+// of the one file goes over the other.
+func TestKey_TheTurkishLettersStayApart(t *testing.T) {
+	for _, goos := range []string{"windows", "darwin"} {
+		for _, twin := range [][2]string{{"iş.txt", "İŞ.txt"}, {"ısı.txt", "ISI.txt"}, {"İ", "I"}, {"ı", "i"}} {
+			if Key(twin[0], goos) == Key(twin[1], goos) {
+				t.Errorf("%s: %q and %q are one name", goos, twin[0], twin[1])
+			}
+		}
+		for _, twin := range [][2]string{{"IS.TXT", "is.txt"}, {"ŞÖĞÜÇ", "şöğüç"}, {"Straße", "STRAße"}} {
+			if Key(twin[0], goos) != Key(twin[1], goos) {
+				t.Errorf("%s: %q and %q are two names", goos, twin[0], twin[1])
+			}
+		}
+	}
+}

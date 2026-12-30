@@ -54,6 +54,7 @@ const path = ref('');
 const storage = ref('');
 const action = ref('');
 const protocol = ref('');
+const client = ref('');
 const result = ref('');
 const tenant = ref('');
 const page = ref(1);
@@ -70,6 +71,7 @@ function filter(): FileActivityFilter {
     storage_id: storage.value ? Number(storage.value) : undefined,
     action: action.value || undefined,
     protocol: protocol.value || undefined,
+    client: client.value || undefined,
     result: result.value || undefined,
     tenant_id: tenant.value ? Number(tenant.value) : undefined,
   };
@@ -104,7 +106,7 @@ function again() {
   load();
 }
 
-watch([from, to, storage, action, protocol, result, tenant], again);
+watch([from, to, storage, action, protocol, client, result, tenant], again);
 
 // The two text boxes ask once the typing stops.
 let typing: ReturnType<typeof setTimeout> | undefined;
@@ -117,11 +119,12 @@ onBeforeUnmount(() => clearTimeout(typing));
 // The rows' words are the server's, said in the screen's language.
 watch(locale, () => load());
 
-// Five lists side by side: the choice that filters nothing says which list
-// it is ("Action: all"), or they would read "All" five times.
+// Six lists side by side: the choice that filters nothing says which list
+// it is ("Action: all"), or they would read "All" six times.
 const all = (field: string) => ({ value: '', label: t('fileActivity.any', { field: t(`fileActivity.fields.${field}`) }) });
 const actionOptions = computed(() => [all('action'), ...data.value.actions]);
 const protocolOptions = computed(() => [all('protocol'), ...data.value.protocols]);
+const clientOptions = computed(() => [all('client'), ...(data.value.clients ?? [])]);
 const resultOptions = computed(() => [all('result'), ...data.value.results]);
 const storageOptions = computed(() => [
   all('storage'),
@@ -174,6 +177,7 @@ const columns = computed<DataColumn<FileActivityRow>[]>(() => [
   { id: 'path', label: t('fileActivity.fields.path'), sortable: true, width: 320, format: whereOf },
   { id: 'size', label: t('fileActivity.fields.size'), sortable: true, width: 130, format: sizeOf, sortValue: (r) => r.size_after ?? r.size_before ?? null },
   { id: 'protocol', label: t('fileActivity.fields.protocol'), sortable: true, width: 120, format: (r) => r.protocol_label || r.protocol },
+  { id: 'client', label: t('fileActivity.fields.client'), sortable: true, width: 140, format: (r) => r.client_label || r.client || '-' },
   { id: 'ip', label: t('fileActivity.fields.ip'), sortable: true, width: 130, format: addressOf },
   { id: 'result', label: t('fileActivity.fields.result'), sortable: true, width: 100, sortValue: (r) => r.result },
 ]);
@@ -265,6 +269,15 @@ onMounted(load);
           @update:model-value="(v) => (protocol = String(v ?? ''))"
         />
         <Select
+          :model-value="client"
+          :options="clientOptions"
+          :aria-label="t('fileActivity.fields.client')"
+          size="sm"
+          class="w-44"
+          data-testid="file-activity-client"
+          @update:model-value="(v) => (client = String(v ?? ''))"
+        />
+        <Select
           :model-value="result"
           :options="resultOptions"
           :aria-label="t('fileActivity.fields.result')"
@@ -312,6 +325,10 @@ onMounted(load);
         </template>
         <dt class="text-zinc-500">{{ t('fileActivity.fields.protocol') }}</dt>
         <dd>{{ detail.protocol_label || detail.protocol }}</dd>
+        <template v-if="detail.client">
+          <dt class="text-zinc-500">{{ t('fileActivity.fields.client') }}</dt>
+          <dd>{{ detail.client_label || detail.client }}</dd>
+        </template>
         <dt class="text-zinc-500">{{ t('fileActivity.fields.ip') }}</dt>
         <dd>{{ addressOf(detail) }}</dd>
         <dt class="text-zinc-500">{{ t('fileActivity.fields.result') }}</dt>

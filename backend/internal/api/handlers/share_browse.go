@@ -71,8 +71,13 @@ func cleanShareRel(rel string) (string, bool) {
 	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "/") {
 		return "", false
 	}
-	for _, seg := range strings.Split(cleaned, "/") {
-		if seg == ".." || browseSkip(seg) {
+	// Whatever the storage reads as a separator: no way out of the shared
+	// folder, and none into filex's own directories inside it.
+	if leafname.LeavesByBackslash(cleaned) {
+		return "", false
+	}
+	for _, seg := range strings.FieldsFunc(cleaned, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if browseSkip(seg) {
 			return "", false
 		}
 	}

@@ -269,7 +269,7 @@ it over the document (an editor over sshfs, rclone), or moves the document aside
 the new copy on its name and deletes the old one (Excel and Word through a WebDAV
 mount) - keeps the document over WebDAV, SFTP, FTPS and NFS: its row, versions, shares
 and comments stay, what it held becomes its newest version (over SFTP, FTPS and NFS the
-rename takes a snapshot, which a write over the file there does not), and the temporary
+rename takes a snapshot whether or not a write over the file there does), and the temporary
 copies do not stay behind in the trash. The S3 gateway is not included: S3 has no rename
 ([TRASH-VERSIONING.md](TRASH-VERSIONING.md#programs-that-save-by-replacing-the-file)).
 
@@ -298,8 +298,11 @@ server: FTPS says `internal error (request id <id>)` and logs the storage's
 error under that id, SFTP a bare `SSH_FX_FAILURE`, NFS `NFS3ERR_IO`.
 
 ⚠⚠ **One thing is not shared: version history.** WebDAV and the S3 gateway take a
-pre-write snapshot; **SFTP, FTPS and NFS do not**, so an overwrite over those three
-destroys the previous bytes silently. See
+pre-write snapshot; **SFTP, FTPS and NFS do so only on a storage that asks for it**
+(**Keep versions of files overwritten over SFTP, FTPS and NFS** on its page,
+`"protocol_versions": true` in its `config`; off by default, because each version is a
+whole copy and uses additional disk space). While it is off, an overwrite over those
+three destroys the previous bytes silently. See
 [TRASH-VERSIONING.md](TRASH-VERSIONING.md#what-triggers-a-snapshot).
 
 ⚠ **Nor the catalogue's "unavailable" mark.** An entry the
@@ -347,6 +350,66 @@ An entry the disk names and cannot describe (a dead mount, a disk error) is list
 size of 0 bytes over SFTP, FTPS and NFS, and opening it is an error.
 ⚠ On NFS one window is left: when the database stops answering between the two lookups
 of one `LOOKUP`, the client is told "no such file" once.
+
+### Encrypted folders
+
+Into an [end-to-end encrypted folder](E2E-ENCRYPTION.md) every protocol takes
+what is encrypted already, and refuses the rest before anything there changes.
+⚠ Earlier versions stored such a file as it came, readable on the server; a
+script that sends plain files into an encrypted folder now fails.
+
+- Judged: the whole file, when it is written, or brought in by a rename or a copy
+  (every file of a folder that is); and, where the folder's names are encrypted,
+  each new name, a folder's included.
+- **An encrypted file is replaced, never changed in part.** Text added to its end,
+  written into the middle of it, or a file cut short is refused on every
+  protocol, and the encrypted file stays as it was: an SFTP append or a write at
+  an offset, FTPS `APPE` and `REST`, an S3 object or its parts, `echo >>` on an
+  NFS mount. filex knows such a file by its length, by readable text in it, and by
+  its having the header of the file that is there with other content.
+  ⚠ [What that cannot tell](E2E-ENCRYPTION.md#what-the-server-can-tell-without-the-key).
+- What goes in: encrypted content, a `.fxe`, the key file (`.filex-e2e.json`), the
+  file of a long name (`.fxl.name`), and so a copy of a whole encrypted folder or
+  vault, also through a client that uploads under a temporary name and renames
+  (`rclone`, WinSCP, `rsync`). Renames within the folder, deletes and reads are
+  as they were.
+- A file that is there is not replaced by an empty one.
+- ⚠ **Some clients delete the old file first, by a request of their own**: `rclone`
+  with `--inplace` over SFTP and FTPS, and `mv` from another disk onto a file on
+  an NFS mount. filex cannot know what will follow. When the new content is then
+  refused, nothing is at the name, and **the old file is in the trash**: restore it
+  there. A client that uploads under a temporary name and renames does not
+  do this.
+
+| | The answer | The reason |
+|---|---|---|
+| WebDAV | `403` ([more](WEBDAV.md#encrypted-folders)) | in the body |
+| SFTP | `SSH_FX_PERMISSION_DENIED` | the status message |
+| FTPS | `550`, once the transfer is over | the reply line |
+| S3 | `403 AccessDenied`; a multipart upload at part 1, and again at completion | `<Message>` |
+| NFS | `NFS3ERR_ACCES`; a write `NFS3ERR_IO` ("Input/output error") | NFS carries no text: a notification to the export's account, and the server's log |
+
+The reason is in the account's language, and says what to do: unlock the folder
+on the web page or in the app and upload there, or encrypt a folder with
+[`filex encrypt`](CLI.md#filex-encrypt---make-a-folder-an-encrypted-folder) and
+send that. When the server cannot tell whether the folder is encrypted, nothing
+is written and the answer is a failure to try again (S3 `503`, WebDAV `503`,
+SFTP `SSH_FX_FAILURE`, FTPS `550`, NFS `NFS3ERR_IO`).
+
+⚠ **NFS** makes a file empty and sends its content after. A new file whose
+content is refused is therefore empty for some seconds, then it is removed. The
+parts of a file can come in any order: what comes before the first bytes is held
+back on the server until they are there, and when they do not come within two
+minutes (a copy that was cut off) it is dropped, and the empty file with it. NFS
+does not say when a copy is finished either: for one minute after its last part a
+new encrypted file takes more parts, readable ones excepted; after that it is not
+changed any more, and a copy that stopped for longer has to be started again.
+A program is told that a write was refused when it closes the file, and a shell
+does not look: `echo >>` onto an encrypted file ends without an error, and the
+file is as it was. And a
+file with content is not emptied, so `cp` over an encrypted file is refused even
+when the new content is encrypted: use `cp --remove-destination`, or write
+beside it and rename (`rsync` does).
 
 ### Free space
 
@@ -565,6 +628,15 @@ A multipart upload lands part by part in filex's staging area, and
   the S3 host (nginx: `proxy_buffering off;`; Traefik: no `buffering`
   middleware on the S3 router, which holds the whole response back -
   [Deployment](DEPLOYMENT.md#reverse-proxy)).
+- **The file's own time.** `x-amz-meta-mtime` is taken from
+  `CreateMultipartUpload`, as it is from `PutObject`, and applied once the object is
+  written, on storages that can hold a time. `CopyObject` keeps the source's time
+  unless the caller replaces the metadata. `HEAD` and `GET` answer the time in the
+  same header, with its fraction. Before 0.76 an object that arrived in parts got the
+  time of its completion, and rclone sent it again on every run.
+- **An upload goes on after a restart.** What it is for is kept beside its parts, so
+  the client sends the parts that are missing and completes it. Before 0.76 it was
+  `404 NoSuchUpload`.
 - **One completion of an upload at a time.** A second
   `CompleteMultipartUpload` for an upload whose completion is still running is
   refused with `409 OperationAborted`, what S3 answers an operation that
@@ -721,6 +793,10 @@ map natively.
 
 ### Locks
 
+Requests that make the same folder at the same moment, as a client that copies files
+side by side sends them, wait for each other for up to 30 seconds: one gets `201`, the
+others `405`, which says that the folder is there. Before 0.76 the others got `423`.
+
 WebDAV and the [file lock API](API.md#file-locks) share one table: a document somebody has
 open through one is taken for the other, and the explorer shows who is editing it.
 
@@ -737,7 +813,7 @@ ordinary HTTPS.
 export FILEX_URL=https://filex.example.com
 export FILEX_TOKEN=<token>
 mkdir -p ~/filex && filex mount ~/filex
-fusermount -u ~/filex        # ⚠ unmount this way, not by killing the process
+fusermount3 -u ~/filex       # or Ctrl-C; what a kill interrupts waits for `filex mount recover`
 ```
 
 It is the only option here that works from anywhere: no LAN, no extra port, no
@@ -752,30 +828,37 @@ yet shows a large empty drive.
 opens one file out of a hundred thousand without downloading the rest. If you want the
 files when you are offline, use folder sync ([SYNC.md](SYNC.md)) instead.
 
+It is also the only one of these that opens an
+[end-to-end encrypted folder](E2E-ENCRYPTION.md): `--unlock docs://Accounts` asks for the
+folder's password, and files are decrypted on your computer
+([CLI.md](CLI.md#encrypted-folders-on-the-drive)).
+
 Other people can work on the same files: opening a file always opens the server's
 current version, and a save that meets a version you had not opened keeps both, from
 Word, Excel and PowerPoint too. What it does not see is listed in
 [CLI.md → Files other people work on](CLI.md#files-other-people-work-on).
 
-⚠ An [encrypted folder](E2E-ENCRYPTION.md) is on the drive without its key file, so a
-backup copied off the drive cannot be opened until the file is
-[added to it](E2E-ENCRYPTION.md#a-copy-that-opens-needs-the-key-file).
+⚠ To back an [encrypted folder](E2E-ENCRYPTION.md) up encrypted from the drive, mount with
+[`--encrypted-raw`](CLI.md#encrypted-folders-on-the-drive): its key file, without
+which no copy can be opened, is on the drive only then.
 
-On **Windows** the mountpoint is usually a drive letter, and WinFsp
-([winfsp.dev](https://winfsp.dev), free) has to be installed once:
+On **Windows** the mountpoint is usually a drive letter:
 
 ```powershell
 $env:FILEX_URL   = "https://filex.example.com"
 $env:FILEX_TOKEN = "<token>"
+filex mount               # the last free letter
 filex mount Z:            # ⚠ Z: must be FREE - it is created, not reused
 ```
 
 Stop it with Ctrl-C in that window.
 
-> ⚠ **macOS is not supported.** It needs macFUSE, whose Go binding needs a C
-> toolchain filex deliberately does not use and whose licence forbids a commercial
-> program from installing it. The command refuses there rather than appearing to work
-> and doing nothing - use the desktop app with folder sync instead.
+Nothing has to be installed on any system. Linux uses FUSE; Windows uses WinFsp
+([winfsp.dev](https://winfsp.dev), free) if it is there. Otherwise, and on macOS, the
+command serves the drive to this computer alone, and the system connects to it: over SMB
+on Windows 11 24H2 or later and on macOS, over WebDAV elsewhere. Windows opens no file over
+50 MB on a WebDAV drive unless an administrator raises that limit; the other differences are in
+[CLI.md → How the drive is attached](CLI.md#how-the-drive-is-attached).
 
 ---
 

@@ -24,6 +24,9 @@ type Client struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	// Program is which of filex's programs this is, for the server's file
+	// activity log (activity.Client*). "" is the command line.
+	Program string
 
 	// StagedThreshold is the file size at or above which uploads use the
 	// resumable staged protocol instead of one multipart POST. 0 means the
@@ -154,6 +157,11 @@ func (c *Client) newRequest(ctx context.Context, method, p string, q url.Values,
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
+	program := c.Program
+	if program == "" {
+		program = "cli"
+	}
+	req.Header.Set("X-Filex-Client", program)
 	return req, nil
 }
 

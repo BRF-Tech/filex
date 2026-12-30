@@ -1,7 +1,7 @@
 // The texts a language pack never changes: what a person agrees to (HTTP
 // without encryption, a certificate nobody checked, deleting, which version of
-// a document stays, a command to run in a terminal), with the buttons under
-// it. A pack is a server's word: it must not be able to say "Cancel" on the
+// a document stays, a command to run in a terminal, where to type the password
+// of an encrypted folder), with the buttons under it. A pack is a server's word: it must not be able to say "Cancel" on the
 // button that deletes. The app has them in some languages itself
 // (own-texts.ts); in any other they are in English.
 //
@@ -17,7 +17,9 @@ export const OWN_WORDS: readonly string[] = [
   'dialog.unkeep*', 'dialog.discard*', 'dialog.odOff*',
   'dialog.media*', 'signin.keychain.snap*',
   'open.outside*', 'open.unsavedLeave*', 'open.draftStay',
-  'window.set.signout', 'window.sync.held_*', 'window.od.remove',
+  'unlock.*', 'drivenote.quit*', 'drivenote.send*', 'drivenote.syncAsk*',
+  'drivenote.discard*', 'drivenote.readable*', 'window.drive.do.*',
+  'window.set.signout', 'window.sync.held_*', 'window.sync.allow', 'window.od.remove',
 ];
 
 export function isOwnWord(key: string): boolean {

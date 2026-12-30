@@ -22,6 +22,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 // awayDriver is a storage that does not answer: for a key file always, for a
@@ -176,7 +177,7 @@ func TestE2eListing_AStorageThatDoesNotAnswer(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, status, body)
 	assert.Contains(t, body, `"error":"encryption_unknown"`)
 	assert.NoFileExists(t, filepath.Join(f.root, "acik", "b.md"))
-	status, body = f.upload(t, "gizli/alt", "b.md", "filexe2e\x01sealed")
+	status, body = f.upload(t, "gizli/alt", "b.md", sealedtest.File("one", 40))
 	assert.Equal(t, http.StatusOK, status, "ciphertext needs no answer: %s", body)
 
 	// Once the first scan is over the catalogue vouches: no question per

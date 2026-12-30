@@ -19,6 +19,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
@@ -395,9 +396,8 @@ func (f *fs) setstat(r *sftp.Request) error {
 		}
 		if toucher, ok := drv.(storage.Toucher); ok {
 			mtime := time.Unix(int64(attrs.Mtime), 0).UTC()
-			if err := toucher.SetMtime(f.ctx, t.Rel, mtime); err == nil {
-				f.srv.syncer.Touch(f.ctx, t.Storage, t.Rel, mtime)
-			}
+			// A storage that refuses it is not a failed upload.
+			_ = f.srv.syncer.SetMtime(f.ctx, t.Storage, drv, toucher, t.Rel, mtime)
 		}
 	}
 	return nil
@@ -417,6 +417,9 @@ func (f *fs) mkdir(r *sftp.Request) error {
 		return sftp.ErrSSHFxPermissionDenied
 	}
 	if err := refuseName(t.Rel); err != nil {
+		return err
+	}
+	if err := f.encryptedOnly(f.srv.door().Name(f.ctx, t.Storage.ID, t.Rel)); err != nil {
 		return err
 	}
 	drv, err := f.driverFor(t)
@@ -493,6 +496,17 @@ func (f *fs) rename(r *sftp.Request, overwrite bool) error {
 	if lifted {
 		return sftp.ErrSSHFxPermissionDenied
 	}
+	// Nor what is inside a folder where this account may not write it, or from
+	// where it may not take it
+	// (protoperm.TreeLandingRefused); the two paths were asked above.
+	kept, lerr := protoperm.TreeLandingRefused(f.ctx, drv, src.Set, src.Rel, dst.Set, dst.Rel, false,
+		perm.RelocateNeeds(src.Storage.ID, src.Rel, dst.Storage.ID, dst.Rel)...)
+	if lerr != nil {
+		return mapStorageErr(lerr)
+	}
+	if kept.Refused() {
+		return sftp.ErrSSHFxPermissionDenied
+	}
 	var checks []protocolsync.Check
 	if !overwrite {
 		// v3 RENAME semantics: refuse an existing destination.
@@ -511,6 +525,11 @@ func (f *fs) rename(r *sftp.Request, overwrite bool) error {
 		// Asked again once the row gate is held: a rename that waited for
 		// it refuses a file that landed on the name meanwhile (sec055).
 		checks = append(checks, f.srv.syncer.StillFree(src.Storage, drv, dst.Rel, src.Rel))
+	}
+	// Nothing readable is renamed into an encrypted folder: refused here, both
+	// names are as they were.
+	if err := f.encryptedOnly(f.srv.door().Carried(f.ctx, src.Storage.ID, src.Rel, dst.Storage.ID, dst.Rel)); err != nil {
+		return err
 	}
 	// Who may encrypt (internal/e2epolicy): a rename onto a key file's or a
 	// `.fxe`'s name is asked as an upload of the file there would be (a
@@ -670,6 +689,32 @@ func mapStorageErr(err error) error {
 type refusal struct{ msg string }
 
 func (e refusal) Error() string { return e.msg }
+
+// door is the rule that nothing readable is put into an end-to-end encrypted
+// folder, the one every protocol asks (internal/plaindoor).
+func (s *Server) door() plaindoor.Door {
+	return plaindoor.Door{Store: s.cfg.Store, Resolve: s.cfg.Resolver}
+}
+
+// encryptedOnly is the door's answer as an SFTP status: a refusal is
+// SSH_FX_PERMISSION_DENIED and "nobody could tell" SSH_FX_FAILURE, each with
+// the reason, in the account's language, as the status message.
+func (f *fs) encryptedOnly(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case plaindoor.Refused(err):
+		return denied{plaindoor.Say(f.ctx, err)}
+	}
+	slog.Warn("sftp: encrypted folder lookup failed", slog.Any("err", err))
+	return refusal{msg: plaindoor.Say(f.ctx, err)}
+}
+
+// denied is SSH_FX_PERMISSION_DENIED with the reason as its message.
+type denied struct{ msg string }
+
+func (e denied) Error() string { return e.msg }
+func (e denied) Unwrap() error { return sftp.ErrSSHFxPermissionDenied }
 
 // tooLargeMsg is a file the storage will not take for its size
 // (storage.IsTooLarge: an object store's EntityTooLarge, a FAT32 disk's

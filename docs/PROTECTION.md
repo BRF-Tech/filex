@@ -6,6 +6,7 @@ window, a **version retention** count and - since v0.25 - the **maximum life of
 a share link**. Trash and versioning themselves are documented in
 [TRASH-VERSIONING.md](TRASH-VERSIONING.md); share links in [SHARING.md](SHARING.md).
 
+- [The protection period (`recovery.days`)](#the-protection-period-recoverydays)
 - [Protection settings API](#protection-settings-api)
 - [Share-link life (`share.max_ttl_days`)](#share-link-life-sharemax_ttl_days)
 - [Drafts](#drafts)
@@ -16,16 +17,26 @@ a share link**. Trash and versioning themselves are documented in
 
 ---
 
+## The protection period (`recovery.days`)
+
+Until it is over, nothing deleted or replaced goes for good: not from the trash,
+not a version. **30 days, on by default** since 0.76; 14 days or off are the
+other choices. The platform's operator can delete something earlier with a
+reason, which goes to the audit log. ⚠ It uses additional disk space: deleted
+files and more versions of files that change often stay until it is over. What it
+holds, what it costs and how to delete earlier:
+[TRASH-VERSIONING.md → The protection period](TRASH-VERSIONING.md#the-protection-period).
+
 ## Protection settings API
 
 Admin-only:
 
 | Method & path | Body | Notes |
 |---|---|---|
-| `GET /api/admin/protection` | - | Returns the four retention/share values plus an `antivirus` block (below). `shares_over_max_ttl` is a read-only count (below). `drafts_limit` with its bounds `drafts_limit_min`/`drafts_limit_max` ([Drafts](#drafts)). Every number comes with the bounds PATCH enforces: `trash_retention_days_min`/`_max`, `versions_keep_n_min`/`_max`, `share_max_ttl_days_min`/`_max` (and the antivirus block's own). `file_check`: the [damaged file check](#damaged-file-check). |
-| `PATCH /api/admin/protection` | `{"trash_retention_days"?: n, "versions_keep_n"?: n, "share_max_ttl_days"?: n, "av_enabled"?: bool, "av_mode"?: "binary"\|"daemon", "av_clamd_addr"?: s, "av_max_scan_mb"?: n, "av_save_scan_window_minutes"?: n, "drafts_limit"?: n, "file_check_enabled"?: bool, "file_check_mb_per_second"?: n, "file_check_every_days"?: n}` | Partial update; echoes the fresh GET shape. Validation: retention **1-3650** days, keep_n **0-1000** (`0` = unlimited, retention job off), share TTL **0-3650** days (`0` = no ceiling), drafts **1-1000**, file check rate **1-1000** and days **1-365**. Out-of-range → **400** `{error, field, message}`: `error` the English a script reads, `field` the setting, `message` the sentence in the reader's language ("Enter a whole number from 1 to 3650."). An empty value or a fraction → **400** with `message` too. The page shows `message` under the field and has no range rule of its own. |
+| `GET /api/admin/protection` | - | Returns the four retention/share values plus an `antivirus` block (below). `shares_over_max_ttl` is a read-only count (below). `drafts_limit` with its bounds `drafts_limit_min`/`drafts_limit_max` ([Drafts](#drafts)). Every number comes with the bounds PATCH enforces: `trash_retention_days_min`/`_max`, `versions_keep_n_min`/`_max`, `share_max_ttl_days_min`/`_max` (and the antivirus block's own). `file_check`: the [damaged file check](#damaged-file-check). `recovery_days`: the [protection period](#the-protection-period-recoverydays), 0 = off, with `recovery_days_choices`, the values PATCH takes. |
+| `PATCH /api/admin/protection` | `{"recovery_days"?: 30\|14\|0, "trash_retention_days"?: n, "versions_keep_n"?: n, "share_max_ttl_days"?: n, "av_enabled"?: bool, "av_mode"?: "binary"\|"daemon", "av_clamd_addr"?: s, "av_max_scan_mb"?: n, "av_save_scan_window_minutes"?: n, "drafts_limit"?: n, "file_check_enabled"?: bool, "file_check_mb_per_second"?: n, "file_check_every_days"?: n}` | Partial update; echoes the fresh GET shape. Validation: retention **1-3650** days, keep_n **0-1000** (`0` = unlimited), share TTL **0-3650** days (`0` = no ceiling), drafts **1-1000**, file check rate **1-1000** and days **1-365**. Out-of-range → **400** `{error, field, message}`: `error` the English a script reads, `field` the setting, `message` the sentence in the reader's language ("Enter a whole number from 1 to 3650."). An empty value or a fraction → **400** with `message` too. The page shows `message` under the field and has no range rule of its own. |
 
-The values live in the `settings` table (`trash.retention_days`,
+The values live in the `settings` table (`recovery.days`, `trash.retention_days`,
 `versions.keep_n`, `share.max_ttl_days`, `drafts.limit`, `file_check.*`, `antivirus.*`) - no migration, and the
 generic `/api/admin/settings` endpoints see the same rows.
 
@@ -99,7 +110,7 @@ keeps deletes nothing; they just cannot start another until they are under it.
 ## Damaged file check
 
 A disk or an object store can lose bits without saying so. filex records a
-SHA-256 for files ([Staged uploads](UPLOADS.md#commit)); this check reads the
+SHA-256 for every file it writes ([Checksums](UPLOADS.md#checksums)); this check reads the
 stored files again and compares. **Off by default**, because it reads every
 stored byte and some cloud storages charge for reads. *Admin → Protection →
 Damaged file check*:
@@ -146,8 +157,11 @@ The check makes at most 20 requests per second, whatever the rate in MB, so a
 pass over a million small files takes about 28 hours. Raise the days between
 passes to pay less.
 
-Nothing is repaired, moved or deleted. To put a damaged file right, restore an
-earlier [version](TRASH-VERSIONING.md) or upload a good copy; it leaves the
+Nothing is repaired, moved or deleted. For each damaged file the page names a
+kept [version](TRASH-VERSIONING.md) you can restore: the newest one recorded
+with the same SHA-256 the file should have, or else the newest there is, which
+is earlier content. To put a damaged file right, restore a version or upload a
+good copy; it leaves the
 list when its content is replaced, or when a later pass reads it right. ⚠ A
 storage whose own copy went bad may have passed the damage on to copies made
 since; compare the SHA-256.
@@ -162,7 +176,8 @@ are what is compared.
 `left_out` (names of the storages left out);
 and `damaged_total` with the newest 200 findings in `damaged`
 (`id`, `storage_id`, `storage`, `path`, `name`, `size`, `expected`, `found`,
-`found_at`, `checked_at`). The same answer is `admin_protection_get` over
+`found_at`, `checked_at`, and `version` with `version_n`, `created_at` and
+`same`, when a version is kept). The same answer is `admin_protection_get` over
 [MCP](MCP.md).
 
 ## Antivirus (ClamAV)
@@ -496,11 +511,17 @@ unset it trims to a compile-time **20**; with `keep_n` set it trims to `keep_n` 
 above 20 as well as below. `keep_n` also turns on a **daily retention
 sweep**:
 
-- `0` (default): sweep disabled, and the inline trim keeps 20.
+- `0` (default): the inline trim keeps 20. The sweep then only lets go of what
+  the [protection period](#the-protection-period-recoverydays) held and holds no
+  longer; with the period off as well it does nothing.
 - `N > 0`: once a day, every node that has version rows is trimmed to its
   newest `N` versions (rows + backing `.versions/…` objects, deletion of the
   storage object being best-effort per object). The sweep is what applies a
   lowered `N` to files nobody has written since.
+
+While the protection period is on, both keep the first version of every hour of
+the last 48 hours and the first of every day after that on top of the newest
+ones. ⚠ Each version is a whole copy of the file and uses additional disk space.
 
 The sweep shares its schedule with the trash purge loop: daily tick, first
 tick one interval after boot, summary log line

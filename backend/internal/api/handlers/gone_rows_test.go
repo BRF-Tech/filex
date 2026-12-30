@@ -30,8 +30,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
-
 	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -40,6 +38,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
 
@@ -61,6 +60,7 @@ func newGoneRig(t *testing.T) *goneRig {
 	writehook.ConfigureOverwriteGuard(nil)
 	ctx := context.Background()
 	_, raw := testutil.NewTestDB(t)
+	dbtest.NoProtection(t, raw)
 	acct := quotastore.New(raw)
 	root := t.TempDir()
 	ld := &local.Driver{}
@@ -70,7 +70,7 @@ func newGoneRig(t *testing.T) *goneRig {
 		ConfigJSON: json.RawMessage(`{"root":"` + escapeJSON(root) + `"}`),
 	})
 	require.NoError(t, err)
-	hash, err := authlocal.HashPassword("Passw0rd!123")
+	hash, err := dbtest.HashPassword("Passw0rd!123")
 	require.NoError(t, err)
 	u, err := raw.CreateUser(ctx, "owner@test.local", hash, model.RoleUser, "en", "UTC")
 	require.NoError(t, err)

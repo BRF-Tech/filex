@@ -17,6 +17,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/filesync"
+	"github.com/brf-tech/filex/backend/internal/readableplace"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/version"
 )
@@ -238,6 +239,33 @@ func TestSyncEvents_PlainLinesAreTheSame(t *testing.T) {
 		"pair-1: lock: acquired\n"+
 		"sync: the sync window 22:00-07:00 closed; the rest continues when it opens\n", out.String())
 	require.Equal(t, "pair-1: list docs://x: HTTP 502\n", errOut.String())
+}
+
+// A folder on a drive of filex is the pair's error, in the reader's language,
+// with a code of its own.
+func TestSyncEvents_AFolderOnADriveSaysWhy(t *testing.T) {
+	for code, held := range map[string]*readableplace.Error{
+		"pass.on_drive":      {Path: "/home/ada/filex", Kind: readableplace.Drive},
+		"pass.place_served":  {Path: "/home/ada/filex", Kind: readableplace.Served},
+		"pass.served_inside": {Path: "/home/ada/filex", Kind: readableplace.Served, Inside: true},
+		"pass.drive_inside":  {Path: "/home/ada/filex", Kind: readableplace.Drive, Inside: true},
+		"pass.place_unknown": {Path: "/home/ada/filex", Kind: readableplace.Unknown},
+	} {
+		rep, out, _ := jsonReporter("tr")
+		rep.passFailed(p1, fmt.Errorf("a pass: %w", held))
+		evs := streamEvents(t, out.String())
+		require.Len(t, evs, 1)
+		require.Equal(t, "error", evs[0]["event"])
+		require.Equal(t, code, evs[0]["code"])
+		require.Equal(t, "/home/ada/filex", param(evs[0], "path"))
+		require.Contains(t, evs[0]["message"], "Eşitlenmedi: ")
+		require.Contains(t, evs[0]["message"], "/home/ada/filex")
+		require.Equal(t, held.Kind != readableplace.Drive, param(evs[0], "can_allow"))
+		require.Contains(t, placeErr("tr", held).Error(), "Eşitlenmedi: ")
+		require.Equal(t, held.Kind != readableplace.Drive, strings.Contains(allowHint("tr", held, "say so").Error(), "say so\n"))
+	}
+	e := errors.New("x")
+	require.Same(t, e, placeErr("tr", e))
 }
 
 // The error a run stops with is one "fatal" event, and main says nothing

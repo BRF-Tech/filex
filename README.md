@@ -40,7 +40,7 @@ Mount what you already have side by side, and copy or cut in one storage and pas
 
 **🔗 Share and protect**
 
-Links with a PIN, an expiry and a download limit. Trash, version history and end-to-end encrypted folders.
+Links with a PIN, an expiry and a download limit. Trash, version history, a way back to an earlier moment, and end-to-end encrypted folders that open anywhere.
 
 [Sharing and protection →](#sharing-and-protection)
 
@@ -60,7 +60,7 @@ OIDC, LDAP / Active Directory or the Windows and Linux accounts of the server. R
 
 **💻 A desktop app with live folder sync**
 
-Windows, Linux and macOS (Apple Silicon): an edit on either side arrives in about a second. On Windows, a storage can show in File Explorer with every file listed and downloaded when you open it.
+Windows, Linux and macOS (Apple Silicon): an edit on either side arrives in about a second, and you can go on working while the server is away. On Windows, a storage can show in File Explorer with every file listed and downloaded when you open it.
 
 [Desktop app & CLI →](#desktop-app--cli)
 
@@ -187,7 +187,10 @@ full, with its limits and the guide that documents it, is in [docs/FEATURES.md](
 - Search names and the text inside files - scanned PDFs too, with optional OCR - and
   [save a search](docs/SEARCH.md#saved-searches) to your account: it waits in the navigation
   panel on every device and shows what matches when you open it.
-- Presence avatars and file changes arrive live, over WebSocket.
+- Presence avatars and file changes arrive live, over WebSocket, and several people can
+  [write one text at once](docs/E2E-OFFICE.md#texts) in the built-in editor.
+- [Rules](docs/RULES.md) do the tidying: when a file arrives, or on a schedule, tag it, copy it,
+  move it, put it in the trash or tell you.
 - An upload, or a copy between two storages, says how fast it goes and how long is left, and
   a copy or move between storages can be paused, resumed or retried from the operations
   center. A video the browser cannot play says so and offers the app that plays it.
@@ -271,14 +274,14 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![The bell with its unread badge, open](https://filex.sh/shots/signing/bell-badge-1440.f31221f19fe9.png)
+![The bell with its unread badge, open](https://filex.sh/shots/signing/bell-badge-1440.930526e7a58d.png)
 
 <sub>The bell - the unread count on it, every row going where it says</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The full notification list over the explorer](https://filex.sh/shots/signing/notifications-list-1440.f6df7574cc37.png)
+![The full notification list over the explorer](https://filex.sh/shots/signing/notifications-list-1440.08b49b0974cb.png)
 
 <sub>All of your notifications, inside the explorer - for everybody, not only administrators</sub>
 
@@ -303,7 +306,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.227f596af0ac.png)
+![The sign-in page wearing the operator's theme](https://filex.sh/shots/appearance/themed-signin-1440.7f72dd2c2bf3.png)
 
 <sub>…and the sign-in page, before anybody has signed in</sub>
 
@@ -319,14 +322,14 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![A semicolon CSV open in ONLYOFFICE's spreadsheet](https://filex.sh/shots/csvoffice/csv-view-1440.83237ba55d3d.png)
+![A semicolon CSV open in ONLYOFFICE's spreadsheet](https://filex.sh/shots/csvoffice/csv-view-1440.0c715f301d3f.png)
 
 <sub>A `.csv` opens in ONLYOFFICE's spreadsheet when one is connected - a look first, and no delimiter dialog: the file's own separator is passed along ([CSV files](docs/ONLYOFFICE.md#csv-files))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The CSV in ONLYOFFICE's editor, with the note on what a save keeps](https://filex.sh/shots/csvoffice/csv-edit-1440.4efc379a293d.png)
+![The CSV in ONLYOFFICE's editor, with the note on what a save keeps](https://filex.sh/shots/csvoffice/csv-edit-1440.f21057ebf5e3.png)
 
 <sub>…and its editor, which says what a save as CSV keeps; the file goes back as the same kind of CSV, and the cells nobody changed keep their text - `007` stays `007` ([cells nobody changed](docs/ONLYOFFICE.md#cells-nobody-changed-keep-their-text))</sub>
 
@@ -357,11 +360,15 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
   an emulator's save sync - in that folder on every one of them, and an S3 key can show that
   folder as its whole bucket under a bucket name of its own, for an application that expects a
   bucket of its own.
-- `filex mount` attaches a remote server over ordinary HTTPS: a folder on Linux, a drive
-  letter on Windows (macOS is not supported). Opening a file always opens the server's
+- `filex mount` attaches a remote server over ordinary HTTPS: a folder on Linux and
+  macOS, a drive letter on Windows, with [nothing to install](docs/CLI.md#how-the-drive-is-attached). Opening a file always opens the server's
   current version, a document somebody has open there says
   [who is editing it](docs/CLI.md#who-is-editing-a-document), and a save that meets somebody
   else's newer one [keeps both](docs/CLI.md#files-other-people-work-on), from Word and Excel too.
+  An end-to-end encrypted folder [opens there with its password](docs/CLI.md#encrypted-folders-on-the-drive)
+  and is decrypted on your computer only. You can always see
+  [what has not reached the server yet](docs/CLI.md#is-everything-on-the-server), and what a crash
+  interrupted can be brought back.
 
 Every storage and protocol feature in full: [docs/FEATURES.md → Storage and protocols](docs/FEATURES.md#storage-and-protocols).
 
@@ -381,7 +388,7 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.be47a7d02127.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.5289785272ff.png)
 
 <sub>API keys - mint your own, in the explorer or in an embed (a person's session or token; an embed proxied with one shared *app* token does not get this entry)</sub>
 
@@ -438,9 +445,15 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
   access follows the folder when it is renamed, moved or deleted. This needs **Per-item
   access control (RBAC)** on that storage: a new storage starts with it on,
   and one made by an earlier version keeps what it had.
-- Deletes are reversible within a retention window and writes keep snapshots, both inside the
-  storage you already mounted.
-- End-to-end encrypted folders: encrypted in the browser, and the server never receives a key.
+- Deletes are reversible and writes keep snapshots, both inside the storage you already
+  mounted. For [30 days](docs/TRASH-VERSIONING.md#the-protection-period) nothing deleted or
+  overwritten goes for good, whoever empties the trash, and an administrator can put a folder or
+  a whole storage [back to an earlier moment](docs/ADMIN-PANEL.md#rewind).
+- Every file has a [SHA-256](docs/UPLOADS.md#checksums), recorded as it is written, and an upload
+  that arrives damaged is refused before it replaces anything.
+- End-to-end encrypted folders: encrypted on your own device, and the server never receives a
+  key. They open in the browser, in the desktop app and as a drive on Windows, macOS and Linux,
+  and several people can write one text there together.
   An app you allow edits such a file in your browser, which decrypts it for the app and
   encrypts what it saves. Optional ClamAV scanning of every file written, and an optional
   [check for files damaged on the disk](docs/PROTECTION.md#damaged-file-check).
@@ -456,7 +469,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Share modal](https://filex.sh/shots/share-modal.9e5330030b6b.png)
+![Share modal](https://filex.sh/shots/share-modal.9ef8dfe4f3f5.png)
 
 <sub>Sharing - PIN, expiry, download limit, one-line `curl`</sub>
 
@@ -488,7 +501,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.ec1f3484ce89.png)
+![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.a22ecff8e208.png)
 
 <sub>Every admin table - one pinned **Actions** menu per row, the same menu the explorer's ⋮ opens</sub>
 
@@ -511,7 +524,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 </td>
 <td width="50%" valign="top">
 
-![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.1e0c60abb8df.png)
+![An uploader's key, shown once, with Download ShareX settings and the curl line](https://filex.sh/shots/uploaders/uploaders-key-dark-1440.7fa96222d424.png)
 
 <sub>Uploaders - a key for ShareX, curl or a script, shown once: ShareX's settings file is made for you, and every upload answers with a public or a private link and a deletion link ([docs/UPLOADERS.md](docs/UPLOADERS.md))</sub>
 
@@ -527,7 +540,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 </td>
 <td width="50%" valign="top">
 
-![Admin → File activity: a folder made, files created, renamed, downloaded through an API key, written over WebDAV and moved to the trash](https://filex.sh/shots/fileactivity/file-activity-1440.9c95eb2bbb41.png)
+![Admin → File activity: a folder made, files created, renamed, downloaded through an API key, written over WebDAV and moved to the trash](https://filex.sh/shots/fileactivity/file-activity-1440.4f616063df39.png)
 
 <sub>File activity - one row for every file created, changed, moved, deleted or downloaded and every access given or taken away, on every protocol, with who, the key or link it came through and from where; filtered, exported as CSV, and a tenant's administrator reads their tenant's rows ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md#file-activity))</sub>
 
@@ -606,7 +619,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.e5909c412713.png)
+![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.48bebf57190f.png)
 
 <sub>…and what a locked account's sign-in form says, counting the lock down on its button</sub>
 
@@ -629,7 +642,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 </td>
 <td width="50%" valign="top">
 
-![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.5a66412377a2.png)
+![The sign-in form with the bot check above its button](https://filex.sh/shots/botprotection/login-captcha-dark-1440.96975b6129b8.png)
 
 <sub>…and the sign-in form, the bot check above its button</sub>
 
@@ -638,7 +651,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![Demo landing](https://filex.sh/shots/demo-landing.e57148df067c.png)
+![Demo landing](https://filex.sh/shots/demo-landing.43f697a7238b.png)
 
 <sub>Demo landing</sub>
 
@@ -667,10 +680,13 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
   both directions, in about a second; **Sync this folder…** does the same into a folder you
   pick, and **Sync this file…** syncs a single file, such as a settings file, where it
   belongs. Everything else stays online-only in the window. When the server is away, the
-  window [opens what this computer keeps](docs/DESKTOP.md#without-the-server).
+  window [opens what this computer keeps](docs/DESKTOP.md#without-the-server), where you can
+  add, rename, move and delete; it is sent when the server is back.
 - On Windows, **Files On-Demand**: a storage shows in File Explorer with every file listed and
   none downloaded until you open it; *Always keep on this device* and *Free up space* work as
-  they do for OneDrive ([how](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows)).
+  they do for OneDrive ([how](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows)). On all
+  three systems the app can attach the server [as a drive](docs/DESKTOP.md#mounting-the-server-as-a-drive),
+  and it shows what is still being uploaded.
 - It signs in through your browser, so SSO and MFA behave as they do on the web, and it opens
   Office documents from your own disk in the editor your server runs - and any kind of file an
   app on one of your servers opens.
@@ -723,6 +739,7 @@ filex client login --url https://files.example.com
 filex client upload build/report.pdf docs://ci-artifacts/
 filex client mv docs://ci-artifacts/report.pdf archive://2026/   # across storages, waits for the job
 filex client run convert convert docs://data/table.csv --param target=xlsx
+filex client logout                                              # ends the session on the server too
 
 filex sync add ~/Documents/work docs://work   # the engine the desktop app uses
 filex sync run --watch 30s
@@ -907,14 +924,14 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.a6558070f75d.png)
+![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.311048b75a03.png)
 
 <sub>While it is out - the document frozen for everybody, who has signed in its details</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The install wizard's permission review](https://filex.sh/shots/apps/apps-install-review-1440.d6a52b807244.png)
+![The install wizard's permission review](https://filex.sh/shots/apps/apps-install-review-1440.ede02e8b845f.png)
 
 <sub>Installing an app - every permission it asks for, in plain words, before anything runs</sub>
 
@@ -923,7 +940,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![An installed app's detail](https://filex.sh/shots/apps/apps-detail-1440.cedd7b041b11.png)
+![An installed app's detail](https://filex.sh/shots/apps/apps-detail-1440.a774b7cc60dd.png)
 
 <sub>An installed app - where it came from, its fingerprint, and every permission it holds in plain words (its settings and its actions follow, further down the page)</sub>
 
@@ -939,7 +956,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The install review of an app with its own interface](https://filex.sh/shots/apps/app-interface-review-1440.91db6d54bd0c.png)
+![The install review of an app with its own interface](https://filex.sh/shots/apps/app-interface-review-1440.970f87ce958a.png)
 
 <sub>An app that brings its own interface - the review shows the package's fingerprint, every address outside it (a live one is a permission, in yellow) and what a browser cannot promise</sub>
 
@@ -962,7 +979,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 </td>
 <td width="50%" valign="top">
 
-![A file of an encrypted folder open in an app, decrypted by the browser](https://filex.sh/shots/e2eapp/app-encrypted-folder-1280.856d3586a9e2.png)
+![A file of an encrypted folder open in an app, decrypted by the browser](https://filex.sh/shots/e2eapp/app-encrypted-folder-1280.68d1b5691059.png)
 
 <sub>A file of an end-to-end encrypted folder in an app you allowed - your browser decrypts it for the app and encrypts the save, and the server still holds only ciphertext (the same example app; [Editing in an app](docs/E2E-ENCRYPTION.md#editing-in-an-app))</sub>
 
@@ -971,7 +988,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.04bd3eb536fb.png)
+![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.f0f81d66c181.png)
 
 <sub>Every app on the instance, and a **language pack** among them - a manifest with nothing that runs, which says how much of this filex it translates and leaves with it</sub>
 
@@ -994,7 +1011,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 </td>
 <td width="50%" valign="top">
 
-![The install review opened from a store's link](https://filex.sh/shots/store/store-review-1440.bae892877c81.png)
+![The install review opened from a store's link](https://filex.sh/shots/store/store-review-1440.711d77a0ed6c.png)
 
 <sub>Installing from a store - the same review, marked **From store**, the paid app's license key shown by its first characters ([Installing from a store](docs/APP-PLUGINS.md#installing-from-a-store))</sub>
 
@@ -1026,7 +1043,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 </td>
 <td width="50%" valign="top">
 
-![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.3d7a4692a6f9.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.677b087da655.png)
 
 <sub>Short links - an app holding the link-shortener role puts **Get short link** in the share dialog, file requests, My shares and uploaders ([Short links](docs/APP-PLUGINS.md#short-links))</sub>
 
@@ -1086,7 +1103,7 @@ be coming from (File Browser among them):
 | Coming from | With filex |
 |---|---|
 | **Nextcloud**<br>A collaboration platform you host yourself or get from a provider: files, and around them calendar, contacts, mail, chat, video calls and an online office. A PHP application behind a web server, with a database. | The files part on its own.<br>One Go binary with SQLite inside (PostgreSQL or MySQL when you want them).<br>A desktop app with live folder sync, share links, SSO and LDAP.<br>Office documents, alone or together, in the office editor app or the ONLYOFFICE you connect.<br>Each person brings their own files over from the New menu ([Move from Nextcloud](docs/IMPORT-NEXTCLOUD.md)).<br>No calendar, contacts, mail, chat or video calls. |
-| **Dropbox**, **Google Drive**<br>Hosted services: your files live on the provider's servers, under its quota and its terms. | Your own server and the storage you already have: a disk, a NAS share, an S3 bucket.<br>The everyday things in place: a web UI, share links with a PIN and an expiry, file requests, trash and version history.<br>A desktop app that keeps the folders you choose in step. |
+| **Dropbox**, **Google Drive**<br>Hosted services: your files live on the provider's servers, under its quota and its terms. | Your own server and the storage you already have: a disk, a NAS share, an S3 bucket.<br>The everyday things in place: a web UI, share links with a PIN and an expiry, file requests, trash and version history.<br>A desktop app that keeps the folders you choose in step, also while you are offline.<br>Step-by-step guides for bringing your files over ([Move to filex](docs/MIGRATE.md)). |
 | **File Browser**<br>One binary that puts a web UI over one directory you point it at, with user accounts (each with its own scope and permission switches), allow and deny rules per path, and share links with a password and an expiry. Its repository is archived, and its [README](https://github.com/filebrowser/filebrowser) says there will be no further releases, bug fixes or security fixes. | The same one-command start.<br>Several storages side by side.<br>Roles and groups on top of per-folder access; OIDC single sign-on and LDAP built in.<br>Trash and versions, full-text search.<br>The same tree reachable as S3, SFTP, FTPS, NFSv3 and WebDAV. |
 
 **What filex does not have**, whichever of these you come from:
@@ -1113,8 +1130,11 @@ be coming from (File Browser among them):
   there, as they are.
 - Files in a Nextcloud account are copied over by the person they belong to, from the New menu
   ([Move from Nextcloud](docs/IMPORT-NEXTCLOUD.md)).
-- Files held in Dropbox or Google Drive have to be copied out to such a place first: filex
-  ships no storage driver for either.
+- Files in Google Drive, Dropbox, OneDrive or SharePoint are copied with rclone or the
+  service's own download: filex does not connect to those accounts itself. The guides go step
+  by step, with a check at the end ([Move to filex](docs/MIGRATE.md),
+  [Google Drive](docs/IMPORT-GOOGLE-DRIVE.md), [Dropbox](docs/IMPORT-DROPBOX.md),
+  [OneDrive](docs/IMPORT-ONEDRIVE.md)).
 - Only the files move: the links, permissions and version history the old system kept are not
   imported.
 - What filex adds - the trash, version history, drafts - sits in hidden folders at the
@@ -1181,7 +1201,8 @@ and [ONLYOFFICE](docs/ONLYOFFICE.md); a graphics card for the video apps' conver
 [GPU installation (for videos)](docs/INSTALLATION.md#gpu-installation-for-videos).
 [Features](docs/FEATURES.md) gives every feature an entry with its limits and its guide, and the
 [FAQ](docs/FAQ.md) answers the questions people ask, such as keeping share links open behind
-Cloudflare Access.
+Cloudflare Access. If your files are somewhere else now, begin with
+[Move to filex](docs/MIGRATE.md).
 
 <br>
 
@@ -1190,16 +1211,17 @@ Cloudflare Access.
 | Area | What you get |
 |---|---|
 | **The explorer** | One layout in the admin app, the desktop app and every embed: a navigation panel, list, grid and gallery views, tabs, personal and team tags, folder colors and icons an app sets (yours or the team's), folders that open while a dragged item is held over them, a ⌘K command palette, remappable keyboard shortcuts, many items renamed with one rule and taken back with one Undo, new documents from the **+ New** menu, uploads that say how fast they go and how long is left, copies and moves between storages you can pause, resume or retry, a folder or a selection dragged out as one ZIP, and themes an operator composes ([Integration](docs/INTEGRATION.md), [Themes](docs/INTEGRATION.md#themes), [Folder colors](docs/thumbnails.md#design-notes-066-folder-appearance), [Uploads](docs/UPLOADS.md), [Folders that open under a drag](docs/UPLOADS.md#folders-that-open-under-a-drag), [Transfer controls](docs/BACKEND.md#transfer-controls)) |
-| **Storage** | Local disks, S3, FTP, SFTP, WebDAV and SMB/NAS mounted side by side, copy and move across them, and a plugin for anything else, from the admin panel or an app store; a small agent, filex-watch, on the machine that owns a disk filex reaches over the network, so changes made there show at once; and an import with which each person brings their own Nextcloud files over ([Storage](docs/STORAGE.md), [Storage plugins](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md), [Move from Nextcloud](docs/IMPORT-NEXTCLOUD.md)) |
-| **Without a browser** | The same tree served as S3, SFTP, FTPS, NFSv3 and WebDAV - a move or delete there is as safe beside a storage scan as one in the web UI - plus `filex mount` over HTTPS ([Protocols](docs/PROTOCOLS.md)) |
+| **Storage** | Local disks, S3, FTP, SFTP, WebDAV and SMB/NAS mounted side by side, copy and move across them, and a plugin for anything else, from the admin panel or an app store; a small agent, filex-watch, on the machine that owns a disk filex reaches over the network, so changes made there show at once; an import with which each person brings their own Nextcloud files over, and guides for Google Drive, Dropbox, OneDrive and other places ([Storage](docs/STORAGE.md), [Storage plugins](docs/PLUGINS.md), [filex-watch](docs/FILEX-WATCH.md), [Move from Nextcloud](docs/IMPORT-NEXTCLOUD.md), [Move to filex](docs/MIGRATE.md)) |
+| **Rules** | When a file arrives in a folder, or on a schedule: tag it, copy it, move it, put it in the trash or tell you, with a preview before saving; a rule acts with its owner's permission, one that deletes waits for an administrator's approval, and administrators see and can switch off everybody's ([Rules](docs/RULES.md)) |
+| **Without a browser** | The same tree served as S3, SFTP, FTPS, NFSv3 and WebDAV - a move or delete there is as safe beside a storage scan as one in the web UI - plus `filex mount` over HTTPS, a drive on Windows, macOS and Linux with nothing to install, which opens encrypted folders and says what is not on the server yet ([Protocols](docs/PROTOCOLS.md), [The drive](docs/CLI.md#filex-mount---the-server-as-a-folder)) |
 | **Sign-in** | OIDC, LDAP / Active Directory, Windows and Linux accounts, sign-in attempt limits, and a bot check on the sign-in and the public forms - Turnstile or reCAPTCHA, with a local proof of work when the provider is down; an email address that counts only once its owner has confirmed it, and a notice to the person when a device or an app connects to their account ([SSO](docs/SSO.md), [LDAP](docs/LDAP.md), [OS accounts](docs/OS-LOGIN.md), [Bot protection](docs/BOT-PROTECTION.md), [Changing an email address](docs/SSO.md#changing-an-email-address)) |
-| **People and access** | Roles and per-person permissions, groups, per-folder access, what a new account starts with - its role, access and storage quota, for everyone or per role - open sign-up and native multi-tenancy, with a storage quota per tenant, its people added and moved on the panel, and an app's settings and switch per tenant ([Permissions](docs/PERMISSIONS.md), [Groups](docs/GROUPS.md), [New accounts](docs/RBAC.md#what-a-new-account-starts-with), [Quotas](docs/QUOTAS.md#the-quota-a-new-account-starts-with), [Multi-tenancy](docs/MULTI-TENANCY.md), [A tenant's people](docs/TENANT-ADMIN.md#a-tenants-people), [Apps in a tenant](docs/MULTI-TENANCY.md#apps-in-a-tenant)) |
+| **People and access** | Roles and per-person permissions, groups, per-folder access, what a new account starts with - its role, access and storage quota, for everyone or per role - open sign-up and native multi-tenancy, with a storage quota per tenant, a page that shows what fills it and which uploads are still open, its people added and moved on the panel, and an app's settings and switch per tenant ([Permissions](docs/PERMISSIONS.md), [Groups](docs/GROUPS.md), [New accounts](docs/RBAC.md#what-a-new-account-starts-with), [Quotas](docs/QUOTAS.md#the-quota-a-new-account-starts-with), [What fills a quota](docs/QUOTAS.md#what-fills-a-quota-and-the-open-uploads), [Multi-tenancy](docs/MULTI-TENANCY.md), [A tenant's people](docs/TENANT-ADMIN.md#a-tenants-people), [Apps in a tenant](docs/MULTI-TENANCY.md#apps-in-a-tenant)) |
 | **Sharing** | Public links with a PIN, an expiry and a download limit, file requests and share invites by email ([Sharing](docs/SHARING.md)); screenshot tools and scripts that upload and get a link back ([Uploaders](docs/UPLOADERS.md)); short links through an app ([Short links](docs/APP-PLUGINS.md#short-links)); every mail and public page an editable template ([Templates](docs/TEMPLATES.md)) |
-| **Protection** | Trash and version history, optional ClamAV scanning, an optional background check for files damaged on the disk, end-to-end encrypted folders, replication to a second storage (with an initial copy of what is already there), an audit log and a file activity log - every file operation and download on every protocol, with who and from where, filtered and exported as CSV ([Trash & versioning](docs/TRASH-VERSIONING.md), [Protection](docs/PROTECTION.md), [Damaged file check](docs/PROTECTION.md#damaged-file-check), [E2E encryption](docs/E2E-ENCRYPTION.md), [Replication](docs/REPLICATION.md), [Audit log](docs/BACKEND.md#admin-audit-log), [File activity](docs/ADMIN-PANEL.md#file-activity)) |
+| **Protection** | Trash and version history, a protection period of 30 days in which nothing goes for good, a folder or a storage put back to an earlier moment, a SHA-256 for every file and uploads refused when they arrive damaged, optional ClamAV scanning, an optional background check for files damaged on the disk, end-to-end encrypted folders, replication to a second storage (with an initial copy of what is already there), an audit log and a file activity log - every file operation and download on every protocol, with who and from where, filtered and exported as CSV ([Trash & versioning](docs/TRASH-VERSIONING.md), [Protection period](docs/TRASH-VERSIONING.md#the-protection-period), [Rewind](docs/ADMIN-PANEL.md#rewind), [Checksums](docs/UPLOADS.md#checksums), [Protection](docs/PROTECTION.md), [Damaged file check](docs/PROTECTION.md#damaged-file-check), [E2E encryption](docs/E2E-ENCRYPTION.md), [Replication](docs/REPLICATION.md), [Audit log](docs/BACKEND.md#admin-audit-log), [File activity](docs/ADMIN-PANEL.md#file-activity)) |
 | **Viewers and editors** | Images, video, audio, PDF, Markdown, code (Monaco), Office documents in the office editor app or through ONLYOFFICE, draw.io diagrams, Mermaid diagrams drawn and edited as text, 3D models, and archives in ZIP, 7z and TAR; a video the browser cannot play says so and opens in the video player app, which converts it on the server; nothing a viewer needs comes from a CDN ([ONLYOFFICE](docs/ONLYOFFICE.md), [Archives](docs/ARCHIVES.md), [GPU installation](docs/INSTALLATION.md#gpu-installation-for-videos)) |
 | **Search and thumbnails** | Permission-aware full-text search, searches saved to your account, optional OCR for scanned PDFs, and thumbnails for images, video, PDF, folders and Office documents - drawn on the server by the office editor app's engine or a connected ONLYOFFICE ([Search](docs/SEARCH.md), [Saved searches](docs/SEARCH.md#saved-searches), [OCR](docs/SEARCH.md#scanned-pdf-indexing), [Thumbnails](docs/thumbnails.md)) |
-| **Real-time** | Presence and live file updates over WebSocket, a mark on a document somebody has open through WebDAV or `filex mount`, with who it is, and editing a file together in an app, through filex's relay ([Realtime](docs/REALTIME.md), [Who is editing](docs/CLI.md#who-is-editing-a-document), [Editing together](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
-| **Clients** | A desktop app that syncs folders and single files, opens what the computer keeps while the server is away, takes files from the file manager's **Send to filex** and, on Windows, puts Files On-Demand in File Explorer, a web app a phone installs under your instance's name and logo, with rows that swipe aside to Share, Move and Delete, a CLI, Vue / React / web component embeds, a REST API and an MCP server ([Desktop](docs/DESKTOP.md), [Without the server](docs/DESKTOP.md#without-the-server), [Sync](docs/SYNC.md), [Files On-Demand](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows), [CLI](docs/CLI.md), [Integration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
+| **Real-time** | Presence and live file updates over WebSocket, a mark on a document somebody has open through WebDAV or `filex mount`, with who it is, and editing together: a text in the built-in editor or from your own with `filex coedit`, encrypted folders included, and any file an app opens, through filex's relay ([Realtime](docs/REALTIME.md), [Who is editing](docs/CLI.md#who-is-editing-a-document), [Texts](docs/E2E-OFFICE.md#texts), [Editing together in an app](docs/APP-PLUGINS-API.md#editing-together-coedit-056)) |
+| **Clients** | A desktop app that syncs folders and single files, opens and changes what the computer keeps while the server is away, attaches the server as a drive, takes files from the file manager's **Send to filex** and, on Windows, puts Files On-Demand in File Explorer, a web app a phone installs under your instance's name and logo, with rows that swipe aside to Share, Move and Delete, a CLI, Vue / React / web component embeds, a REST API and an MCP server ([Desktop](docs/DESKTOP.md), [Without the server](docs/DESKTOP.md#without-the-server), [Sync](docs/SYNC.md), [Files On-Demand](docs/DESKTOP.md#files-on-demand-in-file-explorer-windows), [CLI](docs/CLI.md), [Integration](docs/INTEGRATION.md), [MCP](docs/MCP.md)) |
 | **AI search** | Search by meaning and suggested tags, off by default, over a local Ollama, OpenAI or an OpenAI-compatible server; the index is in filex's own database, with no vector extension to install ([AI search](docs/AI-SEARCH.md)) |
 | **AI assistant** | An assistant in the explorer, off until you set it up, against Anthropic, OpenAI or an OpenAI-compatible server, or a local Ollama; it works as the person who asks, with Undo for changes, approval cards for what cannot be undone, and never sends an encrypted folder to a model ([AI assistant](docs/AI-ASSISTANT.md)) |
 | **Apps and languages** | Sandboxed apps (e-Signature, Convert, the office editor, filextext, draw.io, the video player, folder colors) that print through filex, edit a file together through its relay and open a file of an encrypted folder only when you allow it, decrypted in your browser; stream a video converted on the server while it plays, and open a shared file on its link page where you allow it, and take pictures with your camera, which filex opens for them; an app set up once in a wizard, with data and public addresses of its own; language packs for the web, the desktop app and the phone app, and a right-to-left layout ([Apps](docs/APP-PLUGINS.md), [Setting an app up](docs/APP-PLUGINS.md#setting-an-app-up), [A viewer on share links](docs/APP-PLUGINS.md#a-viewer-on-share-links-063), [Editing in an app](docs/E2E-ENCRYPTION.md#editing-in-an-app), [RTL](docs/RTL.md)) |
@@ -1235,7 +1257,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 │  Sync Worker:    │  etag / size+mtime diff + tombstone      │
 │  Replica Layer:  │  primary→replica + rules + reconcile     │
 │  Protection:     │  trash + versions + ClamAV (bin/clamd)   │
-│  E2E folders:    │  client-side WebCrypto (server blind)    │
+│  E2E folders:    │  encrypted on the device (server blind)  │
 │  Co-editing:     │  sealed relay for apps · watchers        │
 │  Notifications:  │  webhook + in-app bell + read/unread     │
 │  Search:         │  Bleve (full-text, embedded)             │
@@ -1278,7 +1300,7 @@ carry a `Co-Authored-By: Claude` line, so this is not hidden.
 It is AI-assisted, not unreviewed generated code:
 
 - Every change goes through the test chain before it lands: Go tests (also under the race
-  detector), about 775 Vitest files, about 190 Playwright specs on Chromium, Firefox and
+  detector), about 810 Vitest files, about 200 Playwright specs on Chromium, Firefox and
   WebKit, Cypress, and database tests on SQLite, PostgreSQL and MySQL. Every release is
   tagged only after GitHub's full matrix and a dry run of the release workflow pass on the
   exact commit.

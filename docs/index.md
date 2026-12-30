@@ -57,7 +57,7 @@ features:
     linkText: Roles and access
   - icon: 🖥️
     title: Desktop app
-    details: The same explorer in its own window on Windows, Linux and macOS - several accounts at once, right-click a folder or file to keep it on the computer and open it there while the server is away, Send to filex in your file manager's own menu, sync that keeps running when the window is closed, on Windows a storage in File Explorer with every file listed and downloaded when it is opened, and double-click an Office document on your own disk to edit it without Office installed - or any kind of file an app on one of your servers opens. Not allowed to install software? Every platform also has a copy that runs from wherever you put it, and the Windows portable one keeps all its files in one folder beside the .exe. Get it from the Microsoft Store, the Snap Store or Homebrew.
+    details: The same explorer in its own window on Windows, Linux and macOS - several accounts at once, right-click a folder or file to keep it on the computer and go on working in it while the server is away (add, rename, move, delete; it is sent when the server is back), the server as a drive that shows what is still being uploaded, Send to filex in your file manager's own menu, sync that keeps running when the window is closed, on Windows a storage in File Explorer with every file listed and downloaded when it is opened, and double-click an Office document on your own disk to edit it without Office installed - or any kind of file an app on one of your servers opens. Not allowed to install software? Every platform also has a copy that runs from wherever you put it, and the Windows portable one keeps all its files in one folder beside the .exe. Get it from the Microsoft Store, the Snap Store or Homebrew.
     link: /DESKTOP
     linkText: Desktop docs
   - icon: 🪄
@@ -102,7 +102,7 @@ features:
     linkText: Thumbnail docs
   - icon: 💾
     title: Mount it as a drive
-    details: filex mount attaches a remote server over ordinary HTTPS - a folder on Linux, a drive letter on Windows. Not a sync - it opens one file out of a hundred thousand without downloading the rest. A file opens in the server's current version, a document somebody has open says who is editing it, and a save that meets somebody else's newer one keeps both.
+    details: filex mount attaches a remote server over ordinary HTTPS - a folder on Linux and macOS, a drive letter on Windows, with nothing to install. Not a sync - it opens one file out of a hundred thousand without downloading the rest. A file opens in the server's current version, a document somebody has open says who is editing it, and a save that meets somebody else's newer one keeps both. End-to-end encrypted folders open on it with their password. It says what has not reached the server yet, and brings back what a crash interrupted.
     link: /PROTOCOLS#filex-mount
     linkText: How to mount
   - icon: 🌐
@@ -111,9 +111,9 @@ features:
     link: /WEBDAV
     linkText: WebDAV docs
   - icon: 🚚
-    title: Move from Nextcloud
-    details: Everybody brings their own files - sign in at your Nextcloud, choose a folder there and one here, and filex copies in the background. It carries on after a restart, names every file it could not bring, and copies only what is new or changed when you run it again. Nothing is changed or deleted in the Nextcloud.
-    link: /IMPORT-NEXTCLOUD
+    title: Move in from somewhere else
+    details: From Nextcloud, everybody brings their own files - sign in at your Nextcloud, choose a folder there and one here, and filex copies in the background. It carries on after a restart, names every file it could not bring, and copies only what is new or changed when you run it again. Nothing is changed or deleted in the Nextcloud. For Google Drive, Dropbox, OneDrive, SharePoint, a NAS or a bucket there are step-by-step guides, with a check at the end that everything arrived.
+    link: /MIGRATE
     linkText: How to move
   - icon: ⌨️
     title: CLI
@@ -167,7 +167,7 @@ features:
     linkText: How the limit works
   - icon: 🔐
     title: End-to-end encrypted folders
-    details: "Encrypted in the browser with WebCrypto: the server stores ciphertext and never receives a key. A folder encrypts its contents, or its contents and its names; a folder you already have, or a single file, is encrypted where it is. Each gets a recovery key, shown once, so a forgotten password is not automatically lost data - and an operator can optionally hold an escrow key, with the limits stated rather than implied. Who may encrypt is the organisation's call: nobody, administrators, everyone whose role allows it, or anyone after an administrator's approval. A third level, the vault, hides the shape of the tree as well - built, and off until the server turns it on. An app you allow edits an encrypted file in your browser, which decrypts it for the app and encrypts what it saves; the server still holds only ciphertext."
+    details: "Encrypted and decrypted on your own device - in the browser, in the desktop app, and on a mounted drive on Windows, macOS and Linux: the server stores ciphertext and never receives a key. A folder encrypts its contents, or its contents and its names; a folder you already have, or a single file, is encrypted where it is. Each gets a recovery key, shown once, so a forgotten password is not automatically lost data - and an operator can optionally hold an escrow key, with the limits stated rather than implied. Who may encrypt is the organisation's call: nobody, administrators, everyone whose role allows it, or anyone after an administrator's approval. A third level, the vault, hides the shape of the tree as well - built, and off until the server turns it on. An app you allow edits an encrypted file in your browser, which decrypts it for the app and encrypts what it saves; the server still holds only ciphertext."
     link: /E2E-ENCRYPTION
     linkText: How it works
   - icon: 🏙️
@@ -182,7 +182,7 @@ features:
     linkText: LDAP docs
   - icon: ⚡
     title: Live updates and presence
-    details: An open explorer is told what changed over a WebSocket instead of polling for it, and shows who else is in the folder and what they are looking at. One write appears the moment it lands; a burst - a zip extraction, a folder upload, an NFS client writing chunk after chunk - is merged into one frame per window, so five thousand files arriving at once cost the page a bounded trickle rather than five thousand redraws. An app can let several people edit one file together, filex's relay putting their sealed changes in one order.
+    details: An open explorer is told what changed over a WebSocket instead of polling for it, and shows who else is in the folder and what they are looking at. One write appears the moment it lands; a burst - a zip extraction, a folder upload, an NFS client writing chunk after chunk - is merged into one frame per window, so five thousand files arriving at once cost the page a bounded trickle rather than five thousand redraws. Several people can write one text at once in the built-in editor, in an encrypted folder too, and an app can offer the same for its own files, filex's relay putting their sealed changes in one order.
     link: /REALTIME
     linkText: Realtime docs
   - icon: 🔔
@@ -195,6 +195,16 @@ features:
     details: Optional ClamAV scanning on every write, including the built-in editor and files the storage sync discovers - through a local binary or a clamd container over the network - with quarantine, retention windows and infected-file events. An optional background check reads the stored files again and tells administrators about one that is damaged.
     link: /PROTECTION
     linkText: Protection docs
+  - icon: ⏪
+    title: Back to before it went wrong
+    details: For 30 days nothing deleted or overwritten goes for good, whoever empties the trash or saves over the files again. When an account was taken over or a program overwrote a folder, Rewind puts the folder, or the whole storage, back to the moment you choose - the changes of everybody or of chosen accounts, with a preview of every file before anything is touched, and the replaced content kept in the version history.
+    link: /ADMIN-PANEL#rewind
+    linkText: How Rewind works
+  - icon: 📥
+    title: Rules that tidy up
+    details: When a file arrives in a folder, or every hour, day or week - tag it, copy it, move it, put it in the trash or tell you. Everybody makes their own and sees which files fit before saving. A rule acts with its owner's permission, one that deletes waits for an administrator's approval, and administrators see everybody's.
+    link: /RULES
+    linkText: Rules docs
   - icon: 🧾
     title: Who did what to which file
     details: The File activity page keeps one row for every file operation - created, changed, renamed, moved, copied, put in the trash, deleted, downloaded, access granted or removed, a version restored - on every door, from the explorer and the API to WebDAV, S3, SFTP, FTPS and NFS, with the account, the API key or link it came through, the address, the storage, the path and the size. Filter it, export it as CSV, or read it through the API and MCP. A tenant's administrator sees their tenant's rows; nobody can change or delete one.

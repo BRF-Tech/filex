@@ -35,7 +35,8 @@ async function clickText(win, pattern) {
     const visible = (e) => e.getClientRects().length > 0 && !e.closest('[aria-hidden="true"]');
     const el = [...document.querySelectorAll('button, li, [role="menuitem"]')]
       .filter(visible)
-      .find((x) => re.test(x.textContent ?? ''));
+      // A toolbar button may be its icon alone: its name is the label then.
+      .find((x) => re.test((x.textContent ?? '').trim()) || re.test(x.getAttribute('aria-label') || x.title || ''));
     el?.click();
     return !!el;
   }, pattern.source ?? pattern);
@@ -72,10 +73,12 @@ try {
   await w.waitForTimeout(500);
 
   // Share sits in the "⋯" overflow when the toolbar is full.
-  if (!(await clickText(w, /Payla[sş] \/ [İI]zinler|Share \/ Permissions/))) {
+  // "Share" since v0.43.0 ("Share / Permissions" before).
+  const SHARE_VERB = /^(Payla[sş]|Share)(?:$|[^a-zA-ZçğıöşüİÇĞÖŞÜ])/;
+  if (!(await clickText(w, SHARE_VERB))) {
     await clickText(w, /^⋯$/);
     await w.waitForTimeout(500);
-    await clickText(w, /Payla[sş] \/ [İI]zinler|Share \/ Permissions/);
+    await clickText(w, SHARE_VERB);
   }
   await w.waitForTimeout(1200);
   // gorunum:v2-share — the dialog leads with the link switch; PIN / expiry /

@@ -25,3 +25,19 @@ func OnePath(paths ...string) error {
 	}
 	return nil
 }
+
+// StaysUnder refuses a path that leaves its folder when a backslash in it is
+// read as a separator, for a driver that hands its paths to a server: whether
+// that server reads one so is not known here. It is called by every verb,
+// before the server is asked anything. Any other path with a backslash goes
+// through: on most servers it is a name.
+//
+// A `..` between slashes is resolved by the drivers themselves, below the root.
+func StaysUnder(paths ...string) error {
+	for _, p := range paths {
+		if leafname.LeavesByBackslash(path.Clean("/" + p)) {
+			return fmt.Errorf("%w: %w", &leafname.Error{Name: path.Base(p), Reason: leafname.Separator}, ErrNotFound)
+		}
+	}
+	return nil
+}

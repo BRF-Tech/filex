@@ -51,6 +51,8 @@ type System struct {
 // (it presented no lock); otherwise the claim on a lock in the table, which
 // stands for as long as the request runs even if the lock runs out meanwhile.
 type hold struct {
+	// over is closed when the hold is let go of.
+	over     chan struct{}
 	at       filelock.Place
 	infinite bool
 	passing  bool
@@ -78,17 +80,19 @@ func (s *System) Running() int {
 	return n
 }
 
-// claim adds h under token unless a running request is in its way.
-func (s *System) claim(token string, h hold) bool {
+// claim adds h under token unless a running request is in its way. over is then
+// closed when that request lets go; nil: it is on a lock it presented.
+func (s *System) claim(token string, h hold) (over <-chan struct{}, claimed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, b := range s.busy {
 		if b.at.Storage == h.at.Storage && model.FileLockInTheWay(b.at.Rel, b.infinite, h.at.Rel, h.infinite) {
-			return false
+			return b.over, false
 		}
 	}
+	h.over = make(chan struct{})
 	s.busy[token] = h
-	return true
+	return nil, true
 }
 
 // claimLocks claims every lock of ls, or none.
@@ -116,6 +120,9 @@ func (s *System) held(token string) (hold, bool) {
 func (s *System) letGo(token string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if h, held := s.busy[token]; held && h.over != nil {
+		close(h.over)
+	}
 	delete(s.busy, token)
 }
 
@@ -231,7 +238,7 @@ func (s *Session) Create(now time.Time, details webdav.LockDetails) (string, err
 	if err != nil {
 		return "", err
 	}
-	if !s.sys.claim(reserve, hold{at: at, infinite: !details.ZeroDepth, passing: true}) {
+	if _, claimed := s.sys.claim(reserve, hold{at: at, infinite: !details.ZeroDepth, passing: true}); !claimed {
 		return "", webdav.ErrLocked
 	}
 	defer s.sys.letGo(reserve)
@@ -252,12 +259,19 @@ func (s *Session) hold(now time.Time, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	token, err := filelock.NewToken()
+	token, _, err := s.tryHold(now, at)
+	return token, err
+}
+
+// tryHold is hold. Refused because another request is on the name, it says
+// when that one has let go of it: over is closed then.
+func (s *Session) tryHold(now time.Time, at filelock.Place) (token string, over <-chan struct{}, err error) {
+	token, err = filelock.NewToken()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if !s.sys.claim(token, hold{at: at, passing: true}) {
-		return "", webdav.ErrLocked
+	if over, claimed := s.sys.claim(token, hold{at: at, passing: true}); !claimed {
+		return "", over, webdav.ErrLocked
 	}
 	l, err := s.sys.table.On(s.ctx, now, at)
 	if err != nil {
@@ -267,9 +281,44 @@ func (s *Session) hold(now time.Time, name string) (string, error) {
 	}
 	if l != nil {
 		s.sys.letGo(token)
-		return "", webdav.ErrLocked
+		return "", nil, webdav.ErrLocked
 	}
-	return token, nil
+	return token, nil, nil
+}
+
+// turnWait bounds how long a request waits for another one's hold to end.
+const turnWait = 30 * time.Second
+
+// holdInTurn is hold for a request that makes a folder. Another request that
+// is on the same name is waited for: it is most often making that very folder
+// (a program that copies files side by side asks for it once for each), and
+// when it is done this one hears that the folder is there. A 423 said that
+// somebody had locked it, and the file that was to go into it was not copied.
+//
+// ⚠ Only a running request's own hold is waited for, never a lock somebody
+// took. The waiting request holds nothing itself, so no two can wait for each
+// other.
+func (s *Session) holdInTurn(now time.Time, name string) (string, error) {
+	at, err := s.at(name)
+	if err != nil {
+		return "", err
+	}
+	limit := time.NewTimer(turnWait)
+	defer limit.Stop()
+	for {
+		token, over, err := s.tryHold(now, at)
+		if over == nil {
+			return token, err
+		}
+		select {
+		case <-over:
+			now = time.Now()
+		case <-limit.C:
+			return "", err
+		case <-s.ctx.Done():
+			return "", err
+		}
+	}
 }
 
 // Refresh extends a lock's life.

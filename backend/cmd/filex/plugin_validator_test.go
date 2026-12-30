@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/brf-tech/filex/backend/internal/osmount"
 )
 
 // `filex plugin-validator` (#215): the run an app store asks of a storage
@@ -220,6 +222,12 @@ func TestMain(m *testing.M) {
 		// The helper a lingering plugin leaves behind: it outlives its
 		// parent, in a session of its own, until somebody kills it.
 		time.Sleep(10 * time.Minute)
+		os.Exit(0)
+	}
+	if len(os.Args) > 1 && os.Args[1] == osmount.GuardCommand {
+		if osmount.RunGuard(os.Stdin) != nil { // beside a drive of TestMountChild
+			os.Exit(1)
+		}
 		os.Exit(0)
 	}
 	if name := os.Getenv("FILEX_PLUGIN_NAME"); name == pvTestProbeName || name == pvTestLingerName {

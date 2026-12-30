@@ -10,9 +10,244 @@ Both features live entirely **inside the storage backend** you already mounted
 hidden `.versions/` prefix on the same disk/bucket. There is no separate trash
 server or version store to provision.
 
+- [The protection period](#the-protection-period) - [what it holds](#what-it-holds) · [deleting earlier](#deleting-something-earlier) · [encrypting](#encrypting-is-not-held-back) · [disk space](#what-it-costs-on-disk) · [the record of changes](#the-record-of-changes)
+- [Going back to an earlier moment](#going-back-to-an-earlier-moment) - [who may](#who-may)
 - [Trash](#trash) - [how it works](#how-trash-works) · [what it holds](#what-the-trash-holds) · [retention & purge](#retention--purge) · [endpoints](#trash-endpoints) · [failure modes](#trash---failure-modes--troubleshooting)
 - [Versioning](#versioning) - [how it works](#how-versioning-works) · [retention](#version-retention) · [what triggers a snapshot](#what-triggers-a-snapshot) · [endpoints](#versioning-endpoints) · [restoring is a write](#restoring-is-a-write) · [failure modes](#versioning---failure-modes--troubleshooting)
 - [See also](#see-also)
+
+---
+
+## The protection period
+
+Until the protection period is over, **nothing deleted or replaced goes for
+good**, whoever asks for it. It is there for the day a mistake, a broken script
+or a stolen account deletes and overwrites files in bulk: emptying the trash
+afterwards, or saving over the files again and again, no longer takes away what
+could undo it.
+
+It is **30 days** and **on** by default. **Admin → Settings → Protection →
+Protection period** sets it to 30 days, 14 days or off (`recovery_days` on
+[`PATCH /api/admin/protection`](PROTECTION.md#protection-settings-api),
+`recovery.days` in the `settings` table). It counts from the moment something
+was deleted or replaced, not from the moment the setting was changed.
+
+### What it holds
+
+| What | While the period is on |
+|---|---|
+| Entries of the trash | Stay for the trash's own retention or the protection period, **whichever is longer**. The nightly purge and **Empty trash** pass over what is younger, and `ttl_days` counts to the later of the two |
+| Files in the trash without an entry | Cannot be deleted before the period is over either |
+| Versions of a file | The newest ones are kept as before ([Version retention](#version-retention)); on top of those, the **first version of every hour** of the last 48 hours and the **first of every day** until the period is over |
+| Versions of a file deleted or renamed **on the storage itself** | Stay for the period and become the file's versions again when a file comes back to the same path ([below](#a-file-deleted-or-renamed-outside-filex)) |
+
+⚠ It is the first version of an hour, not the last. A version is dated by when
+its content was replaced, so the first one of an hour holds the file as it was
+when that hour began. A program that damages a file a hundred times in one
+night cannot push the good content out of its history.
+
+Hours and days are UTC.
+
+The period holds what filex keeps. It is not a backup: it does not protect
+against a storage that is lost, or against somebody who deletes
+`.filex-trash/` and `.versions/` on the storage itself.
+
+### Deleting something earlier
+
+Every permanent delete of something the period still holds is refused with
+**409**:
+
+```json
+{
+  "error": "protected",
+  "code": "PROTECTED",
+  "message": "The protection period keeps this until 2027-01-28. ...",
+  "until": "2027-01-28T09:12:00Z",
+  "can_override": true
+}
+```
+
+`can_override` says whether the caller may do it all the same: only the
+**platform's operator** (an administrator who sees the whole install, not a
+tenant's administrator), **signed in** (never with an API key, whoever's it
+is), and only with a **reason**. The reason goes to the audit log, on the row of
+the request, as `protection_override`. The admin panel asks for it in a dialog.
+
+| Request | The reason |
+|---|---|
+| `DELETE /api/admin/trash/{id}` | `?override_reason=…` |
+| `DELETE /api/admin/versions/{id}` | `?override_reason=…` |
+| `POST /api/admin/trash/purge` | `"override_reason"` in the body |
+| `POST /api/admin/trash/empty` | `"override_reason"` in the body; without it the run deletes what is old enough and leaves the rest (`protected` in the answer) |
+| `POST /api/admin/trash/strays/delete` | `"override_reason"` in the body |
+
+An API key that sends a reason gets **403** `session_required`, a tenant's
+administrator **403** `supertenant_only`.
+
+### Encrypting is not held back
+
+Encrypting is meant to leave no readable copy on the server, so what the person
+**ticks** while encrypting goes at once, whatever the protection period says:
+
+| Encrypting | The box | What goes |
+|---|---|---|
+| one file | *Delete the original for good* | the original, its trash entry, its versions, and the versions kept of its owner's earlier files at the same path |
+| a folder that has files | *older versions*, *trash entries* | the versions of its files, and what was deleted from it |
+
+Not ticked, the period keeps them like anything else. The file's or folder's
+**owner** or an administrator (a tenant's included) can do it, with the right to
+delete for good (`files.purge`). The audit log has a row of each,
+`e2e.original_purged` and `e2e.folder_cleanup`, with who, where and how much.
+
+It is no general way around the period. For one file
+(`POST /api/files/e2e/purge-original`) the server first looks at the encrypted
+copy on the storage: a `.fxe` in the same folder, stored whole within the last
+24 hours by the person who then put the original in the trash, for exactly as
+many bytes as the original has, with a body that looks like ciphertext.
+Otherwise it answers **409** `E2E_COPY_NOT_VERIFIED`, deletes nothing, and the
+original stays in the trash. In a folder, the versions of a file that is still
+readable stay (`versions_held`).
+
+⚠ **What this leaves open.** The server has no key, so it cannot tell whether
+the encrypted copy *opens*, nor judge a body of a few bytes. Somebody who has taken over an account can encrypt
+that account's files with a password only they know, or store a made-up file
+that looks encrypted, and delete the originals and their history this way
+without waiting. The same goes for the older versions and trash entries of a
+folder the account owns. An API key with the `delete` scope can do it too. The
+period does not protect against this; a backup the account cannot reach does,
+and the audit log says what went.
+
+### What it costs on disk
+
+⚠ **The protection period uses additional disk space.** When filex is updated to
+0.76 it is on, on every install:
+
+- **The trash.** With a trash retention shorter than the period, deleted files
+  stay longer than before. With the default retention of 30 days nothing
+  changes.
+- **Versions.** Up to 48 hourly and 30 daily versions per file on top of the
+  newest 20 (or `versions.keep_n`), each a whole copy. Only files saved more
+  than 20 times within the period have any: a 100 MB file somebody works on
+  every day can take several GB more.
+- **Files deleted on the storage itself.** Their versions used to go with the
+  next scan, and now stay for the period.
+
+Versions already trimmed before the update do not come back.
+
+If the space is needed, set the period to 14 days or turn it off. Turned off,
+what only the period held is deleted by the next hourly clean-up (the versions
+of files gone from the storage) and by the next trim of each file.
+
+### A file deleted or renamed outside filex
+
+A file deleted, moved or renamed in a shell, by another program or in the
+bucket is gone from the catalogue at the next scan, and its versions used to go
+with it. While the period is on they are kept, without a file:
+
+- A file that comes back to the **same path** gets them back as its versions,
+  before the ones it has since. This covers a drive that was not mounted during
+  a scan, a restore from a backup and a rename that was undone.
+- Otherwise they are deleted, contents and all, when the period is over.
+
+Until the file is back they are not listed anywhere. They do not count toward
+anybody's quota. A rename on the storage is not recognised as one: the file
+under its new name starts a history of its own.
+
+### The record of changes
+
+While the period is on, filex writes one line for each change of a file or
+folder (`file_changes`, migration 00170): created, content replaced, moved, put
+in the trash, taken out of it, gone. It covers every way in, the storage scan
+included, and a folder that is moved or deleted is one line, not one for each
+file in it. What the first scan of a storage finds is not written: those files
+were there before filex looked.
+
+It is what [going back to an earlier moment](#going-back-to-an-earlier-moment)
+is worked out from. Lines are deleted a week after the
+protection period, in small steps, once an hour. When a line cannot be written
+the file operation goes through all the same, and a `gap` line marks the place.
+
+A million lines take 130 MB (SQLite), 190 MB (MySQL) or 255 MB (PostgreSQL) in
+the database, and a change takes well under a millisecond longer than without
+the record. Both were measured on a catalogue of a million files.
+
+---
+
+## Going back to an earlier moment
+
+An administrator can take a whole storage, or one folder of it, back to how it
+was at a moment: after a script, a wrong bulk change or a stolen account. It can
+be about **what chosen accounts did** and leave everybody else's work alone.
+
+It is always two steps. A **preview** is worked out in the background and lists
+every file with what would be done to it; it changes nothing. The **run** then
+does the files that are selected in it, also in the background: it can be
+stopped and resumed, and a server that restarts carries on.
+
+| Status | What it is | Selected |
+|---|---|---|
+| `restore` | The content was replaced after the moment | yes |
+| `from_trash` | It is in the trash and goes back to its place | yes |
+| `created` | Made after the moment: to the trash, to a folder of its own, or left where it is | yes |
+| `uncertain` | Something about it is not certain, and the reason says what: the moment is before the record of changes, a line of it was lost, nobody knows which account it was, only an older version was kept | no |
+| `conflict` | With accounts chosen: another account changed the file after the moment too | no |
+| `impossible` | What it held then was not kept, or it was deleted for good | cannot be |
+| `skipped` | Left alone: open in an editor, locked, still uploading, the key file of an encrypted folder, below a folder that was encrypted since, or only moved | cannot be |
+
+**Nothing is lost by going back.** What a run replaces becomes a version first,
+and that version stays for the protection period, 30 days at least, whatever the
+[version retention](#version-retention) says; a file whose content cannot be kept
+is not written. New files go to the trash. The way back is a second preview, to
+the moment before the run.
+
+**Work done since the preview is safe.** A file that is not exactly what the
+preview saw, by its name, its content or the record of changes, is left alone
+with the result `changed_since`. A preview can be started for 24 hours; one
+nobody started is deleted after 7 days, the report of a run after 180.
+
+**While it runs** the storage stays open to everybody. On SQLite the run and
+everybody else share one connection, and opening a folder can take longer until
+it is over. Thumbnails of the files that came back are drawn when somebody opens
+their folder, in the app or behind a public link. Folder sizes follow after a
+few seconds, in a storage with very many files after a minute or two.
+
+**With accounts chosen**, a file goes back to what it held before the first
+change of one of those accounts. A file only other people changed is not listed.
+What the storage scan found has no account and is `uncertain`.
+
+What it does not do:
+
+- **A move or a new name is not undone.** The file is listed, and its content
+  still goes back where it is now.
+- **Folders** are not listed for themselves: an empty one that was deleted does
+  not come back, and one that was made stays. A deleted folder whose files all
+  come back returns as it was, with its shares and permissions.
+- **What was changed on the storage itself**, not through filex, was never kept.
+- Saves in quick succession: the period keeps the first version of each hour
+  ([what it holds](#what-it-holds)), so a moment between two saves may have only
+  an older one, and the file is `uncertain`.
+
+⚠ Before you start one because an account was taken over, disable the account and
+its API keys. The run does not hold back anybody's writes.
+
+A run works on four files at a time and is one for each storage. It is refused
+when the storage says it has less free space than the versions need; where a
+storage cannot say, there is no such check. Ten files in a row that the storage
+fails end the run with an error, and **resume** goes on with those too.
+
+### Who may
+
+An administrator of the install on every storage. A tenant's administrator only
+on a storage of that tenant and of no other
+([MULTI-TENANCY.md](MULTI-TENANCY.md#ownership-not-supertenancy)). It is asked
+at every request, and again of the account behind the job every time the job
+goes on. An API key with the `admin` scope can make and read previews, but not
+select, start, stop, resume or delete: that takes a signed-in person. A
+credential confined to a folder (`root:`) gets **403**. Asking for a preview,
+changing the selection, starting, stopping and resuming are in the audit log,
+and so is the end of a run with its numbers (`rewind.finish`).
+
+The requests are in [BACKEND.md](BACKEND.md#going-back-to-an-earlier-moment).
 
 ---
 
@@ -182,9 +417,10 @@ Restoring such a folder had the same blind spot.
 > remove hundreds of files, and every one of them now lands in the trash. That
 > is the point - the run is recoverable - but it also means a bulk delete
 > **does not free space** until the retention window passes, and each file adds
-> a row to the flat trash listing. Watch storage headroom after a large sync,
-> and use the admin "empty trash" action when you need the space back
-> immediately.
+> a row to the flat trash listing. Watch storage headroom after a large sync.
+> "Empty trash" leaves what the
+> [protection period](#the-protection-period) still holds; the platform's
+> operator can include it, with a reason, when the space is needed at once.
 
 ### Quota and the trash
 
@@ -438,7 +674,7 @@ whether such a file was inside it.
 |---|---|
 | `GET /api/admin/trash/strays?storage_id=…&after=…` | `{ "storage_id", "entries": [{ "key", "path", "name", "size", "deleted_at" }], "next", "partial", "recent", "links" }`. It stops after 500 files or 40 seconds; `next` is then the `after` of the call that goes on. `partial: true`: one deleted folder holds more files than one answer carries, so look again when these are dealt with. |
 | `POST /api/admin/trash/strays/restore` | body `{ "storage_id", "keys": […], "dest": "storage://folder" }`, 1-200 keys: `{ "done", "failed", "failures": [{ "key", "error", "message" }] }`, each file judged on its own. **404** `stray_folder_missing` when the folder is not there, **403** `read_only` on a read-only storage, **400** `stray_batch` for no keys or too many, **409** `stray_shared`. A key file for a folder that holds readable files, or is inside an encrypted one, fails with `stray_key_file`. |
-| `POST /api/admin/trash/strays/delete` | body `{ "storage_id", "keys": […] }`, the same answer. A file that has an entry by now, or is gone, fails with `stray_gone` and is not touched. |
+| `POST /api/admin/trash/strays/delete` | body `{ "storage_id", "keys": […] }`, the same answer. A file that has an entry by now, or is gone, fails with `stray_gone` and is not touched. One the [protection period](#deleting-something-earlier) holds fails with `protected`. |
 
 The admin MCP tools `admin_trash_strays_list`, `admin_trash_strays_restore` and
 `admin_trash_strays_delete` are the same handlers ([MCP.md](MCP.md)). The audit
@@ -498,11 +734,11 @@ there since ([Access and the trash](#access-and-the-trash)).
 
 | Method & path | Body / query | Notes |
 |---|---|---|
-| `POST /api/admin/trash/empty` | `?older_than_days=N&storage_id=…` **or** JSON `{ "older_than_days": N, "storage_id": … }` | Queues a purge of everything deleted more than `N` days before **the moment it is asked for**, in one storage or every storage the caller can reach. **`0` or missing days is everything in the trash at that moment** - a file deleted while the purge runs stays in the trash. Waits up to two seconds: **200** with the final counts when the purge is done by then, otherwise **202** with its progress so far while it carries on as an ops job - see the run fields below. **409** `{ "code": "BUSY", "job": … }` while the caller's tenant already has one queued or running (`job` is that run); another tenant's purge, or the nightly retention, does not refuse it - it waits its turn (`queued: true`). **400** for anything it cannot read - a non-integer or negative day count, a storage id that is not a number, an unknown field - and nothing is purged. |
+| `POST /api/admin/trash/empty` | `?older_than_days=N&storage_id=…` **or** JSON `{ "older_than_days": N, "storage_id": … }` | Queues a purge of everything deleted more than `N` days before **the moment it is asked for**, in one storage or every storage the caller can reach. **`0` or missing days is everything in the trash at that moment** - a file deleted while the purge runs stays in the trash. Waits up to two seconds: **200** with the final counts when the purge is done by then, otherwise **202** with its progress so far while it carries on as an ops job - see the run fields below. **409** `{ "code": "BUSY", "job": … }` while the caller's tenant already has one queued or running (`job` is that run); another tenant's purge, or the nightly retention, does not refuse it - it waits its turn (`queued: true`). **400** for anything it cannot read - a non-integer or negative day count, a storage id that is not a number, an unknown field - and nothing is purged. Since 0.76 it leaves what the [protection period](#the-protection-period) holds and counts it as `protected`; `override_reason` includes it. |
 | `GET /api/admin/trash/empty` | - | The latest purge the caller's tenant asked for: queued, running or finished. `{ "running": false }` alone when it has asked for none. |
-| `GET /api/admin/trash/empty/preview` | `?older_than_days=N&storage_id=…&lang=…` | **The dry run** (since 0.54): what `POST …/empty` would delete with the same narrowing, nothing deleted - `{ "dry_run": true, "count", "bytes", "storage_id", "older_than_days", "summary" }`. Counted by the purge's own tally over the caller's own reach (every entry of every storage the caller's tenant reaches, other people's deletes included), so `count` is what the purge deletes; `summary` is the confirmation's sentence (*"This permanently deletes 61,844 items (12.3 GB). It cannot be undone."*). The explorer's and the admin page's **Empty the trash?** dialogs show it and keep their button shut until it has answered, and while `count` is 0. **400** for a narrowing it cannot read, like the empty. ⚠ Up to 0.53 the explorer's confirmation counted the rows it had loaded - the first page of 50 - while the purge took the whole trash. |
-| `DELETE /api/admin/trash/{id}` | - | Immediately hard-delete one trashed node (storage object + quota + row). The id of a node that is not in the trash answers **404** `trash entry not found` and nothing is touched (up to v0.46.0 it was hard-deleted like a trash entry). |
-| `POST /api/admin/trash/purge` | `{ "node_ids": [123, 124] }`, `?queued=1`, `?lang=…` | Since 0.54: a selection deleted for good in **one** request. Every entry gets the checks `DELETE …/{id}` asks (its tenant's, and in the trash); what is refused is counted, not fatal. Inside the request: **200** `{ "done", "failed", "reason_code", "summary" }`. With `queued=1` one `purge` job per storage: **202** with `ops` as well, `done` being the entries handed to the jobs and `summary` *"Deleting 3 items permanently…"*; each job's row says how it ended in its own `summary`. The explorer's **Delete permanently** of a selection sends this (it was one `DELETE` per entry). At most **1000** entries. |
+| `GET /api/admin/trash/empty/preview` | `?older_than_days=N&storage_id=…&lang=…` | **The dry run** (since 0.54): what `POST …/empty` would delete with the same narrowing, nothing deleted - `{ "dry_run": true, "count", "bytes", "storage_id", "older_than_days", "summary" }`. Counted by the purge's own tally over the caller's own reach (every entry of every storage the caller's tenant reaches, other people's deletes included), so `count` is what the purge deletes; `summary` is the confirmation's sentence (*"This permanently deletes 61,844 items (12.3 GB). It cannot be undone."*). The explorer's and the admin page's **Empty the trash?** dialogs show it and keep their button shut until it has answered, and while `count` is 0. **400** for a narrowing it cannot read, like the empty. ⚠ Up to 0.53 the explorer's confirmation counted the rows it had loaded - the first page of 50 - while the purge took the whole trash. Since 0.76 also `protected`, the entries the [protection period](#the-protection-period) keeps out of `count`, and `can_override`; `include_protected=1` counts them in. |
+| `DELETE /api/admin/trash/{id}` | - | Immediately hard-delete one trashed node (storage object + quota + row). The id of a node that is not in the trash answers **404** `trash entry not found` and nothing is touched (up to v0.46.0 it was hard-deleted like a trash entry). **409** `protected` while the [protection period](#deleting-something-earlier) holds it. |
+| `POST /api/admin/trash/purge` | `{ "node_ids": [123, 124] }`, `?queued=1`, `?lang=…` | Since 0.54: a selection deleted for good in **one** request. Every entry gets the checks `DELETE …/{id}` asks (its tenant's, and in the trash); what is refused is counted, not fatal. Inside the request: **200** `{ "done", "failed", "reason_code", "summary" }`. With `queued=1` one `purge` job per storage: **202** with `ops` as well, `done` being the entries handed to the jobs and `summary` *"Deleting 3 items permanently…"*; each job's row says how it ended in its own `summary`. The explorer's **Delete permanently** of a selection sends this (it was one `DELETE` per entry). At most **1000** entries. What the [protection period](#deleting-something-earlier) holds is counted in `protected` (`reason_code` `protected`, with `until` and `can_override`). |
 | `DELETE /api/admin/trash/{id}?queued=1` | - | The same ownership check, then the purge is a job of the operations queue: **202** `{ "op": { "kind": "purge", … } }`, followed with `GET /api/files/ops`. A folder is purged one object and one row at a time; inside the request the admin page's client gave up after 30 s. Offered when `capabilities.queued` lists `purge`; the admin Trash page uses it then (and restores with `POST /api/files/manager/restore?queued=1`); the explorer queues a selection with `POST /api/admin/trash/purge?queued=1`. The rows say "Deleting permanently…", no second purge is sent for them, and each job's `summary` says what was deleted and what was not, and why, when it ends. Once running it is not cancelled half-way. The job purges what is in the trash **when it runs**: an entry restored while the purge waited in the queue is left alone, and the job ends `failed` with `the item is not in the trash`. |
 
 A run reports `{ ok, op_id, running, queued, cancelled, storage_id,
@@ -680,7 +916,15 @@ an infected file live. The restore is where that is closed; see
 
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
-| `versions.keep_n` | DB `settings` table, written by **Protection → Version retention** (`PATCH /api/admin/protection`, accepted range 0-1000) | **0** | How many versions of a file to keep. `0` means "not configured": the daily retention sweep is off and the snapshot path applies its compile-time safety trim of **20** instead. |
+| `versions.keep_n` | DB `settings` table, written by **Protection → Version retention** (`PATCH /api/admin/protection`, accepted range 0-1000) | **0** | How many versions of a file to keep. `0` means "not configured": the snapshot path applies its compile-time safety trim of **20** instead. |
+
+This is the number of **newest** versions. While the
+[protection period](#the-protection-period) is on (the default), the first
+version of every hour of the last 48 hours and the first of every day after
+that are kept on top of them until the period is over, and the daily sweep runs
+with `keep_n = 0` as well, to let go of those that are. It then touches only
+versions taken since the period was switched on, so a history that grew under a
+larger `keep_n` is not cut by it.
 
 So a file's history is trimmed to the newest **20** snapshots out of the box,
 and to `keep_n` when an operator sets one - the snapshot path honours the
@@ -693,9 +937,11 @@ see [Protection → Version retention](PROTECTION.md#version-retention-versionsk
 Trimming removes both the `node_versions` row and the backing `.versions/…`
 object (best-effort per object).
 
-A file that leaves the catalogue for good takes its whole history with it:
-purged from the trash, removed by the storage sync after a delete outside
-filex, or deleted when its bytes were already gone. Its snapshots are deleted
+A file that is purged from the trash takes its whole history with it. So does
+one removed by the storage sync after a delete outside filex, or deleted when
+its bytes were already gone, when the protection period is off; while it is on
+their versions
+[wait for the file to come back](#a-file-deleted-or-renamed-outside-filex). Its snapshots are deleted
 from the storage and its `.versions/<id>/` folder with them (best-effort; a
 failure is logged and leaves an orphan). ⚠ Up to 0.49 nothing deleted them:
 the `node_versions` rows went with the file's row, and the bytes stayed on the
@@ -723,20 +969,23 @@ pre-write guard, which snapshots what is about to be lost:
 | WebDAV | `PUT` |
 | S3 gateway | `PutObject`, `CompleteMultipartUpload`, `CopyObject` |
 
-⚠⚠ **`SFTP`, `FTPS` and `NFS` are not in that table, and their absence is
-real, not an omission in the writing.** Those three write through
-`internal/protocolsync`, which does not call the pre-write guard, so a client
-that opens a file over SFTP, FTPS or NFS and writes over it destroys the
-previous bytes with **no snapshot taken and no error**. Everything else those
-surfaces share with the rest of filex - the catalogue row, the search index,
-the realtime frame, the antivirus scan, trash on delete - they do have.
-Versioning is the one gap. A client that saves by writing a new file and
-renaming it over the document (most editors, rclone) is the exception: that
-rename takes the snapshot
+⚠⚠ **`SFTP`, `FTPS` and `NFS` keep a version only where the storage says so.**
+**Keep versions of files overwritten over SFTP, FTPS and NFS** on the storage's
+page (`"protocol_versions": true` in its `config`, since 0.76) is **off** by
+default, on new storages and on those from before the update: sync tools and
+cameras write the same files all day over these protocols, and each version is
+a whole copy that uses additional disk space. While it is off, a client that
+opens a file over one of the three and writes over it destroys the previous
+bytes with **no snapshot taken and no error**. A client that saves by writing a
+new file and renaming it over the document (most editors, rclone) is the
+exception: that rename takes the snapshot either way
 ([Programs that save by replacing the file](#programs-that-save-by-replacing-the-file)).
-If version history is what you are relying on, keep those three protocols out
-of the write path, or check the file's history after the first overwrite rather
-than assuming it.
+
+With it on, the three follow the rules below: a snapshot that cannot be taken
+refuses the write, in the protocol's own words. NFS has no "save", a client
+sends a file in pieces, so there the first write after a minute of quiet keeps
+the version. The switch does nothing while *Keep a version before overwriting*
+is off.
 
 **The explorer's renames and moves are not in that table because they never
 overwrite.** A rename onto a name that is taken is refused (`409 NAME_TAKEN`);
@@ -789,8 +1038,8 @@ retention trims them.
 **One write of a file at a time.** The snapshot and the write that follows it
 are one turn: a second write of the same file, on any of the surfaces above,
 waits for the first to land and then keeps what it left, so two saves at the
-same moment lose nothing. SFTP, FTPS and NFS wait for the turn as well, though
-they keep no version. A write that has waited two minutes is refused like one
+same moment lose nothing. SFTP, FTPS and NFS wait for the turn as well, also
+where they keep no version. A write that has waited two minutes is refused like one
 whose snapshot failed (below) and changes nothing. A rename or a move **onto** a
 file over WebDAV, SFTP, FTPS or NFS counts as a write of it. Deleting a file, or
 moving it somewhere else, does not wait for its turn. The turn is kept in the
@@ -863,6 +1112,7 @@ FTPS, NFS, the REST API):
 | How the program saves | What filex receives |
 |---|---|
 | Office over `filex mount`, or any client that sends the steps as they come | the new copy, a rename of the document aside, a rename of the copy onto its name, a delete of the old copy |
+| A program that saves on `filex mount` with one rename over the document, or with Windows' `ReplaceFile` | the same steps: the mount takes them for the program |
 | rclone with `--vfs-cache-mode writes` or `full` | a rename of the document aside and its delete, then, a few seconds later, the new copy uploaded to its name |
 | An editor over WebDAV, Windows' `ReplaceFile` | the new copy, then a `MOVE` onto the document with `Overwrite: T` |
 | An editor or rclone over SFTP, FTPS or NFS | the new copy, then a rename onto the document |
@@ -898,10 +1148,6 @@ Not joined:
   two minutes later is such a case.
 - **A restart between the steps.** filex keeps the steps it has seen in memory
   (for a day at most, the last few thousand of each storage).
-- **A rename over a file on `filex mount`.** The mount renames through the
-  explorer's rename, which refuses a taken name, so a program that saves with
-  one rename over the document gets an error on `filex mount`. Office renames
-  onto free names and is not affected.
 
 ### Versioning endpoints
 
@@ -918,7 +1164,7 @@ Not joined:
 
 | Method & path | Notes |
 |---|---|
-| `DELETE /api/admin/versions/{id}` | Hard-delete one version row **and** its backing `.versions/…` object. |
+| `DELETE /api/admin/versions/{id}` | Hard-delete one version row **and** its backing `.versions/…` object. **409** `protected` while the [protection period](#deleting-something-earlier) holds it. |
 
 **Agents** (since 0.50): the MCP tools `file_versions`, `file_version_restore`
 and `file_snapshot`, and their REST twins `GET /api/ai/versions?path=`,
@@ -962,6 +1208,10 @@ A restore replaces the live bytes at an unchanged path, so it is treated as one:
   unrecoverably - the same contract every other write surface has. ⚠ Restore was
   the one write in filex that skipped this until the release this note ships in, so rolling back twice in
   a row destroyed whatever was live in between with nothing recorded.
+- **Nothing readable is put back into an end-to-end encrypted folder.** A version
+  saved before the folder was encrypted is refused with **409
+  `E2E_PLAINTEXT_REFUSED`** (`version_not_encrypted`): the file and the history
+  stay as they were ([E2E-ENCRYPTION.md](E2E-ENCRYPTION.md#ways-plaintext-still-reaches-the-server)).
 - **The version it restores is not trimmed away.** Keeping the outgoing content
   adds a version, and in a full history that pushes out the oldest one. The one
   being restored is held until it is back, whatever this filex process saves or
@@ -995,8 +1245,9 @@ the restore goes through without one, as that setting says.
 ### Versioning - failure modes & troubleshooting
 
 **Version history is empty even though I've edited the file.**
-Check which surface wrote it. **SFTP, FTPS and NFS take no snapshot at all**
-(see the table above) - that is the likeliest answer, and it fails silently. The
+Check which surface wrote it. **SFTP, FTPS and NFS take no snapshot unless the
+storage's `protocol_versions` is on** (see above) - that is the likeliest
+answer, and it fails silently. The
 other three: the guard is switched off
 ([`FILEX_VERSIONS_ON_OVERWRITE=0`](CONFIGURATION.md#versioning-on-overwrite),
 which logs a WARN at boot); directories and unfollowed symlinks are **never** versioned;
@@ -1004,8 +1255,9 @@ and the **first** save of a new file has no prior content to snapshot.
 
 **A version I wanted is gone / "restore" can't find it.**
 Retention keeps only the newest **20** versions per file - or `versions.keep_n`
-when an operator has set one - and older snapshots are trimmed after each new
-save. An admin `DELETE /api/admin/versions/{id}` also removes one permanently.
+when an operator has set one - and, while the
+[protection period](#the-protection-period) is on, the first of every hour and
+day; the others are trimmed after each new save. An admin `DELETE /api/admin/versions/{id}` also removes one permanently.
 Once trimmed/deleted, a version is unrecoverable.
 
 **`version belongs to a different node`.**

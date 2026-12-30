@@ -38,6 +38,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 const desktopPW = "DesktopPairPass!1"
@@ -48,7 +49,7 @@ const desktopPW = "DesktopPairPass!1"
 // `Authorization: Bearer` (web/src/stores/auth.ts keeps it as filex.bearer).
 func desktopSession(t *testing.T, srvURL string, store db.Store, role, email string) (*http.Client, int64, string) {
 	t.Helper()
-	hash, err := local.HashPassword(desktopPW)
+	hash, err := dbtest.HashPassword(desktopPW)
 	require.NoError(t, err)
 	u, err := store.CreateUser(context.Background(), email, hash, role, "en", "UTC")
 	require.NoError(t, err)

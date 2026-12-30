@@ -19,6 +19,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/filesync"
+	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/readableplace"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/syspath"
 )
@@ -36,15 +38,17 @@ func (a apiAdapter) List(ctx context.Context, remote string) (*filesync.Listing,
 		if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
 			return nil, fmt.Errorf("%w: %v", filesync.ErrRemoteNotFound, err)
 		}
-		return nil, err
+		return nil, refusedErr(err)
 	}
-	out := &filesync.Listing{Files: make([]filesync.ListedFile, 0, len(res.Files))}
+	out := &filesync.Listing{Files: make([]filesync.ListedFile, 0, len(res.Files)),
+		ReadOnly: res.ReadOnly || res.Perm == model.GrantViewer || res.Perm == "none"}
 	for _, f := range res.Files {
 		out.Files = append(out.Files, filesync.ListedFile{
 			Basename:     f.Basename,
 			IsDir:        f.Type == "dir",
 			Size:         f.Size,
 			LastModified: f.LastModified,
+			ID:           f.ID,
 		})
 	}
 	// ⚠⚠ An encrypted folder's key file is in no listing, and a copy without
@@ -117,11 +121,62 @@ func listedIn(raw []byte, name string) *filesync.ListedFile {
 
 func (a apiAdapter) Mkdir(ctx context.Context, remote string) error {
 	_, err := a.c.Mkdir(ctx, remote)
-	return err
+	var ae *cliclient.APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+		// Not even the storage is there, for this account.
+		return fmt.Errorf("%w: %w", filesync.ErrRemoteNotFound, err)
+	}
+	return refusedErr(err)
 }
 
 func (a apiAdapter) Remove(ctx context.Context, remote string) error {
 	_, err := a.c.Remove(ctx, remote)
+	return refusedErr(err)
+}
+
+// Move says which of its refusals this is, in the engine's words. An error
+// without a server's answer behind it stays as it is: the engine then stops.
+func (a apiAdapter) Move(ctx context.Context, from, to string) error {
+	err := a.c.MoveTo(ctx, from, to)
+	var ae *cliclient.APIError
+	var oe *cliclient.OpError
+	switch {
+	case err == nil || cliclient.IsUnauthorized(err):
+		return err
+	case errors.As(err, &ae):
+		switch ae.Status {
+		case http.StatusConflict:
+			return fmt.Errorf("%w: %w", filesync.ErrNameTaken, err)
+		case http.StatusNotFound:
+			return fmt.Errorf("%w: %w", filesync.ErrRemoteNotFound, err)
+		case http.StatusForbidden:
+			return refusedErr(err)
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return err // nobody is behind the proxy
+		}
+		return fmt.Errorf("%w: %w", filesync.ErrBlocked, err)
+	case errors.As(err, &oe):
+		switch oe.Op.ErrorCode {
+		case "name_taken":
+			return fmt.Errorf("%w: %w", filesync.ErrNameTaken, err)
+		case opDenied:
+			return refusedErr(err)
+		}
+		return fmt.Errorf("%w: %w", filesync.ErrBlocked, err)
+	}
+	return err
+}
+
+// opDenied is the code of a queued operation the account may not carry out:
+// asked again when its turn came, for the item and for everything in it.
+const opDenied = "job_item_denied"
+
+func refusedErr(err error) error {
+	var ae *cliclient.APIError
+	var oe *cliclient.OpError
+	if errors.As(err, &ae) && ae.Status == http.StatusForbidden || errors.As(err, &oe) && oe.Op.ErrorCode == opDenied {
+		return fmt.Errorf("%w: %w", filesync.ErrRefused, err)
+	}
 	return err
 }
 
@@ -160,14 +215,18 @@ func syncCmd() *cobra.Command {
 	c.PersistentFlags().StringVar(&lang, "lang", "", "language of the messages in --json output, e.g. tr (default: $FILEX_LANG, else the account's language on the server, else English; a language a language pack on the server adds works too)")
 
 	c.AddCommand(
-		syncAddCmd(),
+		syncAddCmd(&lang),
+		syncAllowCmd(&lang),
+		syncCheckFolderCmd(&lang),
 		syncKeepCmd(opts),
 		syncListCmd(),
-		syncMoveCmd(),
+		syncMoveCmd(&lang),
 		syncRemoveCmd(),
 		syncRunCmd(opts, &lang),
 		syncConfirmCmd(),
 		syncDiscardCmd(opts, &lang),
+		syncDoCmd(),
+		syncPendingCmd(),
 		syncWindowCmd(&lang),
 		syncPinCmd(true),
 		syncPinCmd(false),
@@ -176,11 +235,12 @@ func syncCmd() *cobra.Command {
 	return c
 }
 
-func syncAddCmd() *cobra.Command {
+func syncAddCmd(lang *string) *cobra.Command {
 	var (
 		account  string
 		isFile   bool
 		onDemand bool
+		notFilex bool
 	)
 	c := &cobra.Command{
 		Use:   "add <local-folder> <adapter://remote/path>",
@@ -194,9 +254,14 @@ func syncAddCmd() *cobra.Command {
 			if onDemand {
 				return addOnDemand(cmd, st, filesync.Pair{Local: args[0], Remote: args[1], Account: account, OnDemand: true})
 			}
-			p, err := st.AddPair(filesync.Pair{Local: args[0], Remote: args[1], Account: account, File: isFile})
-			if err != nil {
-				return err
+			p := filesync.Pair{Local: args[0], Remote: args[1], Account: account, File: isFile}
+			if notFilex {
+				if p, err = filesync.NotFilex(p); err != nil {
+					return placeErr(*lang, err)
+				}
+			}
+			if p, err = st.AddPair(p); err != nil {
+				return allowHint(*lang, err, "add it with --not-filex")
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s  %s  <->  %s\n", p.ID, p.Local, p.Remote)
 			fmt.Fprintf(cmd.OutOrStdout(), "Run `filex sync run` to start. The first run merges both sides and deletes nothing.\n")
@@ -205,8 +270,29 @@ func syncAddCmd() *cobra.Command {
 	}
 	c.Flags().StringVar(&account, "account", "", "label recording which signed-in server this pair belongs to")
 	c.Flags().BoolVar(&isFile, "file", false, "pair a single file instead of a folder")
+	c.Flags().BoolVar(&notFilex, "not-filex", false, notFilexUsage)
 	c.Flags().BoolVar(&onDemand, "on-demand", false, "Windows: show the storage (adapter://) in File Explorer under <local-folder>, every file downloading when it is opened (Files On-Demand; needs "+onDemandEnv+"=1 for now)")
 	return quiet(c)
+}
+
+// placeErr says in the language asked for that a folder is no place to sync
+// (readableplace); any other error stays as it is.
+func placeErr(lang string, err error) error {
+	code, vars := placeReport(err)
+	if code == "" {
+		return err
+	}
+	return errors.New(syncText(srvtext.Pick(langWant(lang)), code, nil, vars))
+}
+
+// allowHint is placeErr, with what to do on the command line when the person
+// can allow the place. It comes first: the desktop app shows the last line.
+func allowHint(lang string, err error, how string) error {
+	var held *readableplace.Error
+	if !errors.As(err, &held) || held.Certain() {
+		return placeErr(lang, err)
+	}
+	return fmt.Errorf("if you know that it is neither a filex drive nor an open vault, %s\n%w", how, placeErr(lang, err))
 }
 
 func syncListCmd() *cobra.Command {
@@ -260,8 +346,9 @@ func syncListCmd() *cobra.Command {
 	return quiet(c)
 }
 
-func syncMoveCmd() *cobra.Command {
-	return quiet(&cobra.Command{
+func syncMoveCmd(lang *string) *cobra.Command {
+	var notFilex bool
+	c := &cobra.Command{
 		Use:   "move <pair-id> <new-local-path>",
 		Short: "Repoint a pair at a folder that moved (its sync history moves with it)",
 		Args:  cobra.ExactArgs(2),
@@ -270,15 +357,21 @@ func syncMoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := st.MovePairLocal(args[0], args[1])
+			move := st.MovePairLocal
+			if notFilex {
+				move = st.MovePairNotFilex
+			}
+			p, err := move(args[0], args[1])
 			if err != nil {
-				return err
+				return allowHint(*lang, err, "move it with --not-filex")
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s  %s  <->  %s\n", p.ID, p.Local, p.Remote)
 			fmt.Fprintln(cmd.OutOrStdout(), "History kept - the next run is an ordinary incremental one.")
 			return nil
 		},
-	})
+	}
+	c.Flags().BoolVar(&notFilex, "not-filex", false, notFilexUsage)
+	return quiet(c)
 }
 
 func syncRemoveCmd() *cobra.Command {
@@ -373,6 +466,7 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 			if err != nil {
 				return authHint(err)
 			}
+			api.Program = "sync"
 			if asJSON {
 				rep.lang = syncLanguage(ctx, want, api)
 				rep.hello()
@@ -687,6 +781,9 @@ func runLive(ctx context.Context, cmd *cobra.Command, rep *syncReporter, st *fil
 // printPlan is --dry-run. It answers the question people actually ask before
 // letting a sync tool near their files: what are you about to do?
 func printPlan(ctx context.Context, cmd *cobra.Command, api *cliclient.Client, st *filesync.Store, p filesync.Pair) error {
+	if err := filesync.CheckPlace(p); err != nil {
+		return err
+	}
 	local, _, err := filesync.WalkLocal(p.Local)
 	if err != nil {
 		return err
@@ -705,11 +802,25 @@ func printPlan(ctx context.Context, cmd *cobra.Command, api *cliclient.Client, s
 	if !had {
 		fmt.Fprintln(out, "  (first run - both sides are merged and nothing is deleted)")
 	}
-	if len(actions) == 0 {
+	moves, err := st.WaitingMoves(p)
+	if err != nil {
+		return err
+	}
+	if len(actions) == 0 && len(moves) == 0 {
 		fmt.Fprintln(out, "  already in step")
 		return nil
 	}
+	// Made on the server before anything is compared (`sync do`).
+	for _, in := range moves {
+		fmt.Fprintf(out, "  %-14s %s -> %s\n", "move", in.From, in.To)
+	}
+next:
 	for _, a := range actions {
+		for _, in := range moves {
+			if in.Touches(a.Rel) {
+				continue next // the move's own two places
+			}
+		}
 		fmt.Fprintf(out, "  %-14s %s  (%s)\n", a.Kind, a.Rel, a.Reason)
 	}
 	return nil
@@ -924,6 +1035,7 @@ func syncDiscardCmd(opts *clientOpts, langArg *string) *cobra.Command {
 			if err != nil {
 				return authHint(err)
 			}
+			api.Program = "sync"
 			if asJSON {
 				rep.lang = syncLanguage(ctx, want, api)
 				rep.hello()

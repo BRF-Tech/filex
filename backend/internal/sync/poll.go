@@ -13,6 +13,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
+	"github.com/brf-tech/filex/backend/internal/history"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
@@ -74,6 +75,14 @@ func (s *storageSyncer) releaseRun() {
 	s.runMu.Unlock()
 }
 
+// scanned marks ctx as this storage's scan for the journal of file changes.
+// Until the first full pass is over, what it finds was there before filex was
+// and is not written down as files somebody made. s.storage is the row as the
+// syncer was started with, so the pass that ended since is remembered here.
+func (s *storageSyncer) scanned(ctx context.Context) context.Context {
+	return history.Scanned(ctx, s.storage.LastSyncAt == nil && !s.synced.Load())
+}
+
 // run is one full scan, for a caller holding the run slot (claimRun).
 func (s *storageSyncer) run(ctx context.Context) error {
 
@@ -92,7 +101,7 @@ func (s *storageSyncer) run(ctx context.Context) error {
 	//
 	// It is stripped HERE rather than at the trigger, because it is a property
 	// of the scan and not of the caller: finding a file is not putting it there.
-	ctx = quotastore.WithActor(quotastore.WithOwner(ctx, 0), 0)
+	ctx = s.scanned(quotastore.WithActor(quotastore.WithOwner(ctx, 0), 0))
 
 	// `runStart` is truncated to second precision to match SQLite's
 	// CURRENT_TIMESTAMP resolution. Without the truncation a sub-second
@@ -166,6 +175,7 @@ func (s *storageSyncer) run(ctx context.Context) error {
 	}
 
 	_ = s.store.UpdateStorageSyncCursor(ctx, s.storage.ID, runStart, "")
+	s.synced.Store(true)
 	// Cache each folder's recursive size on its own row so the explorer can show
 	// folder sizes without re-scanning the backend (best-effort; never fails the
 	// sync).
@@ -721,7 +731,7 @@ func (s *storageSyncer) handOff(ctx context.Context, b *entryBatch) {
 		}
 	}
 	for _, h := range b.history {
-		versioning.Forget(ctx, s.driver, h.node, h.keys)
+		versioning.Forget(ctx, s.store, s.driver, h.node, h.keys)
 	}
 	if s.entryState != nil {
 		for _, e := range b.states {
@@ -1046,7 +1056,13 @@ func (s *storageSyncer) refreshEntry(ctx context.Context, existing *model.Node, 
 		if mime == "" {
 			mime = existing.Mime
 		}
-		if err := s.store.UpdateNodeMeta(ctx, existing.ID, obj.Size, mime, obj.Etag, obj.Mtime); err == nil {
+		uctx := ctx
+		if existing.Etag == "" && existing.SHA256 != "" && existing.MatchesContent(obj.Size, "", obj.Mtime) {
+			// The first etag of a file that did not change (a driver that
+			// reports them now): its digest is still its own.
+			uctx = db.WithNodeDigest(ctx, existing.SHA256)
+		}
+		if err := s.store.UpdateNodeMeta(uctx, existing.ID, obj.Size, mime, obj.Etag, obj.Mtime); err == nil {
 			drifted = true
 		}
 	default:

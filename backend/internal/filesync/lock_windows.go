@@ -24,7 +24,12 @@ func lockRegion() *windows.Overlapped {
 }
 
 // lockFile takes the exclusive lock without waiting.
-func lockFile(f *os.File) error {
+func lockFile(f *os.File) error { return lockFileEx(f, windows.LOCKFILE_EXCLUSIVE_LOCK) }
+
+// lockFileShared takes the lock together with whoever else shares it.
+func lockFileShared(f *os.File) error { return lockFileEx(f, 0) }
+
+func lockFileEx(f *os.File, how uint32) error {
 	rc, err := f.SyscallConn()
 	if err != nil {
 		return err
@@ -32,7 +37,7 @@ func lockFile(f *os.File) error {
 	var lerr error
 	if err := rc.Control(func(fd uintptr) {
 		lerr = windows.LockFileEx(windows.Handle(fd),
-			windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, lockRegion())
+			how|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, lockRegion())
 	}); err != nil {
 		return err
 	}

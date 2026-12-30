@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/history"
 	"github.com/brf-tech/filex/backend/internal/metrics"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
@@ -394,6 +395,7 @@ func (lc *lazyCatalogue) reconcileOnce(ctx context.Context, dir string, why lazy
 		return res, err
 	}
 	res.First = !prior.Catalogued()
+	ctx = history.Scanned(ctx, res.First)
 
 	// The storage's gate, alone, from the listing to the delete pass's last
 	// drop (rowgate.Judge, issue #192): a rename, a move or a delete filex is

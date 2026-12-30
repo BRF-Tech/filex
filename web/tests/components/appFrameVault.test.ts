@@ -107,14 +107,14 @@ async function vaultKey(): Promise<CryptoKey> {
 async function setup(opts: SetupOptions = {}) {
   const key = await vaultKey();
   const reads: string[] = [];
-  const saves: Array<{ path: string; bytes: Uint8Array; seen: string; expect?: string }> = [];
+  const saves: Array<{ path: string; bytes: Uint8Array; seen: string; expect?: string; copy?: boolean }> = [];
   const engine: VaultAppEngine = {
     async readForApp(path) {
       reads.push(path);
       return opts.read ?? { ok: true, bytes: new TextEncoder().encode(DOC), sig: READ_SIG };
     },
-    async saveForApp(path, bytes, expect) {
-      saves.push({ path, bytes, seen: new TextDecoder().decode(bytes), expect });
+    async saveForApp(path, bytes, expect, o) {
+      saves.push({ path, bytes, seen: new TextDecoder().decode(bytes), expect, ...(o?.copy ? { copy: true } : {}) });
       return opts.save ?? { ok: true, size: bytes.byteLength, sig: `written-${saves.length}` };
     },
     keyForApp: () => (opts.vaultKey ? opts.vaultKey() : key),
@@ -182,6 +182,19 @@ describe('a file of a vault, handed to a granted app in the clear', () => {
     expect(r.result.size).toBe(new TextEncoder().encode(DOC).byteLength);
     const t = await ask(port, 2, 'file.read', { as: 'text' });
     expect(t.result.text).toBe(DOC);
+    serverUntouched(api);
+  });
+
+  it('a file that changed in the vault: the save goes to a conflict copy, and later ones there', async () => {
+    const name = 'plan 2027.filex-conflict-20261228T101500.docx';
+    const copy = `docs://Kasa/Bütçe/${name}`;
+    const { port, api, saves } = await setup({ save: { ok: true, size: 3, sig: 'of-the-copy', copy } });
+    await ask(port, 1, 'file.read', { as: 'text' });
+    const r = await ask(port, 2, 'file.save', { data: 'abc', conflict: 'copy' });
+    expect(r.result).toMatchObject({ saved: true, conflict: name });
+    expect(saves[0]).toMatchObject({ path: PATH, expect: READ_SIG, copy: true });
+    await ask(port, 3, 'file.save', { data: 'abcd', conflict: 'copy' });
+    expect(saves[1]).toMatchObject({ path: copy, expect: 'of-the-copy' });
     serverUntouched(api);
   });
 

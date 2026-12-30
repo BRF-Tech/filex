@@ -452,6 +452,10 @@ of them tickable on a target in **Admin → Webhooks**:
 | `e2e.password_changed` | An encrypted folder's password or recovery slot was changed. Said by the **server** from the key file it saw rewritten - on any surface, never from a client's announcement ([E2E-ENCRYPTION.md](E2E-ENCRYPTION.md#who-is-told)). Sent to the folder's **owner**, who may not be the person who changed it - severity `warning` when somebody else made the change - or, when nobody owns the folder, to the administrators. `meta` carries `storage`, `folder`, `changes` (`password`, `recovery_key`, `rekey`, ...), `rekey` (the folder key was replaced too), `origin` (the surface), `versions_deleted` or `versions_kept` (the earlier key files; only the owner's or an administrator's change deletes them) and, when the writer is known, `actor_email`. A single encrypted file's password change is the same event, with `file` and `kind: "file"` in place of `folder`, sent to the file's owner. Up to 0.53 it also carried `via`, the client's word on how the change was proved; the server cannot know that, and it is gone. |
 | `e2e.request_created` | Somebody asked to encrypt a folder or a file under the tenant's `approval` policy ([E2E-ENCRYPTION.md → Who may encrypt](E2E-ENCRYPTION.md#who-may-encrypt)). A tenant's request is one broadcast placed on the folder: the tenant's administrators see it, the platform operator's bell does not (they see it under Admin → Encryption), a member never does. The platform's own request (the supertenant's) is addressed to each of the supertenant's administrators instead, the webhook told once. Webhooks get every tenant's. `meta` carries `requester`, `reason`, `request_id`, `storage` and `target_kind` (`folder` \| `new_folder` \| `file`; for a file the node is the folder it goes into). **Once** per request: asking again while it waits tells nobody. |
 | `e2e.request_decided` | An administrator approved or rejected an encryption request. Sent to the person who asked, and to nobody else. `meta` carries `decision` (`approved` \| `rejected`), `decider`, `note`, `request_id`, `storage` and `target_kind`. A request that lapses unanswered tells nobody; the audit log has it (`e2e_request.expire`). |
+| `rule.notice` | One of the person's [rules](RULES.md) dealt with files and was asked to say so, or could not deal with some (then asked or not, severity `warning`). One event for all the files of a pass; `meta` carries `rule`, `rule_id` and `count`, and with failures `failed_count`, `reason` and `reason_code` of the first; `node` is the first file, of those that failed if any. |
+| `rule.paused` | A rule stopped: filex stopped it, or an administrator did. Sent to its owner. `meta` carries `rule`, `rule_id` and `reason` (`folder_gone`, `owner_inactive`, `no_access`, `encrypted`, `dest_inside_source`, `too_many`, `too_many_errors`, `admin_off`). |
+| `rule.approval_requested` | A rule that puts files in the trash waits for an administrator. Sent to the administrators of the owner's tenant. `meta` carries `rule`, `rule_id`, `requester` and `storage`. |
+| `rule.approval_decided` | An administrator approved or rejected a rule. Sent to its owner. `meta` carries `rule`, `rule_id`, `decision` (`approved` \| `rejected`), `decider` and `note`. |
 | `notification.digest` | One person's [digest](#the-digest): the notifications of the kinds they did not mark urgent, held for the window and told together. **Only** to a target that ticks it - never to the legacy webhook or a target with an empty list, which received each row already. `meta` carries `count`, `groups` (per folder: `storage`, `path`, `name`, `counts` by event, `parts`, `encrypted`, `e2e_root`), `other` / `other_parts` (the rows that name no folder), `more_folders`, `window_start`, `window_end`, `recipient.id` and, for a digest of one row, `item`. |
 | `plugin.notice` | An installed app plugin (see `APP-PLUGINS.md`) sent a message through its `notify_send` host function - a signature request, a finished job. Title/body are the plugin's English wording; `meta` carries `plugin` (the app's install id), `plugin_label_<lang>` (its name as people know it - what a reader prints in front of the message, never the id), `title_<lang>`/`body_<lang>` - one of each per language the app wrote it in (`_en`/`_tr` always, at most 16 more; the reader's own language is used, then its base language, then English), `job` for a queued action, and up to eight small facts the plugin added. The app may address one person instead of the instance feed, and may attach a target: the file plus, optionally, the app screen to open on it (`target.open = {plugin, action|view}`), so a click lands in the signing screen rather than on the notifications page. |
 
@@ -462,6 +466,9 @@ gate, so every one of them carries `meta.origin` - which surface wrote it:
 `sharex` (the deprecated `/api/sharex/upload`, until it is removed), `dav`,
 `ops`, `s3`, `sftp`, `ftp`, `nfs`, `onlyoffice`. The other events are emitted by their own subsystems and carry
 their own `meta` instead, as listed above.
+
+What a [rule](RULES.md) did to a file sends the same events to the webhooks and to the
+administrator's history, and rings nobody's bell: its owner has `rule.notice`.
 
 **Inside an end-to-end encrypted folder** every event about an item in it
 also carries `meta.e2e_root` - the encrypted folder, as `<storage>://<path>`
@@ -568,6 +575,9 @@ otherwise hit:
 | `e2e.password_changed` | `dir` - the encrypted folder; `file` - a single encrypted file | |
 | `e2e.request_created` | `dir` - the folder to encrypt (for a file, its folder) | |
 | `e2e.request_decided` | `dir` - the folder to encrypt (for a file, its folder) | |
+| `rule.notice` | `file` - the first of the files, where it is now; `settings` - `rules` when it is gone, or when some of the files could not be dealt with | |
+| `rule.paused` · `rule.approval_decided` | `settings` - `rules` | The person's rules. |
+| `rule.approval_requested` | `dir` - the folder the rule is on | |
 | `share.created` | `share` - the token | The event is "a link now exists"; the link is the thing. |
 | `share.downloaded` | `file` **or** `dir` | The shared item. |
 | `notification.digest` | the row's own target for a digest of one row; `dir` - the folder for a digest of one folder; `none` for several | A digest of several folders has no one place; the rows it carries are in the list under it. |
@@ -1295,7 +1305,7 @@ say where each switch is saved:
   this device's, and another device keeps its own. The part is drawn only
   where the device has one of them.
 
-![User settings, Notifications in Turkish, dark: Hesabım, with the in-app bell's switch and the events it tells about](https://filex.sh/shots/usersettings/notifications-tr-dark-1440.d009ce99e9d0.png)
+![User settings, Notifications in Turkish, dark: Hesabım, with the in-app bell's switch and the events it tells about](https://filex.sh/shots/usersettings/notifications-tr-dark-1440.62f440ab6e0a.png)
 
 `GET`/`PATCH /api/notifications/settings` stores one preference row per user:
 

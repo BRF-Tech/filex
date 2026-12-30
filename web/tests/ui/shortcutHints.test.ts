@@ -219,6 +219,8 @@ const FIXED_KEY_HINTS: Record<string, string> = {
   // for code, and @keydown.ctrl.s / @keydown.meta.s on the markdown textarea.
   // Neither goes through the registry, so neither can be remapped.
   'viewer.save': 'Ctrl+S — PreviewModal, not a registry action',
+  // Text edited together: the same two editors, in the session's own save.
+  'together.unsaved_hint': 'Ctrl+S — PreviewModal, not a registry action',
   // The palette's own keys, live only while the palette is open and handled by
   // CommandPalette.vue itself. `Esc` IS a registry action but is declared
   // `customizable: false`.
@@ -226,6 +228,8 @@ const FIXED_KEY_HINTS: Record<string, string> = {
   // Not one of ours at all: the interrupt of whatever terminal the reader is
   // standing in, in the `filex mount` guide.
   'conn.guide.mount.win.stop': 'Ctrl-C — the OS terminal, not filex',
+  'conn.guide.mount.linux.umountNote': 'Ctrl-C — the OS terminal, not filex',
+  'conn.guide.mount.mac.stop': 'Ctrl-C — the OS terminal, not filex',
 };
 
 /** Combo-shaped literals: `Ctrl+K`, `⌘K`, `Alt+↑`, `F2`, a standalone `Esc`. */

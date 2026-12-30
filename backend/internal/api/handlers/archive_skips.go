@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/archivecli"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -29,6 +31,12 @@ const (
 	// skipNotExtracted: the same, to somebody who may not see that folder.
 	// It says nothing of the folder.
 	skipNotExtracted = "not_extracted"
+	// skipNoPermission: the account may not write there - no files.create for
+	// a new file or folder, no files.modify for one that is there
+	// (memberRefusal).
+	skipNoPermission = "no_permission"
+	// skipBlockedType: a file type the account's role blocks.
+	skipBlockedType = "blocked_file_type"
 )
 
 // memberSkipsShown bounds the list an answer carries; the rest are counted in
@@ -122,6 +130,30 @@ func (e *archiveSkipsError) Error() string {
 	return b.String()
 }
 
+// Unwrap gives the job's row a code, and with it a sentence in the reader's
+// language, when every member was left out for the account's role. The other
+// reasons keep the English text above.
+func (e *archiveSkipsError) Unwrap() error {
+	names := make([]string, 0, archiveSkipsNamed)
+	for i, s := range e.skips.List {
+		if s.Reason != skipNoPermission && s.Reason != skipBlockedType {
+			return nil
+		}
+		if i < archiveSkipsNamed {
+			names = append(names, s.Name)
+		}
+	}
+	n := e.skips.count()
+	if n == 0 {
+		return nil
+	}
+	list := strings.Join(names, ", ")
+	if n > len(names) {
+		list += ", …"
+	}
+	return apierr.New("archive_skipped_role", apierr.Params{"count": strconv.Itoa(n), "names": list}, nil)
+}
+
 // Skips is how many members were left out - what the op row counts.
 func (e *archiveSkipsError) Skips() int { return e.skips.count() }
 
@@ -135,6 +167,10 @@ func skipReasonWords(reason string) string {
 		return "it would land unencrypted in an encrypted folder"
 	case skipNotExtracted:
 		return "it cannot be extracted there"
+	case skipNoPermission:
+		return "your account may not write it there"
+	case skipBlockedType:
+		return "files of this type are blocked for your account"
 	default:
 		return "a name filex does not allow"
 	}

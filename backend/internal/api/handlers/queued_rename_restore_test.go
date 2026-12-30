@@ -26,6 +26,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/testutil/opswait"
 	"github.com/brf-tech/filex/backend/internal/trash"
 	"github.com/brf-tech/filex/backend/internal/writehook"
@@ -53,6 +54,7 @@ func newQueueRig(t *testing.T) *queueRig {
 	writehook.ConfigureOverwriteGuard(nil)
 	ctx := context.Background()
 	sqlDB, store := testutil.NewTestDB(t)
+	dbtest.NoProtection(t, store)
 	root := t.TempDir()
 	drv := &local.Driver{}
 	require.NoError(t, drv.Init(ctx, map[string]any{"root": root}))

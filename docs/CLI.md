@@ -5,7 +5,7 @@ family talks to any running filex server over its public REST API. Nothing is
 installed server-side - the CLI only uses endpoints the web UI already uses.
 
 ```
-filex client login | ls | upload | download | mkdir | rm | mv | cp | search | share
+filex client login | logout | ls | upload | download | mkdir | rm | mv | cp | search | share
 filex client trash | versions | tag | actions | run | archive | plugins
 ```
 
@@ -13,6 +13,8 @@ The same binary also carries commands that are not part of `client`:
 [`filex sync`](SYNC.md), which keeps a local folder in step with the server,
 [`filex mount`](#filex-mount---the-server-as-a-folder), which attaches the server
 as a folder (or a drive letter on Windows) without copying anything,
+[`filex coedit`](#filex-coedit---editing-a-file-together), which edits a file
+together with the people who have it open in the browser,
 [`filex decrypt`](#filex-decrypt---an-encrypted-folder-offline), which turns a
 downloaded end-to-end encrypted folder - or a single encrypted `.fxe` file, or
 a vault straight from the server - back into plain files,
@@ -197,6 +199,49 @@ ends all access of the account
 ([what ends a sign-in](BACKEND.md#what-ends-a-sign-in)). That is why a key suits a
 script, and why a computer that is lost needs its key deleted.
 
+### Signing out
+
+```bash
+filex client logout
+Signed out of https://fm.example.com
+The session was ended on the server and removed from /home/you/.filex/cli.yaml
+```
+
+`filex client logout` ends the session `login` saved. The server is told first,
+and asked afterwards whether it still accepts the token, so a copy of `cli.yaml`
+in a backup is worth nothing from then on. Then the token is removed from
+`cli.yaml`. The address, the realm and the certificate switch stay for the next
+login; sync pairs and the files on this computer are not touched.
+
+- **When the server cannot be reached**, or does not end the session, the token
+  is removed from this computer all the same. The command says that the session
+  is still open on the server and ends with exit code 1. It runs out there by
+  itself, 12 hours after the login; changing your password ends it at once.
+- **An API key is not a session.** One given with `--token` or `FILEX_TOKEN` is
+  neither used nor ended, and the command says so: with `FILEX_TOKEN` still set,
+  the other commands in that shell go on using the key. Unset it there, and
+  delete the key in the browser under **Connections → API keys**.
+- **While a drive uses the session, nothing is signed out.** When a `filex mount`
+  of yours on this computer runs on the session, the command names the drive,
+  says how to detach it, and changes nothing: what was written on the drive and
+  is still being uploaded would have nowhere to go. Detach it, then sign out.
+  `--force` signs out anyway; the drive then answers every program with an error,
+  and what it has not uploaded yet stays on this computer: detach the drive, sign
+  in again, and [`filex mount recover`](#is-everything-on-the-server) uploads it. A
+  drive that runs on an API key,
+  and the desktop app's own drive, are not affected. A drive of a `filex` older
+  than this command cannot say what it runs on, and counts when it is of the same
+  server.
+- **A running `filex sync`** that uses the session stops with
+  `run filex client login`. The files stay where they are, and the next run after
+  a login goes on from there.
+- **Another address:** a `--url` or `FILEX_URL` that is not the saved one is
+  refused with the address the session is for.
+- With no saved session it says so and ends with 0. `--json` prints `ok`,
+  `session` (one was saved), `revoked` (the server does not accept it any more),
+  `removed` (it is no longer in `cli.yaml`), `api_key` (where a key was given that
+  was left alone, never the key) and `error`.
+
 ### Multi-tenant servers: the realm
 
 On a [multi-tenant](MULTI-TENANCY.md#realms-which-tenant-a-sign-in-is-for)
@@ -283,6 +328,11 @@ file  120.6 KB  2026-07-12 09:31  rapor.pdf
 filex client upload ./rapor.pdf docs://reports/          # keep the local name
 filex client upload ./rapor.pdf docs://reports/final.pdf # rename while uploading
 ```
+
+An encrypted folder reads as plain text on a filex drive and in an open vault. A file named
+from there is uploaded as it reads, unencrypted, and the command says so in one line on
+stderr. The exit code stays the same. Into an encrypted folder, or for a file the drive knows
+to be an ordinary one, nothing is said.
 
 An existing remote **folder** target keeps the local basename; otherwise the
 last path segment becomes the uploaded filename. Nothing is ever buffered in
@@ -669,14 +719,23 @@ filex mount --remote docs:// ~/docs            # one storage
 filex mount --remote 'docs://projects/acme' --read-only ~/acme
 ```
 
-On **Windows** the mountpoint is usually a drive letter, and
-[WinFsp](https://winfsp.dev) (free) has to be installed once:
+Without a folder it picks one: `~/filex-drives/<storage>` on Linux and macOS,
+which is removed again when the mount stops, and the last free drive letter on
+**Windows**, where the mountpoint is usually a letter:
 
 ```powershell
+filex mount         # the last free letter
 filex mount Z:      # ⚠ Z: must be FREE - the letter is created, not reused
 ```
 
-Stop it by unmounting (`fusermount -u ~/filex`) or with Ctrl-C on Windows.
+Nothing has to be installed. How the drive is attached is chosen for you
+([below](#how-the-drive-is-attached)), and the command prints which way it took.
+
+Stop it by unmounting (`fusermount3 -u ~/filex` on Linux) or with Ctrl-C. If the
+command crashes or is killed, a second small process it started
+(`filex mount-guard`) detaches the drive, so that no folder is left that answers
+every program with an error. What was not uploaded yet stays on this computer:
+[`filex mount recover`](#is-everything-on-the-server) has it.
 
 A mount made with an API key goes on for as long as the key does, whatever happens
 to the person's password. On somebody's own computer, sign in with
@@ -688,10 +747,112 @@ that sign-in.
 > downloading the rest - and nothing is available when you are offline. For
 > that, use [`filex sync`](SYNC.md).
 
-> ⚠ **macOS is not supported.** It needs macFUSE, whose Go binding needs a C
-> toolchain filex deliberately does not use and whose licence forbids a
-> commercial program from installing it. The command refuses there rather than
-> appearing to work and doing nothing.
+### How the drive is attached
+
+`--via auto` takes the first way that works on this computer, tries it out with
+a small file, and prints why it passed over the others:
+
+| `--via` | What it is | Where |
+|---|---|---|
+| `fuse` | a file system driver | Linux (`fusermount3`, the `fuse3` package, which most desktops have); Windows if [WinFsp](https://winfsp.dev) (free) is installed |
+| `smb` | the system's own network drive, connected over SMB 3.1.1 to a server inside this command | Windows 11 24H2, Windows Server 2025 and later; macOS |
+| `dav` | the same over WebDAV | Windows, macOS, and Linux with GNOME (`gio`) |
+
+Everything below - saving, locks, conflicts - is the same on all three. What is
+different on an `smb` drive:
+
+- **A file that takes longer than a minute to upload is reported as saved before
+  it is.** The systems give up on an answer after that. The upload goes on; stop
+  the mount with Ctrl-C and it waits for it. If it fails, what was written is kept
+  in `~/.filex/unsaved` and the window says so.
+  `filex mount status --wait` returns when it has arrived.
+- **On a Mac you can save such a document again before the first save has
+  arrived**, also from a program that writes a new file and gives it the
+  document's name, as Word does. The drive shows your new version at once. The
+  server has the earlier one under that name until the new one is there, and the
+  window says that it is still being uploaded. If somebody else saves meanwhile,
+  both versions are kept. If the upload fails, the earlier version stays and the
+  window says where yours is. A program that writes into
+  the document itself can get an error when it saves again during the upload; save
+  once more when it has ended. Windows and Linux wait for the upload.
+- **Thousands of small files are slow on macOS**: reading 5,000 of them took over
+  three minutes, because the system waits 40 ms after each. Use `filex client` or
+  `filex sync` for a git repository or a `node_modules`.
+- **On Windows one `filex mount` at a time** can use it; the next one takes `dav`.
+- **On a Mac, a file that a program holds open while somebody else saves it** does
+  not open in a second program until the first one closes it ("Input/output
+  error"). Neither program is shown a mixture of both versions.
+- Finder tags and what else macOS and Windows store beside a file's content are
+  forgotten when the file is closed.
+
+It accepts nothing but signed SMB 3.1.1 connections from this computer, with a
+random account that is made for each run. A Windows that forbids NTLM or other
+ports than 445 by policy refuses it, and `dav` is taken instead.
+
+What is different on a `dav` drive:
+
+- **Windows opens no file over 50 MB on it.** The file is listed; when you open
+  it, Windows shows an error and the window `filex mount` runs in says why. An
+  administrator can raise the limit to 4 GB, the most Windows allows:
+  `FileSizeLimitInBytes` in
+  `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters`, then restart the
+  WebClient service. WinFsp and `smb` have no limit.
+- **Windows and macOS keep readable copies of what you open** on this
+  computer's disk for some time, also after you have closed it. The command says
+  so when it connects the drive.
+- **A document you open only to read shows nobody as editing it**, and it does
+  not tell you that somebody else is: the system asks for a lock when a program
+  opens a file to change it, and not before.
+- **A save the server refuses is not an error in the program** once the file is
+  open for editing. It is kept in `~/.filex/unsaved`, and the window says so, as
+  everywhere. A file that cannot be written is refused when it is opened.
+  On a Mac `cp` and the Finder say it is done: read what the window says.
+- **For up to a minute after somebody else saved, Windows and macOS can still
+  show the older file**, if you had opened it before: they read their own copy
+  and do not ask (58 and 59 seconds, measured on Windows 11 with `filex vault mount`). If you edit that
+  one, your save and theirs are both kept, so people who take turns within the
+  minute get a second copy. On Windows a program that lets others write to the
+  file it edits is not told either that somebody else is editing it. A drive
+  attached with `smb` or WinFsp does neither: there, the next time the file is
+  opened it is the new one.
+
+Its server listens on this computer's loopback addresses only, and refuses a
+request for any other host name. Who may connect is as for
+[`filex vault mount`](#filex-vault-mount): on macOS and Linux it asks for a user
+name and a password made for this one mount, which the command gives to the
+system itself.
+
+**On Windows a file can look deleted and still be there**, on every kind of drive:
+Windows deletes it as it is closed and passes no error on. When the server
+refused the deletion or could not be reached, the window says so.
+
+On every drive, whichever way it is attached, `.DS_Store`, `._*`, `Thumbs.db` and
+`desktop.ini` that the system writes for itself stay in memory: they never reach
+the server, and are gone with the drive. Ones that are on the server already are
+files like any other. A file saved under such a name and then renamed is uploaded
+under its new name; a file of yours cannot be given one of these names on the
+drive.
+
+On **Linux** without `fusermount3` the command says how to install it for your
+distribution, and takes GNOME's `gio` meanwhile: the drive is then under Other
+Locations in the file manager, not at the folder you named, and a program that
+changes a file in place instead of writing it anew is refused there ("Operation
+not supported"): that is GNOME's own limit. Where neither works,
+`filex mount --no-os-mount` prints the address for a WebDAV client (KDE's Dolphin
+opens it as `webdav://`), and the file that holds its user
+name and password. In a container FUSE needs `--device /dev/fuse --cap-add
+SYS_ADMIN`.
+
+> ⚠ The macOS drive is new. It was tried on macOS 15 and 26 (Apple silicon) with
+> LibreOffice, and with saves made in the steps Word takes; not with Microsoft
+> Office itself, nor across sleep. macFUSE is not used: its licence forbids a
+> commercial program from installing it.
+>
+> **Known limit on macOS:** a program that saves through a new file may be told
+> "permission denied" when another person has just saved the same document through
+> a new file of the same name, about a tenth of a second before. The document is
+> not damaged and keeps the other person's version; save again. Most programs give
+> each new file a name of its own and never meet this.
 
 | Flag | What it does |
 |---|---|
@@ -699,9 +860,18 @@ that sign-in.
 | `--read-only` | refuse every write through this mount |
 | `--block-size` | read granularity (default 4 MiB) - one HTTPS request per block |
 | `--cache-blocks` | how many blocks to keep in memory (default 64) |
-| `--attr-ttl` | how long a folder's listing is trusted before it is re-fetched (default 5s). Opening a file never relies on it |
-| `--spool-dir` | where in-flight writes are spooled |
+| `--attr-ttl` | how long a folder's listing is trusted when nothing was announced about it (default 5s). Opening a file never relies on it |
+| `--spool-dir` | where files lie until the server has them (default: in `~/.filex/unsaved`). Not a folder that is emptied at a restart, or nothing can be recovered |
+| `--warn-shutdown` | hold up a shutdown of this computer while files are being uploaded, where the system lets a program do that (default on; `--warn-shutdown=false`). See [below](#is-everything-on-the-server) |
 | `--locks` | which files others see as being edited while a program here has them open for writing: `documents` (default), `all` or `off`. See [Who is editing a document](#who-is-editing-a-document) |
+| `--via` | how to attach it: `auto` (default), `fuse`, `smb` or `dav`. See [How the drive is attached](#how-the-drive-is-attached) |
+| `--unlock` | open this [end-to-end encrypted folder](#encrypted-folders-on-the-drive) (`docs://Accounts`; repeatable). Its password is asked for |
+| `--recovery-key` | unlock with the recovery key instead of the password |
+| `--password-stdin` | read the password (or recovery key) from standard input, one line for each `--unlock`, in that order |
+| `--encrypted-raw` | show encrypted folders that are not unlocked as the server holds them, to [back them up encrypted](#encrypted-folders-on-the-drive) |
+| `--no-os-mount` | do not attach it: serve it over WebDAV on this machine and print the address |
+| `--json` | print events on standard output, one JSON object per line, instead of text. See [For programs](#for-programs-that-start-a-mount) |
+| `--control` | `--json`, and detach the drive when standard input is closed |
 | `--debug` | log every filesystem call |
 
 A file written through the mount is uploaded when the program closes it, not
@@ -724,19 +894,203 @@ A program that saves with one rename over the document, or calls Windows'
 `ReplaceFile`, is the same to the document: the mount takes those steps for it.
 For a moment in between the document has no name, as in an Office save.
 
+### Is everything on the server?
+
+```bash
+filex mount status                            # what is being uploaded, and what is stuck
+filex mount status --wait --timeout 10m       # wait for it, ten minutes at the most
+filex mount status --wait && sudo systemctl suspend
+```
+
+`status` lists every file that was written on a drive and is not on the server
+yet, with how much of it has been sent. The exit code is the answer for a script:
+
+| Exit code | |
+|---|---|
+| 0 | everything that was written is on the server |
+| 8 | something is still being written or uploaded; with `--wait`, the timeout was reached |
+| 9 | something will not get there by itself: an upload failed, a folder has to be unlocked, or an earlier mount left files |
+
+`--json` has the same as data: `uploads` (`path`, `state`, `size`, `sent`,
+`error`), `pending` (bytes still to go), `left` and `settled`.
+
+**Whether closing a file waits for the server** depends on the drive:
+
+| Drive | A program's close returns |
+|---|---|
+| `fuse` on Linux | when the server has the file, or with an error |
+| `smb` | the same, for a minute at the most; then the upload goes on by itself |
+| `dav` | as the system decides: it may close first and send later |
+| `fuse` on Windows (WinFsp) | possibly before the upload has ended; Windows passes no error on |
+
+`filex mount status --wait` is the same on all of them. Use it before you
+unplug, suspend or shut down.
+
+**When filex or the computer stops in the middle**, what was written is still on
+this computer, together with where it was meant to go: the server, the account
+and the path. The next `filex mount` says so. Nothing is uploaded by itself; you
+decide about each file:
+
+```bash
+filex mount recover                           # what there is, and what stands in the way
+filex mount recover 3f2a91c0 --upload         # to where it was written for
+filex mount recover 3f2a91c0 --copy           # beside it, under a name of its own
+filex mount recover 3f2a91c0 --save-to ~/Desktop
+filex mount recover 3f2a91c0 --discard
+```
+
+It works with and without a drive attached. What could not be uploaded while the
+mount was running is in the same list.
+
+- **A newer version is never replaced.** `--upload` puts the file over the version
+  it was made from and over no other. If somebody saved it since, or is editing it
+  right now, it is refused, and `--copy` keeps both.
+- **It goes to the account that wrote it.** Signed in as somebody else, or to
+  another server, you can save the file on this computer or delete it.
+- **A file a program had not finished writing** may be half of it: it is offered
+  as a copy, not as an upload.
+- **A file of an encrypted folder lies here encrypted.** Its password is asked
+  for. `--save-to` writes it readable, and wants `--readable` to say that this is
+  meant. If the program was still writing it when the mount stopped, it cannot be
+  read again: its key was in memory only.
+
+**Shutting down during an upload.** While files are on their way, `filex mount`
+asks the system to wait:
+
+| | |
+|---|---|
+| Windows | the shutdown screen says that files are being uploaded, and *Shut down anyway* goes on |
+| Linux with systemd | desktops ask before they shut down or suspend; `sudo systemctl poweroff` may not |
+| macOS | a command cannot hold up a shutdown there: use `status --wait` |
+
+A computer that is switched off, or runs out of battery, waits for nobody. That is
+what `recover` is for.
+
+### Encrypted folders on the drive
+
+An [end-to-end encrypted folder](E2E-ENCRYPTION.md) opens on the drive with its
+password, on Linux, macOS and Windows and on all three ways to attach it:
+
+```bash
+filex mount --unlock docs://Accounts ~/filex
+# Password of docs://Accounts: (not shown)
+filex mount --unlock docs://Accounts --unlock docs://HR ~/filex   # asks twice
+filex mount --unlock docs://Accounts --recovery-key ~/filex
+```
+
+Programs then see ordinary files. They are decrypted and encrypted in the
+`filex mount` process on this computer; what goes to the server is what the
+browser would send, names included when the folder encrypts its names. The folder
+stays open until you lock it or the mount stops. A wrong password ends the
+command with exit code 5, as it does `filex decrypt`, and nothing is mounted.
+
+A folder is opened and closed on a drive that is up already, too, from any
+terminal of the same user:
+
+```bash
+filex mount status                          # the drives, and what is unlocked
+filex mount unlock docs://Accounts          # asks for the password
+filex mount unlock ~/filex/docs/Accounts    # the same, as it is called there
+filex mount lock docs://Accounts            # saves what was written, then closes
+```
+
+With more than one drive that shows the folder, name the drive first:
+`filex mount unlock Z: docs://Accounts`. `unlock` takes `--recovery-key` and
+`--password-stdin` as above, and a wrong password is exit code 5. `lock` closes
+nothing while a program has a file of the folder open for writing, and names the
+file. `status --json` prints the drives for a script.
+
+- **A folder nobody unlocked is listed and does not open.** Every attempt to
+  read, save, create, rename or delete in it is "permission denied" at once, and
+  the window `filex mount` runs in says that the folder needs its password. With
+  encrypted names the list shows them encrypted. The key file is shown with
+  `--encrypted-raw` only.
+- **The password is nowhere but in what you type.** It is not an option, an
+  environment variable or part of a log line, and nothing remembers it. The key
+  is in the memory of this process and gone when the folder is locked or the
+  mount stops. Copies this
+  computer needs while a file is open are encrypted with a key of that run.
+- **Somebody changes the password while the drive is up.** For a folder that
+  only got a new password nothing happens here. When the folder also got a new
+  key, saving stops: the program gets "permission denied", nothing is sent under
+  the old key, and the file waits. An encrypted copy of it goes to
+  `~/.filex/unsaved`, with the key file it opens with, in case the mount ends
+  first; `filex decrypt` opens that folder with the password from before. With a
+  live connection to the server you are told of the new key at once, and asked for
+  the password, not only when something is saved.
+- **Somebody asks to edit a file with you** that a program here has open. The
+  window says who and which file: close it in that program and open it in filex.
+  The person who asked sees that you were told. Nothing is closed for you.
+- **The others hear what you do in an unlocked folder**: that a file was saved,
+  renamed or deleted here, in [sealed notes](E2E-ENCRYPTION.md#live-notes) the
+  server cannot read. What they do shows here the same way.
+- **What could not be saved is kept encrypted** in `~/.filex/unsaved`, in the
+  same way. When the folder encrypts its names, the copy's path does not say them.
+- **Two people can have the same file open**, both with the folder unlocked: the
+  second save is kept beside the first, as everywhere on the drive. When the
+  folder encrypts its names, the other person gets no notification about it from
+  the server, which cannot read which file is the second one.
+- A file or folder cannot be moved into or out of an encrypted folder, or between
+  two; the window says so. Copy it there instead, and then delete the first one.
+- A **vault** (encryption level 3) is not opened here: see
+  [`filex vault mount`](#filex-vault-mount). Neither is the escrow key accepted.
+
+⚠ **Readable copies outside filex's reach.** The program you open a file with,
+and on a `dav` drive the system itself ([above](#how-the-drive-is-attached)),
+writes copies to this computer's disk. Whoever uses this computer under your
+account can read the drive while it is up.
+
+⚠ **On Linux, previews and file search are such programs**, and what they keep
+stays after the folder is locked:
+
+- **Previews.** GNOME Files and Dolphin store a small picture of every image,
+  PDF and document they show in `~/.cache/thumbnails`. For that they read the
+  whole files, over the network. Switch previews off in the file manager if that
+  is too much.
+- **KDE's file search** (Baloo) reads everything in your home folder, and keeps
+  the words of documents in `~/.local/share/baloo`. Keep the drive out of it with
+  `balooctl config add excludeFolders ~/filex` (`balooctl6` on Plasma 6), or
+  mount outside your home folder. GNOME's search (Tracker) did not go into a drive
+  mounted under *Documents* when we tried it.
+
+> ⚠ **`--encrypted-raw`, and backups made from a mount.** Up to 0.75.1 an
+> encrypted folder on the drive was its ciphertext, and its key file was missing
+> from the list. A backup job that reads the drive needs `--encrypted-raw` now:
+> without it a locked folder's files are refused, and an unlocked one is backed
+> up **decrypted**. With it the key file is listed too, so `filex decrypt` opens
+> the copy with the folder's password. A copy made before has to get the key file
+> by its name, `.filex-e2e.json`; without that file nobody can open it. The
+> folders are only for reading this way.
+
 ### Files other people work on
 
 - **Opening a file always opens the server's current version.** Every open asks
   the server which version it holds - one small request - and the bytes in the
   read cache belong to the version they were read from, so a file somebody
-  changed on another computer is never served from them. A folder's *listing* can
-  still be up to `--attr-ttl` old: a new file may show up, or a size change in
-  `ls`, a few seconds late.
+  changed on another computer is never served from them.
+- **Folders show what others do as it happens.** The server announces changes to
+  the mount, which lists the folder again and tells the operating system what is
+  new, changed, renamed or gone. (A `dav` drive has no way to tell it: an open
+  file manager window there shows the change when it looks again.) A change that arrives while the connection is
+  down is found when it is back: the server is asked what changed since, and only
+  those folders are listed. A server older than 0.43, or a file written to the
+  storage without filex, announces nothing; a listing can then be up to
+  `--attr-ttl` old.
 - **An open file stays one version.** What a program has open does not change
   under it. If somebody saves a new version while it is still reading, it can go
   on with what the mount already has; a part it has not read yet fails
   (`Stale file handle` or an input/output error on Linux, a device error on
   Windows) instead of mixing the two. Opening the file again gives the new version.
+- **You are told when an open file has a newer version.** The window `filex mount`
+  runs in says so within a few seconds, once for each version, and whether what you
+  have changed will be saved as a separate copy. Files that stay open are also
+  asked about every 30 seconds, whether or not anything was announced.
+- **An open file follows its name.** When somebody renames or moves the file, or a
+  folder it is in, what you save goes to the file under its new name. When the
+  *mounted* folder itself (`--remote docs://projects/acme`) was renamed, moved or
+  deleted, the window says so; nothing is saved into a folder that is no longer
+  there, and what you save is kept on this computer (below) until you mount the
+  folder again from its new place.
 - **Nobody's save is overwritten.** A file is saved over the version it was
   opened as, and over no other. If the server has a newer one by then, both are
   kept: the server's file keeps the name, and yours is saved beside it as
@@ -761,10 +1115,24 @@ For a moment in between the document has no name, as in an Office save.
   second computer gets none.
 - **What cannot be uploaded is not thrown away.** If the server cannot be reached
   or refuses the file when the last program closes it, it is kept in
-  `~/.filex/unsaved`, and the window `filex mount` runs in says where.
+  `~/.filex/unsaved`, and the window `filex mount` runs in says where, in the
+  language of your account (`FILEX_LANG` overrides it).
+  [`filex mount recover`](#is-everything-on-the-server) uploads it later.
+- **A folder that is made an encrypted one while you write in it** takes the
+  file no more: the server refuses one that is not encrypted. What was written is
+  then in `~/.filex/unsaved` like any other, and it is **not encrypted** there;
+  the window says so. Save it into the folder once that is
+  [unlocked](#encrypted-folders-on-the-drive), and delete that copy.
 
 ⚠ What this does not see:
 
+- A program that watches a folder on **Linux** (inotify) hears nothing of what
+  others do: Linux tells it only of changes made on this computer. A file manager
+  there shows them when it reads the folder again. On Windows, Explorer is told.
+- A program that opens files by name, as Office does at every save, goes on with
+  the old name after somebody else's rename: its next save is a new file under it.
+- An open file that somebody moved to another folder while the connection was
+  down is saved again under its old name.
 - A program that reads a file, closes it, and later writes into *the same file*
   replaces what is there by then, on this drive as on any network drive: the
   comparison is with the version it opened to write.
@@ -815,7 +1183,9 @@ asks about none.
 A lock is taken when a program opens the document for writing, not at its first
 save, and a new file gets one once it has been open for two seconds. It is given
 back 30 seconds after the last program closed the document, and at once when the
-mount stops. It is renewed every minute; if the computer is switched off or
+mount stops. An administrator can set 5 to 600 seconds in **Admin → Settings →
+General**; Office closes and opens a document while it saves, so a very short time
+leaves a gap in which somebody else can take the lock. It is renewed every minute; if the computer is switched off or
 loses its connection, it ends by itself after three minutes. The document's
 owner and an administrator can remove it in the explorer.
 
@@ -834,9 +1204,15 @@ If you cloned a computer or its home folder, delete that file on the clone.
 What to know about it:
 
 - **Copying over many documents that are already there** takes a lock on each and
-  holds it for about 30 seconds. One account can hold 500 locks
+  holds it for about 30 seconds, or what the administrator set. One account can hold 500 locks
   (`FILEX_FILE_LOCKS_PER_USER`); once they are used up, the document you really
   open is open without a lock, and the window says so.
+- **Word, Excel, PowerPoint and LibreOffice do not write together on the drive**:
+  one person writes, the others read. To write a document together, open it in
+  filex.
+- **[Files On-Demand](SYNC.md#files-on-demand-windows) takes no lock** and asks
+  about none: a document opened from there is not marked, and one that somebody
+  has open can be written there. Both versions are kept.
 - **Moving or renaming a folder does not ask** whether somebody is editing a
   document in it. (WebDAV refuses that with `423`.)
 - **A document renamed while it is open** gets a lock on its new name after about
@@ -855,10 +1231,154 @@ empty drive.
 
 Full protocol picture: [PROTOCOLS.md](PROTOCOLS.md).
 
+### As a service
+
+A drive that comes up with the computer is a systemd service on Linux. The
+password of an encrypted folder goes to it as a
+[credential](https://systemd.io/CREDENTIALS/): it is then not in the unit, not in
+`systemctl show`, not in the environment and not in the journal.
+
+```bash
+systemd-ask-password -n "Password of docs://Accounts" |
+  sudo systemd-creds encrypt --name=accounts - /etc/filex-accounts.cred
+```
+
+`/etc/systemd/system/filex-drive.service`:
+
+```ini
+[Unit]
+Description=filex drive
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=alice
+LoadCredentialEncrypted=accounts:/etc/filex-accounts.cred
+ExecStart=/bin/sh -c 'exec /usr/local/bin/filex mount --unlock docs://Accounts --password-stdin /home/alice/filex < %d/accounts'
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The connection is the one `alice` signed in to with `filex client login`. Exit
+code 5 is a wrong password: trying it again would not help. A server that does not
+answer yet is asked again every 10 seconds: without `RestartSec` and
+`StartLimitIntervalSec`, systemd gives up within a second. `%d`
+needs systemd 250 or later. The drive is visible to `alice` alone, as every drive
+on Linux is.
+
+On macOS and Windows the desktop app starts drives with the computer.
+
+### For programs that start a mount
+
+`filex mount --json` prints one JSON object per line on standard output; what
+people read goes to standard error as before. With `--control` the drive is also
+detached when standard input is closed, so that it does not outlive the program
+that started it.
+
+| `event` | With |
+|---|---|
+| `mounted` | `path` and `where` (the drive), `via`, `remote`, `server`, `session` (tells one sign-in or API key from another, and is no use to sign in with), `read_only`, `leaves_copies`, `pid`, `control` (the address of the channel below), `skipped` (`via`, `why`) |
+| `unmounted` | the end of a drive that was mounted |
+| `failed` | `code` and `message`; nothing is mounted. `auth`, `tls`, `unreachable`, `in_use`, `no_letter`, `no_fuse`, `wrong_password`, `wrong_recovery_key`, `not_encrypted`, `vault`, `failed` |
+
+`control` is a named pipe on Windows and a Unix socket elsewhere that lets only
+the same user in. It takes one JSON object per line and answers with one:
+
+```
+> {"id":1,"op":"unlock","folder":"docs://Accounts","password":"..."}
+< {"id":1,"ok":true,"result":{"root":"docs://Accounts"}}
+> {"id":2,"op":"lock","folder":"docs://Accounts"}
+< {"id":2,"ok":false,"code":"busy","message":"...","paths":["docs://Accounts/a.xlsx"]}
+```
+
+| `op` | Takes | Answers |
+|---|---|---|
+| `status` | | the drive as in `mounted`, `folders` (`root`, `state`: `locked`, `unlocked`, `key_changed`), `waiting` (files that are saved once their folder is unlocked), `uploads` (`path`, `state`: `open`, `queued`, `uploading`, `failed`, `locked`; `size`, `sent`, `error`), `pending` (bytes), `left` (how many files `left` would list), `settled` (everything is on the server) |
+| `unlock` | `folder`, `password` or `recovery_key` | `root`; `unsaved` when something that waited could not be saved |
+| `lock` | `folder` | `root`; or `busy` with `paths` |
+| `resolve` | `path`, of a file as programs open it | `remote` and `stored` (its path on the server as you see it, and as the server stores it), `dir`, `encrypted`, `root`, `state`, `writing` |
+| `unmount` | `force` | once the drive is gone; or `busy` with `paths` |
+| `left` | `check`: ask the server about each | `left`: files that were written and are not on the server, with `id`, `remote`, `path`, `server`, `account`, `folder`, `since`, `size`, `file`, `reason`, `unfinished`, `problem` and the `actions` that are possible |
+| `recover` | `item` (the id), `action`: `upload`, `copy`, `save` or `discard`; `to` and `readable` with `save`; `password` or `recovery_key` | `remote` or `file`, and `already` when the server had it. Refused with `changed`, `editing`, `account`, `locked` (with `folder`), `unfinished`, `unreadable`, `exists`, `readable`, `busy`, `none` |
+| `watch` | | and from then on `notice` events (`kind`, `path`, `file`, `folder`, `person`, `actions`, `text`), those of before included, `uploads` (`uploads`, at most 50 of them, `count`, `pending`) at most once a second while something is on its way and once when nothing is, and `changed` when `status` would answer something else |
+
+A notice of `kind` `invite` is somebody (`person`) who asks to edit `file`
+together, with the action `edit_together`. They are told that it was seen as soon
+as a program watches, so `watch` only when you show the notices.
+
+Fields and events are added over time: pass over what you do not know, and act on
+`code`, `kind` and `actions`, not on the sentences.
+
+## `filex coedit` - editing a file together
+
+A text, an Office document or a drawing that several people have open in the
+browser is [edited together](APP-PLUGINS-API.md#editing-together-coedit-056). `filex coedit` is a terminal's part
+in it. It takes the connection `filex client` uses.
+
+```bash
+filex coedit status docs://notes/plan.md    # who is editing it
+filex coedit open   docs://notes/plan.md    # open it in the browser
+filex coedit watch  docs://notes/plan.md    # follow what they change
+filex coedit edit   docs://notes/plan.md    # edit it in an editor here
+```
+
+| | Text | Office document, drawing |
+|---|---|---|
+| `status` | who is in it, when it was saved and by whom | the same |
+| `open` | in the browser's text editor | in the app that edits it there |
+| `watch` | its text, then every change: who, where, the lines before and after | who comes, who goes, who saves |
+| `edit` | in an editor on this computer | no: use `open` |
+
+**`edit`** puts the text into a file and starts `--editor`, else `$VISUAL`, else
+`$EDITOR`, else `vi` (Notepad on Windows). What you save in the editor is sent to
+the others at once and saved on the server, and what they change is written into
+the file. Your unsaved work is never replaced: while the file holds something of
+yours that was not sent yet, nothing is written into it. Two changes at different places
+are both kept, also when your editor still shows the text from before theirs.
+
+- Most editors show what others wrote only when they read the file again: `:e`
+  in vi, Alt-R in micro; many with a window ask, or do it themselves.
+- An editor that opens a window and returns at once needs its option to wait:
+  `--editor 'code --wait'`, `--editor 'subl -w'`. Without it the command asks you
+  to press Enter when you are done.
+- ⚠ **While you edit, the text is a readable file on this computer**, also
+  when it comes from an encrypted folder: in `~/.filex/edit`, in a folder only your
+  account can open. It is deleted when the command ends, and the next
+  `filex coedit edit` deletes what a killed one left. If that had text in it that was
+  not sent, the text goes to `~/.filex/unsaved`; one from an encrypted folder is
+  encrypted there and `filex decrypt` opens it, so it stays where it is until you
+  give that folder's password again, and the command says so. What your editor
+  keeps for itself (swap files elsewhere, an undo history) is its own.
+- When the server refuses or cannot be reached at the end, your text goes to
+  `~/.filex/unsaved` (encrypted, when it comes from an encrypted folder), the
+  command says where, and exits with 1.
+- A file that another program holds, on a [drive](#who-is-editing-a-document) or
+  over WebDAV, is refused with that person's name. A text can be 5 MB at most.
+
+**`watch`** starts no session and keeps nobody out: until somebody edits the
+file it waits. `--json` prints an object per line: `event` (`waiting`, `text`,
+`change`, `join`, `leave`, `saved`, `app`, `end`), `at`, and `by`, `text`, `line`,
+`old`, `new`, `app` or `why`. Stop it with Ctrl-C.
+
+**`open`** prints the address and opens the browser, which asks you to sign in.
+Without a desktop (over SSH) it only prints it, as does `--print`.
+
+The password of an [encrypted folder](E2E-ENCRYPTION.md) is asked for by `edit` and
+`watch`, and by `status` and `open` when the folder encrypts its names.
+`--password-stdin` and `--recovery-key` work as for `filex decrypt`, and a wrong
+password is exit code 5. An address never holds a password, nor the name of such
+a file.
+
 ## `filex decrypt` - an encrypted folder, offline
 
-An [end-to-end encrypted folder](E2E-ENCRYPTION.md) is decrypted in the browser
-while you use it. `filex decrypt` is the way out of filex: it takes the folder
+An [end-to-end encrypted folder](E2E-ENCRYPTION.md) is decrypted on your own
+device while you use it: in the browser, in the desktop app or on a [mounted
+drive](#encrypted-folders-on-the-drive). `filex decrypt` is the way out of filex: it takes the folder
 as you downloaded it and writes a plain folder with the real file and folder
 names - with **no server, no config and no network**. It is the tool to reach
 for when you want your files back in the clear, when the server is gone, or to
@@ -1138,7 +1658,9 @@ client. No FUSE, nothing to install.
   last committed state.
 - **When the server refuses what was saved** (no room, no permission, a storage
   made read-only), the terminal says why and every further change is refused
-  with that reason, so the next save fails in the program. The mount tries
+  with that reason, so the next save fails in the program. GNOME's `gio` mount is
+  the exception: a program there is told that the save went well, so look at the
+  terminal. The mount tries
   again every 30 seconds and takes changes again once it is stored. When the
   server says beforehand that there is not enough room, nothing is uploaded;
   what a refused save did upload is deleted again.
@@ -1196,6 +1718,10 @@ filex client ls docs://reports --json | jq -r '.files[].basename'
 filex client share docs://x.pdf --json | jq -r '.share.url'
 ```
 
+`filex mount --json` and `filex coedit watch --json` print an object per line as
+things happen; `filex mount status --json` and `filex coedit status --json` print
+one answer.
+
 ## Errors & exit codes
 
 Errors go to **stderr** and the process exits **1**. A `401` appends a hint:
@@ -1224,7 +1750,8 @@ instead of its plain lines, and the error it stops with is the last of them (a
 `fatal` event, its `params.exit` the status above) rather than a line on
 stderr. `--lang` / `$FILEX_LANG` sets the language of the events' messages.
 
-`filex decrypt` (and `filex vault`) has three, so a script can tell a typo from
+`filex decrypt` (and `filex vault`, and for a wrong password `filex mount` and
+`filex coedit`) has three, so a script can tell a typo from
 a broken folder ([above](#filex-decrypt---an-encrypted-folder-offline)):
 
 | Status | Meaning |

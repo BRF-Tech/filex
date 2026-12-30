@@ -56,6 +56,7 @@ type activityRow struct {
 	StorageName   string `json:"storage_name,omitempty"`
 	ActionLabel   string `json:"action_label"`
 	ProtocolLabel string `json:"protocol_label"`
+	ClientLabel   string `json:"client_label,omitempty"`
 	ResultLabel   string `json:"result_label"`
 }
 
@@ -86,6 +87,7 @@ func (h *FileActivity) query(r *http.Request) activity.Query {
 		Path:      q.Get("path"),
 		Actions:   splitList(q.Get("action")),
 		Protocols: splitList(q.Get("protocol")),
+		Clients:   splitList(q.Get("client")),
 		Result:    q.Get("result"),
 	}
 	parseTime := func(v string) *time.Time {
@@ -147,6 +149,7 @@ func (h *FileActivity) List(w http.ResponseWriter, r *http.Request) {
 		"page_size": size,
 		"actions":   activityOptions(lang, "action", activity.Actions),
 		"protocols": activityOptions(lang, "protocol", activity.Protocols),
+		"clients":   activityOptions(lang, "client", activity.Clients),
 		"results":   activityOptions(lang, "result", []string{activity.ResultOK, activity.ResultError}),
 		"storages":  opts,
 		// The writer's counters since the server started: rows lost because
@@ -170,7 +173,7 @@ func (h *FileActivity) CSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"id", "time", "tenant_id", "user", "credential", "ip", "protocol", "action",
-		"storage", "path", "destination", "size_before", "size_after", "version", "result"})
+		"storage", "path", "destination", "size_before", "size_after", "version", "result", "client"})
 	n := 0
 	err := h.rec().Each(ctx, q, csvMaxRows, func(e activity.Entry) error {
 		if h.DemoMode {
@@ -180,7 +183,7 @@ func (h *FileActivity) CSV(w http.ResponseWriter, r *http.Request) {
 			strconv.FormatInt(e.ID, 10), e.At.UTC().Format(time.RFC3339), intOrEmpty(e.TenantID),
 			csvCell(e.User), csvCell(e.Credential), e.IP, e.Protocol, e.Action,
 			csvCell(storageLabel(storages, e.StorageID)), csvCell(e.Path), csvCell(e.DestPath),
-			intOrEmpty(e.SizeBefore), intOrEmpty(e.SizeAfter), csvCell(e.Version), e.Result,
+			intOrEmpty(e.SizeBefore), intOrEmpty(e.SizeAfter), csvCell(e.Version), e.Result, e.Client,
 		}
 		if err := cw.Write(rec); err != nil {
 			return err
@@ -285,6 +288,7 @@ func (h *FileActivity) decorate(ctx context.Context, lang string, rows []activit
 			Entry:         e,
 			ActionLabel:   activityWord(lang, "action", e.Action),
 			ProtocolLabel: activityWord(lang, "protocol", e.Protocol),
+			ClientLabel:   activityWord(lang, "client", e.Client),
 			ResultLabel:   activityWord(lang, "result", e.Result),
 		}
 		if e.UserID != nil {

@@ -63,6 +63,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -165,7 +166,7 @@ func e2eKindUnreadable(ctx context.Context, store any, drv storage.Driver, stora
 		return false
 	}
 	lk, _ := store.(e2e.NodeByPathLookup)
-	root, ok := e2e.FindRoot(ctx, lk, storageID, path.Dir("/"+clean))
+	root, ok := e2e.FindRoot(ctx, lk, storageID, leafname.Folder(clean))
 	if !ok {
 		return false
 	}

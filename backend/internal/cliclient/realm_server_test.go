@@ -15,11 +15,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 const realmPass = "RealmPass!1"
@@ -66,7 +66,7 @@ func TestRealmLogin_AgainstTheServer(t *testing.T) {
 	require.NoError(t, err)
 	beta, err := store.CreateProvider(ctx, &model.Provider{Slug: "beta", Name: "Beta", AuthType: model.AuthTypeLocal, Enabled: true})
 	require.NoError(t, err)
-	hash, err := authlocal.HashPassword(realmPass)
+	hash, err := dbtest.HashPassword(realmPass)
 	require.NoError(t, err)
 	for email, p := range map[string]*model.Provider{"alex@local": nil, "alex@acme.local": acme, "alex@beta.local": beta} {
 		u, err := store.CreateUser(ctx, email, hash, model.RoleUser, "en", "UTC")

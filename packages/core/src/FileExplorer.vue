@@ -14,7 +14,7 @@
  * (PWA / OIDC) / CSRF (panel) / basic / none — `useFileApi` swallows
  * the difference.
  */
-import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, onScopeDispose, provide, reactive, ref, watch, watchEffect } from 'vue';
+import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, onScopeDispose, provide, reactive, ref, shallowReactive, watch, watchEffect } from 'vue';
 import type { ExplorerAccountSettings, ExplorerConfig, HostSend, HostSendOutcome, SearchAccount, ThemeMode } from './types/ExplorerConfig';
 import type {
   FileNode,
@@ -78,6 +78,7 @@ import { underApiBase } from './lib/appBase';
 import { provideTableEnv } from './lib/tableEnv';
 import { gateOnService } from './lib/serviceGate';
 import { isOfficeExt } from './lib/serverRules';
+import { editsAsText } from './lib/textKinds';
 import { canShareAny, sharingHeld, type SharingHeld } from './lib/sharingHeld';
 import {
   managesStorageRoot,
@@ -89,7 +90,9 @@ import {
 } from './lib/storageRoot'; /* #117 — a whole storage, given to people */
 import { discoversStorages, drivesRoot, storageDiscovery } from './lib/storageDiscovery'; /* #453 */
 import { keepMenuRows, type KeepState } from './lib/keepMenu'; /* #481 — the desktop app's sync rows */
-import { SeenFolders, offlineResponse, serverIsAway } from './lib/offlineListing'; /* #486 */
+import { SeenFolders, offlineResponse, refusalKey, serverIsAway, type OfflineListing, type OfflineOp, type OfflineWaiting } from './lib/offlineListing'; /* #486 */
+import { useOfflineWork } from './composables/useOfflineWork';
+import OfflinePendingModal from './modals/OfflinePendingModal.vue';
 import { connectionDown, noteRequestFailed, noteRequestSucceeded } from './lib/connection';
 import { appStoreAsks, appStoreRowShown } from './lib/appStoreRow';
 import { publicLinksOff } from './lib/e2eLinks';
@@ -113,6 +116,7 @@ import InspectorPanel from './components/InspectorPanel.vue'; /* koru:k1 */
 import AssistantPanel from './components/AssistantPanel.vue';
 import { assistantBase, assistantClient } from './lib/assistant';
 import { importsCall, importsClient } from './lib/imports';
+import { rulesClient } from './lib/rules';
 import SideNav, { type NavDest } from './components/SideNav.vue'; /* gezinti:g1 */
 import HomeView from './components/HomeView.vue'; /* gorunum:v3-shell */
 import DraftsView from './components/DraftsView.vue'; /* Drafts, issue #71 */
@@ -178,7 +182,6 @@ import {
   declineEscrowSlot,
   escrowOfferState,
   parseMarker,
-  unlockWithPasswordDetailed,
   unlockWithRecoveryKey,
   unlockWithEscrowKey,
   importEscrowPrivateKey,
@@ -192,9 +195,7 @@ import {
   E2E_MARKER_NAME,
   E2E_MAX_FILE_BYTES,
   type E2eMarker,
-  parseMarkerDetailed,
   markerHasNames,
-  unlockNameKey,
   enableNames,
   finishNames,
   encryptionLevel,
@@ -208,8 +209,6 @@ import {
   finishRekey,
   rewrapFileKey,
   rekeyPending,
-  unlockPrevious,
-  decryptFileAny,
   passwordChangeNeedsRekey,
   markerHasEscrow,
   E2eDecryptError,
@@ -228,6 +227,8 @@ import { classifyStoredName, namePlainProblem } from './lib/e2enames';
 import { numberedName, runNamePass, type NamePassProgress } from './lib/e2enamepass';
 import { runConversion, type ConvertProgress } from './lib/e2econvert';
 import { registerE2eNameResolver } from './lib/e2eNameRegistry';
+import { documentPageUrl } from './lib/documentPage';
+import { decryptedCopyUrl, folderKeyByPassword, folderKeyProblemText, folderKeysOf, readFolderMarker } from './lib/e2eFolderKey';
 /* wiring:e2 fxe — single encrypted files, and the streamed paths of encrypted
    folders (composables/useE2eFiles). */
 import E2eTooBigModal from './components/E2eTooBigModal.vue';
@@ -309,7 +310,7 @@ import { startFileDownload } from './lib/hostDownload';
 import { hostTakesShare, startFileShare } from './lib/hostShare';
 import { createHostUploads, uploadOfTree, type ExplorerUpload } from './lib/hostUpload';
 import { pressEscape, topLayerElement } from './lib/hostLayers';
-import { emptyDirs, readDrop, takeDrop, uploadDroppedTree, withRelativePath, type DroppedTree, type DropSource } from './lib/dropUpload';
+import { emptyDirs, readDrop, droppedAsOne, takeDrop, uploadDroppedTree, withRelativePath, type DroppedTree, type DropSource } from './lib/dropUpload';
 import { DestinationLocked, bareWire, createSeenEncrypted, destinationIn, destinationOf, treeReachesEncrypted, type UploadDestination } from './lib/uploadDestination';
 import { backlogOf, createUploadBatch, takeFromBatch, type UploadBatch } from './lib/uploadBatch';
 
@@ -345,7 +346,10 @@ import {
   type OpenHandler,
   type OpenHandlerOptions,
 } from './lib/appViewer';
-import { createAppPlaintextDoor, createAppVaultDoor } from './lib/appPlaintext';
+import { HeaderLog, moveSessions } from './lib/coeditRekey';
+import { createAppPlaintextDoor, createAppVaultDoor, type PlaintextKeys } from './lib/appPlaintext';
+import { conflictCopyName } from './lib/appSaveAside';
+import { createE2eFolderNews } from './composables/useE2eFolderNews';
 import { followOpenWithChoices, openWithChoice, setOpenWithChoice } from './lib/openWith';
 import OpenWithDialog from './modals/OpenWithDialog.vue';
 import PluginConfirmModal from './components/plugin/PluginConfirmModal.vue';
@@ -431,6 +435,7 @@ const CommandPalette = lazySurface(() => import('./components/CommandPalette.vue
 const NewDocumentModal = lazySurface(() => import('./modals/NewDocumentModal.vue'));
 const ArchiveCreateModal = lazySurface(() => import('./modals/ArchiveCreateModal.vue'));
 const ImportModal = lazySurface(() => import('./modals/ImportModal.vue'));
+const RulesModal = lazySurface(() => import('./modals/RulesModal.vue'));
 const BulkRenameModal = lazySurface(() => import('./modals/BulkRenameModal.vue'));
 const OnboardingTour = lazySurface(() => import('./components/OnboardingTour.vue'));
 const ShortcutSettings = lazySurface(() => import('./components/ShortcutSettings.vue'));
@@ -744,6 +749,12 @@ const realtime = useRealtime(api, {
   reload: () => load(),
   onVault: (m) => vault.onEvent(m) /* wiring:e2 vault */,
   onAccess: (news) => onAccessChanged(news) /* #196 */,
+  /* #630 - the encrypted folders open here (createE2eFolderNews, below). */
+  e2e: {
+    note: (root, note, from) => e2eNews.events.note(root, note, from),
+    missed: (root) => e2eNews.events.missed(root),
+    otherKey: (root) => e2eNews.events.otherKey(root),
+  },
 });
 const presenceUsers = realtime.presenceUsers;
 // True while the live socket is unavailable and the explorer runs on the
@@ -1521,6 +1532,9 @@ async function onPreviewNav(delta: number) {
  * opened; the next listing of the folder brings the server's own numbers.
  */
 function onPreviewSaved(saved: { path: string; size?: number }): void {
+  if (e2eUrls.has(saved.path)) previewCopyOld = saved.path;
+  const encrypted = e2eNames.rootOf(saved.path);
+  if (encrypted) void e2eNews.say(encrypted, 'saved', saved.path);
   const at = Date.now();
   const rows = new Set<FileNode>([...files.value, ...displayOrder.value]);
   if (previewTarget.value) rows.add(previewTarget.value);
@@ -2228,8 +2242,11 @@ function e2ePlainRootOf(n: FileNode | null | undefined): string | null {
   if (n.encrypted && n.encrypted !== 'folder') return null;
   const hint = (typeof n.e2e_root === 'string' && n.e2e_root) || (e2eActive.value ? e2eRoot.value : null);
   const root = e2eNames.rootOf(n.path, hint);
-  if (!root || !e2eRing.has(root)) return null;
-  return root;
+  if (!root) return null;
+  // #630 - the folder got a new key while an app has this file open: the app
+  // stays, and its own form asks for the new password (previewAppUnlock).
+  const openHere = () => showPreview.value && previewTarget.value?.path === n.path && e2eOldKeys.has(root);
+  return e2eRing.has(root) || openHere() ? root : null;
 }
 
 /**
@@ -2261,9 +2278,19 @@ function openEncryptedInApp(n: FileNode, choice: string | null, mode: 'view' | '
   previewMode.value = mode === 'edit' && nodeCanEdit(n) ? 'edit' : 'view';
   previewTarget.value = n;
   showPreview.value = true;
-  emit('file-opened', { path: n.path, basename: n.basename });
+  openedHere(n);
   void markRecent(n);
   return true;
+}
+
+/**
+ * An encrypted file opened in this page, said to the embedder. Not to a host
+ * that opens files itself (`config.openInHost`): there `file-opened` asks for
+ * a window, and it got one on top of the file already open here - on the
+ * ciphertext, and for a vault's file with its name in the address.
+ */
+function openedHere(n: FileNode): void {
+  if (!props.config.openInHost) emit('file-opened', { path: n.path, basename: n.basename });
 }
 
 /** The handlers that open a file (lib/appViewer): on, in the administrator's
@@ -3054,6 +3081,13 @@ function serverQueues(kind: 'rename' | 'rename-batch' | 'restore' | 'purge'): bo
   return capabilitiesData.value?.queued?.includes(kind) === true;
 }
 
+/** "Delete the original for good" in the encrypt dialog: for the file's owner
+ *  or an administrator who may delete it for good (E2E.PurgeOriginal). */
+const mayPurgeOriginal = computed(() => {
+  const n = e2eFiles.encryptTarget.value;
+  return !!n && (callerAdmin.value || ownedByViewer(n)) && permHeldAt('files.purge', [n.path]);
+});
+
 const effectiveOnlyOfficeConfigEndpoint = computed<string | null>(() => {
   if (!effectiveOnlyOfficeBase.value) return null;
   return api.endpoints.onlyOfficeConfig || null;
@@ -3250,6 +3284,10 @@ const showImport = ref(false);
 const importOffered = computed(() => capabilitiesData.value?.imports === true);
 const importError = (err: unknown, fallback: string): string => (err as Error)?.message || fallback;
 const importsApi = importsClient(importsCall(api.jsonFetch, api.endpoints.manager));
+/* A folder's rules (modals/RulesModal): the folder they are asked of. */
+const rulesFor = ref<string | null>(null);
+const rulesOffered = computed(() => capabilitiesData.value?.rules === true);
+const rulesApi = rulesClient(importsCall(api.jsonFetch, api.endpoints.manager));
 const showRename = ref(false);
 const showDelete = ref(false);
 const showPreview = ref(false);
@@ -5282,11 +5320,22 @@ function wireToVirtual(p: string): string {
 const offlineShown = ref(false);
 const seenFolders = new SeenFolders();
 const offlineResponses = new WeakSet<ManagerResponse>();
+/** Folders the host says may be written into, by the listing they came with. */
+const offlineWritables = new WeakSet<ManagerResponse>();
+/** The folder on screen is this computer's, and may be changed here. */
+const offlineWritable = ref(false);
+/** After a change made here the folder is read from the disk again, without
+ *  waiting for a server that was away a moment ago. */
+let offlineFirst = false;
 
 /** The folder from the server, or what this computer has of it when the server
  *  does not answer. ⚠ A listing for the screen, and nothing else: an upload,
  *  or anything that decides by what a folder IS, asks the server itself. */
 async function listFolder(target: string): Promise<ManagerResponse> {
+  if (offlineFirst) {
+    const got = await offlineIndex(target).catch(() => null);
+    if (got) return got;
+  }
   try {
     return await api.index(target);
   } catch (err) {
@@ -5301,11 +5350,31 @@ async function listFolder(target: string): Promise<ManagerResponse> {
     if (got.kind === 'encrypted') throw new Error(t('offline.encrypted'));
     const seen = got.kind === 'here' && got.whole ? [] : seenFolders.rows(bareWire(dir));
     if (got.kind === 'not_here' && seen.length === 0) throw new Error(t('offline.not_here'));
-    const resp = offlineResponse(dir, got.kind === 'here' ? got.items : [], seen);
-    offlineResponses.add(resp);
-    return resp;
+    return offlineAnswer(dir, got, seen);
   }
 }
+
+function offlineAnswer(dir: string, got: OfflineListing, seen: FileNode[]): ManagerResponse {
+  const resp = offlineResponse(dir, got.kind === 'here' ? got.items : [], seen);
+  offlineResponses.add(resp);
+  if (got.kind === 'here' && got.whole && got.can_write && desktopSync.value?.offlineDo) offlineWritables.add(resp);
+  return resp;
+}
+
+/** A folder of this computer, nobody else asked. */
+async function offlineIndex(target: string): Promise<ManagerResponse> {
+  const dir = target.endsWith('://') ? target : target.replace(/\/+$/, '');
+  const got = await desktopSync.value?.offline?.(dir);
+  if (got?.kind !== 'here') throw new Error(t(got?.kind === 'encrypted' ? 'offline.encrypted' : 'offline.not_here'));
+  return offlineAnswer(dir, got, []);
+}
+/** The folder chooser of "Move to…" while offline: it goes by the level. */
+const offlineApi = {
+  index: async (target: string): Promise<ManagerResponse> => {
+    const resp = await offlineIndex(target);
+    return offlineWritables.has(resp) ? { ...resp, read_only: false, perm: 'editor' } : resp;
+  },
+};
 
 /** Opens a file while offline: with this computer's program for it. */
 async function openOffline(n: FileNode): Promise<void> {
@@ -5331,6 +5400,8 @@ function hostMustWait(): boolean {
     trashMode.value ||
     showPreview.value ||
     anyOverlayOpen.value ||
+    showWaiting.value ||
+    offlineBusy.value ||
     !!sendAsk.value ||
     // The desktop's own sync goes on whatever is mounted.
     opsCenter.active.value.some((o) => o.kind !== 'sync' && o.status === 'running') ||
@@ -5396,11 +5467,80 @@ const offlineBanner = computed(() => !!desktopSync.value?.offline && !navView.va
 
 /** The menu while offline: what this computer can do by itself. */
 function offlineActions(sel: FileNode[]): ContextAction[] {
-  if (sel.length !== 1) return [];
+  const w = offlineShown.value && offlineWritable.value;
+  if (sel.length === 0) return w ? [{ key: 'new-folder', label: t('toolbar.new_folder') }] : [];
+  const one = sel.length === 1 ? sel[0]! : null;
   return [
-    { key: 'open', label: t('ctx.open') },
-    { key: 'keep-reveal', label: t('ctx.keep_reveal'), hidden: sel[0]!.online_only === true || !['kept', 'inherited'].includes(keepStateOf(keepRemoteOf(sel[0]!))) },
+    { key: 'open', label: t('ctx.open'), hidden: !one },
+    { key: 'keep-reveal', label: t('ctx.keep_reveal'), hidden: !one || one.online_only === true || !['kept', 'inherited'].includes(keepStateOf(keepRemoteOf(one))) },
+    { key: 'rename', label: t('ctx.rename'), hidden: !one || !w },
+    { key: 'move-to', label: t('ctx.move_to'), hidden: !w },
+    { key: 'delete', label: t('ctx.delete'), danger: true, hidden: !w },
   ];
+}
+
+/* What is changed here without the server: the engine does it on the disk and
+ * tells the server when it is back (useOfflineWork). */
+const offlineBusy = ref(false);
+const showWaiting = ref(false);
+const offlineBannerText = computed(() =>
+  t(!offlineWork.possible.value ? 'offline.banner' : offlineWork.pending.value.paused ? 'offline.banner_paused' : 'offline.banner_work'),
+);
+
+/** A key or a drop asks for a change here: false, said, where there is none. */
+function offlineMayChange(): boolean {
+  if (offlineWritable.value) return true;
+  flashToast(t(desktopSync.value?.offlineDo ? refusalKey('read_only') : refusalKey('needs_server')));
+  return false;
+}
+
+/** The changes one after another, up to the first that is refused; then the
+ *  folder as it is now. Answers the refusal's sentence, '' when all are done. */
+async function offlineChanges(ops: Array<{ op: OfflineOp; file?: File }>): Promise<string> {
+  offlineBusy.value = true;
+  let no = '';
+  try {
+    for (const { op, file } of ops) {
+      const code = await offlineWork.run(op, file);
+      if (!code) continue;
+      no = t(refusalKey(code), { name: 'path' in op ? wireBasename(op.path) : '' });
+      break;
+    }
+    offlineFirst = true;
+    await load();
+  } finally {
+    offlineFirst = false;
+    offlineBusy.value = false;
+  }
+  if (!no) flashToast(t('offline.kept_here'));
+  return no;
+}
+
+/** Files or whole folders of this computer, copied into the folder on screen. */
+async function offlineAdd(files: File[], target: string): Promise<void> {
+  if (files.length === 0 || !offlineMayChange()) return;
+  // Out of an encrypted folder into one that is not: asked as for an upload.
+  try {
+    if ((await props.config.confirmUpload?.(files)) === false) return;
+  } catch (err) {
+    return reportHookFailure('upload')(err);
+  }
+  const no = await offlineChanges(files.map((file) => ({ op: { op: 'add', path: wireJoin(target, file.name) }, file })));
+  if (no) showToast({ message: no }, ERROR_TOAST_MS);
+}
+
+async function offlineMove(list: string[], targetWire: string, intent: TransferIntent): Promise<TransferOutcome> {
+  const no = intent === 'copy'
+    ? t(refusalKey('needs_server'))
+    : await offlineChanges(list.map((p) => ({ op: { op: 'move', path: p, to: wireJoin(targetWire, wireBasename(p)) } })));
+  if (!no) return 'done';
+  showToast({ message: no }, ERROR_TOAST_MS);
+  return 'refused';
+}
+
+async function dismissWaiting(item?: OfflineWaiting): Promise<void> {
+  const pairs = item ? [item.pair] : [...new Set(offlineWork.pending.value.items.filter((i) => i.seq).map((i) => i.pair))];
+  for (const pair of pairs) await offlineWork.run({ op: 'dismiss', pair, ...(item?.seq ? { seq: item.seq } : {}) });
 }
 
 function virtualStorageRows(): FileNode[] {
@@ -5691,6 +5831,7 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
     // A newer load was asked for while this one was out: its answer is the
     // one to show, and this one touches nothing (the ticket note above).
     if (!isNewestLoad(ticket)) return;
+    offlineWritable.value = offlineWritables.has(resp);
     if (offlineResponses.has(resp)) {
       offlineShown.value = true;
       cameFromOffline = true;
@@ -5712,6 +5853,7 @@ async function loadListing(path?: string, options: LoadOptions = {}) {
       coverageMap.value = coverageByStorage(resp.storage_info);
       rootLevels.value = rootLevelsOf(resp.storage_info); /* #117 */
     }
+    offlineWork.refresh();
     adapter.value = resp.adapter;
     dirname.value = resp.dirname;
     dirPerm.value = (resp.perm as string) || '';
@@ -5880,9 +6022,14 @@ async function probeTrashPolicy() {
       trashCanEmpty.value = false;
       return;
     }
-    const body = (await res.json()) as { trash_retention_days?: unknown };
+    const body = (await res.json()) as {
+      trash_retention_days?: unknown;
+      recovery_days?: unknown;
+    };
     const d = body?.trash_retention_days;
-    trashRetentionDays.value = typeof d === 'number' && d > 0 ? d : null;
+    // The protection period keeps the trash at least that long.
+    const period = typeof body?.recovery_days === 'number' ? body.recovery_days : 0;
+    trashRetentionDays.value = typeof d === 'number' && d > 0 ? Math.max(d, period) : null;
     trashCanEmpty.value = true;
   } catch {
     /* offline / CORS — nothing is claimed that was not verified: a first
@@ -6698,6 +6845,7 @@ useKeyboardShortcuts(rootEl, {
         showDelete.value = true;
       }
     } else if (!selection.isEmpty.value) {
+      if (offlineShown.value && !offlineMayChange()) return;
       mutationInPane.value = false;
       showDelete.value = true;
     }
@@ -6713,6 +6861,7 @@ useKeyboardShortcuts(rootEl, {
         openBulkRename(psel, true);
       }
     } else if (selection.nodes.value.length === 1) {
+      if (offlineShown.value && !offlineMayChange()) return;
       renameTarget.value = selection.nodes.value[0];
       mutationInPane.value = false;
       showRename.value = true;
@@ -6739,9 +6888,9 @@ useKeyboardShortcuts(rootEl, {
     showDelete.value = false;
     /* #71, #630: the viewer is not closed from here: its dialog answers
        Escape itself (modals/Modal → PreviewModal.requestClose), and asks when
-       something in it is not saved: a draft, an app's document. Closing it
-       from here as well dropped the document behind the question; on a phone,
-       Back did (closeTopLayer presses this Escape). */
+       something in it is not saved: a draft, an app's document, a text edited
+       together. Closing it from here as well dropped the document behind the
+       question; on a phone, Back did (closeTopLayer presses this Escape). */
     ctxRef.value?.hide();
     dismissToast();
     /* gezinti:g1 — an open Connections / API-keys overlay is the topmost thing
@@ -6794,6 +6943,7 @@ useKeyboardShortcuts(rootEl, {
    * drift apart. The ones that act on a selection do nothing without one, which
    * is what the menu does too. */
   onNewFolder: () => {
+    if (offlineShown.value && !paneIsActive.value && !offlineMayChange()) return;
     showNewFolder.value = true;
   },
   onUpload: () => triggerUpload(),
@@ -7059,7 +7209,7 @@ function previewNode(n: FileNode) {
   /* wiring:e2 vault (+ filex 0.56: an app that opens it, for a look) */
   if (vault.isVaultRow(n) && n.type === 'file') {
     if (openEncryptedInApp(n, null, 'view')) return;
-    void e2eOpenPreview(n);
+    void e2eOpenPreview(n, 'view');
     return;
   }
   /* wiring:e2 fxe */
@@ -7071,7 +7221,7 @@ function previewNode(n: FileNode) {
   if (e2eUnlocked.value && n.type === 'file') {
     /* filex 0.56 - an app that opens it is handed it itself (a look: view). */
     if (openEncryptedInApp(n, null, 'view')) return;
-    void e2eOpenPreview(n);
+    void e2eOpenPreview(n, 'view');
     return;
   }
   /* /wiring:e2 */
@@ -7101,16 +7251,26 @@ function openNodeInNewTab(n: FileNode) {
     void openOffline(n);
     return;
   }
-  /* wiring:e2 fxe — the standalone route would show ciphertext. */
+  /* wiring:e2 vault, fxe — neither has a page of its own: a vault's file is
+     not on the storage and its name is never sent, a `.fxe` opens here. */
+  if (vault.isVaultRow(n)) {
+    openNode(n);
+    return;
+  }
   if (isFxeRow(n) && !e2eActive.value && !n.e2e_root) {
     void e2eFiles.open(n);
     return;
   }
-  /* wiring:e2 — the standalone editor route pulls the RAW (encrypted) bytes
-     from the server, so inside an encrypted folder every "Aç" falls back to
-     the in-page decrypted preview. */
-  if (e2eActive.value) {
-    if (e2eUnlocked.value) void e2eOpenPreview(n);
+  /* wiring:e2 — a file of an encrypted folder: its page asks for the folder's
+     password itself (useE2eDocument). A file that is only looked at - no app
+     opens it, and it is no text - needs no second password: it stays here. */
+  if (e2eActive.value || n.e2e_root) {
+    if (e2eLocked.value) return;
+    if (e2eUnlocked.value && !openHandlersOf(n).on.some((h) => h.view) && !editsAsText(n)) {
+      void e2eOpenPreview(n);
+      return;
+    }
+    openEncryptedPage(n);
     return;
   }
   /* /wiring:e2 */
@@ -7139,14 +7299,25 @@ function openNodeInNewTab(n: FileNode) {
   // mode so OnlyOffice / Monaco mount with write permissions.
   // Read-only inspection lives on the "Önizle" entry + the dbl-click
   // in-page modal.
-  const abs = absolutePageUrl(base);
-  const sep = abs.includes('?') ? '&' : '?';
-  const url =
-    `${abs}${sep}path=${encodeURIComponent(n.path)}` +
-    `&type=${encodeURIComponent(ext)}` +
-    `&mode=edit`;
-  window.open(url, '_blank', 'noopener');
+  window.open(documentPageUrl(absolutePageUrl(base), n, { mode: 'edit', type: ext }), '_blank', 'noopener');
   emit('file-opened', { path: n.path, basename: n.basename });
+  void markRecent(n);
+}
+
+/** The page of one file of an encrypted folder (openNodeInNewTab). */
+function openEncryptedPage(n: FileNode): void {
+  if (props.config.openInHost) {
+    emit('file-opened', { path: n.path, basename: n.basename });
+    void markRecent(n);
+    return;
+  }
+  const base = props.config.openPageBase;
+  if (!base) {
+    openNode(n);
+    return;
+  }
+  window.open(documentPageUrl(absolutePageUrl(base), n, { mode: nodeCanEdit(n) ? 'edit' : 'view' }), '_blank', 'noopener');
+  openedHere(n);
   void markRecent(n);
 }
 
@@ -7187,6 +7358,8 @@ async function onToolbarAction(key: string) {
 // right-click.
 const desktopSync = computed(() => props.config.desktopSync ?? null);
 const keptPairs = ref<Array<{ remote: string; local: string }>>([]);
+/* ⚠ Made here, below everything `offlineBanner` reads: it is read at once. */
+const offlineWork = useOfflineWork(() => desktopSync.value, offlineBanner);
 
 /* #196 - the shell has answered at least once. */
 let keptKnown = false;
@@ -7221,7 +7394,9 @@ async function refreshKeepStatus(): Promise<void> {
   try {
     const state = await ds.status();
     keepActive.value = state.active ?? null;
-    transfers.sync(state, { cancel: ds.cancel, retry: ds.retry });
+    // Every change made while the server is away starts a pass that cannot
+    // reach it: the line above the files says so, not a failed row for each.
+    if (!offlineBanner.value) transfers.sync(state, { cancel: ds.cancel, retry: ds.retry });
   } catch {
     keepActive.value = null;
   }
@@ -7243,12 +7418,14 @@ function onKeepPoke(): void {
     if (!keepAlive) return;
     void refreshKeepStatus();
     void refreshKept();
+    offlineWork.refresh();
   }, 300);
 }
 
 onMounted(() => {
   void refreshKept();
   void refreshKeepStatus();
+  offlineWork.refresh();
   desktopSync.value?.onChange?.(onKeepPoke);
 });
 onBeforeUnmount(() => {
@@ -7281,7 +7458,7 @@ function keepStateOf(remote: string): KeepState {
   return 'none';
 }
 
-type KeepBadge = 'kept' | 'syncing' | 'cloud' | 'partial';
+type KeepBadge = 'kept' | 'syncing' | 'cloud' | 'partial' | 'waiting';
 
 /**
  * The availability badge for one row: on this computer, being synced right
@@ -7300,6 +7477,8 @@ function keepBadgeFor(n: FileNode): KeepBadge | null {
   if (act && (r === act.remote || remoteInside(r, act.remote) || remoteInside(act.remote, r))) {
     return 'syncing';
   }
+  // ⚠ Before the tick: what is changed here and not sent is not what the server has.
+  if (offlineWork.waits(r)) return 'waiting';
   const st = keepStateOf(r);
   if (st === 'kept' || st === 'inherited') return 'kept';
   if (st === 'partial') return 'partial';
@@ -7959,6 +8138,9 @@ function selectionActionListAll(sel: FileNode[]): ContextAction[] {
       hidden: !canStar,
     },
     { key: 'tags', label: tagsLabel, hidden: !singleHasId, disabled: !singleHasId },
+    /* What happens by itself to files in this folder. Never an encrypted one:
+       the server cannot read what is in it. */
+    { key: 'rules', label: t('ctx.rules'), hidden: !rulesOffered.value || !single || sel[0]?.type !== 'dir' || e2eActive.value || sel[0]?.e2e === true },
     /* App plugins — one row per action whose `applies` rule accepts the
        selection, under its own `sep-plugins` divider; `[]` when the feature
        is off, in the trash, or inside an encrypted folder (lib/pluginMenu). */
@@ -8000,6 +8182,7 @@ const toolbarActions = computed<ContextAction[]>(() => {
     return sel.length === 1 ? [{ key: 'open', label: t('ctx.open') }] : [];
   }
   if (sel.length === 0) return [];
+  if (offlineBanner.value) return offlineActions(sel);
   return selectionActionList(sel).filter((a) => a.key !== 'archive-extract-here');
 });
 
@@ -8205,6 +8388,9 @@ async function dispatchItemAction(key: string, targets: FileNode[]) {
     case 'tags':
       if (targets[0]) openTagPickerFor(targets[0]);
       break;
+    case 'rules':
+      if (targets[0]) rulesFor.value = qualify(targets[0].path);
+      break;
     case 'rename':
       if (targets[0]) {
         renameTarget.value = targets[0];
@@ -8309,6 +8495,11 @@ async function paste() {
     if (vk === 'inside') {
       const ok = cb.mode === 'cut' ? await vault.move(items, targetWire) : await vault.copy(items, targetWire);
       if (ok && cb.mode === 'cut') clipboard.value = { mode: null, items: [], sourcePath: null };
+      return;
+    }
+    if (offlineShown.value) {
+      const done = offlineMayChange() && (await offlineMove(items, targetWire, cb.mode === 'copy' ? 'copy' : 'move')) === 'done';
+      if (done) clipboard.value = { mode: null, items: [], sourcePath: null };
       return;
     }
     // A different storage only changes the message: cut still CUTS
@@ -8861,6 +9052,12 @@ async function submitNewFolder(name: string) {
       }
       return;
     }
+    if (offlineShown.value && !inPane) {
+      const no = await offlineChanges([{ op: { op: 'mkdir', path: wireJoin(dirWire, trimName(name)) } }]);
+      if (no) newFolderReq.refuse(ticket, no);
+      else showNewFolder.value = false;
+      return;
+    }
     // The name is encrypted by the folder it goes into, as an upload is.
     const into = await uploadDestinationOf(dirWire);
     if (into.root && (into.vault || !e2eRing.has(into.root))) {
@@ -8921,6 +9118,15 @@ async function submitRename(name: string) {
       }
       return;
     }
+    if (offlineShown.value && !inPane) {
+      const no = await offlineChanges([{ op: { op: 'move', path: oldPath, to: wireJoin(wireParent(oldPath), trimName(name)) } }]);
+      if (no) renameReq.refuse(ticket, no);
+      else {
+        showRename.value = false;
+        renameTarget.value = null;
+      }
+      return;
+    }
     /* wiring:e2 names — both ends of a rename, and its undo, travel as STORED
        names: the plaintext never reaches the server. */
     const oldName = storedName(target);
@@ -8943,6 +9149,8 @@ async function submitRename(name: string) {
     // Clean inverse: rename the new path back to the old basename — as a job
     // too, when this one was.
     const newPath = wireJoin(wireParent(oldPath), wireName);
+    const inFolder = job ? null : e2eNames.rootOf(oldPath);
+    if (inFolder) void e2eNews.say(inFolder, 'renamed', newPath, { from: oldPath });
     const undo =
       wireName && wireName !== oldName
         ? async () => {
@@ -9166,6 +9374,21 @@ async function confirmDelete() {
     }
     return;
   }
+  if (offlineShown.value && !inPane) {
+    const here = deleteReq.begin();
+    if (here === null) return;
+    try {
+      const no = await offlineChanges(items.map((path) => ({ op: { op: 'remove', path } })));
+      if (no) deleteReq.refuse(here, no);
+      else {
+        showDelete.value = false;
+        leaveSelection(selection, one);
+      }
+    } finally {
+      deleteReq.end(here);
+    }
+    return;
+  }
   // Trash-delete is invertible via node-id restore — but only when EVERY
   // selected node carries a backend id and the restore endpoint exists.
   // A partial-undo offer would be a lie, so all-or-nothing.
@@ -9194,6 +9417,10 @@ async function confirmDelete() {
       deleteReq.end(ticket);
     } else {
       await api.deleteItems(dirWire, items);
+      for (const path of items) {
+        const root = e2eNames.rootOf(path);
+        if (root) void e2eNews.say(root, 'deleted', path);
+      }
       // Closed and free before the listing is read again: a Delete opened
       // meanwhile is a new dialog, not this one still busy.
       showDelete.value = false;
@@ -9218,7 +9445,9 @@ async function confirmDelete() {
 // ------- Upload -------
 
 function triggerUpload() {
-  if (!canUploadHere.value) {
+  if (offlineShown.value) {
+    if (!offlineMayChange()) return;
+  } else if (!canUploadHere.value) {
     flashToast(t('toast.read_only_here'));
     return;
   }
@@ -9226,7 +9455,7 @@ function triggerUpload() {
   // is picked. Declined, the browser's picker opens inside this same click.
   // Not over search results: they do not say what kind of folder this is, and
   // asking first would lose the click. What is picked asks (onFilePicked).
-  if (folderKindKnown && hostTakesUpload({ path: qualify(currentPath.value), files: null, folders: [] })) return;
+  if (!offlineShown.value && folderKindKnown && hostTakesUpload({ path: qualify(currentPath.value), files: null, folders: [] })) return;
   fileInputEl.value?.click();
 }
 
@@ -9250,6 +9479,29 @@ function triggerUpload() {
 function hostTakesUpload(upload: ExplorerUpload, place = hostUploadPlace()): boolean {
   if (!place.open) return false;
   return hostUploads.offer(props.config.startUpload, upload, place.encrypted);
+}
+
+/**
+ * Whether what a person dropped or picked may go into `target`, by the host
+ * (`config.confirmUpload`). Asked only when it is not encrypted on the way:
+ * the desktop app knows files of an encrypted folder by where they lie, and
+ * asks the person before they are stored for everybody to read.
+ *
+ * ⚠ A host that fails to answer has not said yes.
+ */
+async function hostConfirmsUpload(files: File[], target: string, known: UploadDestination | null): Promise<boolean> {
+  const hook = props.config.confirmUpload;
+  if (!hook || files.length === 0 || known?.root || vault.rootOf(target)) return true;
+  // Nobody could say where it lies: asked, as for an ordinary folder.
+  const into = await uploadDestinationOf(target).catch(() => null);
+  if (into?.root) return true;
+  try {
+    return (await hook(files)) !== false;
+  } catch (err) {
+    flashToast(t('upload.failed', { name: files[0]!.name }));
+    reportHookFailure('upload')(err);
+    return false;
+  }
 }
 
 /** Whether the listing on screen says what kind of folder this is: search
@@ -9280,7 +9532,9 @@ async function onFilePicked(ev: Event) {
   input.value = '';
   if (list.length === 0) return;
   const target = qualify(currentPath.value);
+  if (offlineShown.value) return offlineAdd(list, target);
   const hostPlace = hostUploadPlace();
+  if (!(await hostConfirmsUpload(list, target, destinationOnScreen(target)))) return;
   if (hostPlace.open && props.config.startUpload && !(await treeReachesEncrypted(target, [], api.index))) {
     if (hostTakesUpload({ path: target, files: list.map((file) => ({ file, folder: '' })), folders: [] }, hostPlace)) return;
   }
@@ -9389,6 +9643,7 @@ async function uploadFiles(
       const source = e2eUploadSources.get(f);
       if (source) {
         if (!(await chunkedUpload(f, target, source))) flashToast(t('e2e.upload.streaming_unsupported'));
+        else if (into.root) void e2eNews.say(into.root, 'saved', wireJoin(target, f.name));
         continue;
       }
       // Anything above the chunk size goes on the STAGED path: chunked into
@@ -9409,9 +9664,13 @@ async function uploadFiles(
             }),
           );
         }
-        if (await chunkedUpload(f, target)) continue;
+        if (await chunkedUpload(f, target)) {
+          if (into.root) void e2eNews.say(into.root, 'saved', wireJoin(target, f.name));
+          continue;
+        }
       }
       await legacyUpload(f, target);
+      if (into.root) void e2eNews.say(into.root, 'saved', wireJoin(target, f.name));
     }
   } finally {
     if (own) uploadsWaiting.delete(waiting);
@@ -9599,9 +9858,10 @@ async function sendFilesFromHost(send: HostSend): Promise<HostSendOutcome> {
       }
     }
     sendAnswer = null;
-    let tree: DroppedTree;
+    let tree: DroppedTree | null;
     try {
-      tree = await send.load();
+      // Without `into` it is an open vault (placeForUpload).
+      tree = await send.load({ encrypted: !place.into || !!place.into.root });
     } catch (err) {
       sayUnsent(send.names);
       emit('error', { message: (err as Error).message, context: { op: 'upload' } });
@@ -9610,6 +9870,7 @@ async function sendFilesFromHost(send: HostSend): Promise<HostSendOutcome> {
       sendAsk.value = null;
       sendAskBusy.value = false;
     }
+    if (!tree) return 'cancelled';
     showUploadPlace(place.path);
     await uploadTree(await settleTwins(tree, place.path), place.path, place.into ?? null);
     return 'sent';
@@ -9694,11 +9955,14 @@ function publishUploadsWaiting() {
  * lands below it the way it encrypts a picked file. That is asked for every
  * folder of the tree, not for the one it was dropped on.
  */
-async function uploadDrop(sources: DropSource[], target: string) {
+async function uploadDrop(sources: DropSource[], target: string, dropped: File[] = []) {
   // Read with the target, in the drop handler's own turn (nothing awaited yet).
   const onScreen = destinationOnScreen(target);
   const hostPlace = hostUploadPlace();
   const tree = await readDrop(sources);
+  // The files as they were dropped, a folder as one: a file read out of a
+  // dropped folder does not say where it lies.
+  if (!(await hostConfirmsUpload(dropped, target, onScreen))) return;
   // #555 - the host may take it, folders and all: when nothing of it lands in
   // an encrypted folder, one below the screen that was never opened included.
   // ⚠ Asked here and not in uploadTree: what the host itself hands over
@@ -10017,6 +10281,11 @@ function onDropUpload(ev: DragEvent) {
   ev.preventDefault();
   dragCounter.value = 0;
   dragOver.value = false;
+  // Without the server: copied into the kept folder, a dropped folder whole.
+  if (offlineShown.value) {
+    void offlineAdd(droppedAsOne(ev.dataTransfer), qualify(currentPath.value));
+    return;
+  }
   // RBAC: block drag-drop upload where the user can't write.
   if (!canUploadHere.value) {
     flashToast(t('toast.read_only_here'));
@@ -10028,7 +10297,7 @@ function onDropUpload(ev: DragEvent) {
   // Chromium's placeholder that does not upload).
   const sources = takeDrop(ev.dataTransfer);
   if (sources.length === 0) return;
-  void uploadDrop(sources, qualify(currentPath.value));
+  void uploadDrop(sources, qualify(currentPath.value), droppedAsOne(ev.dataTransfer));
 }
 
 function onWindowDragOver(ev: DragEvent) {
@@ -11463,6 +11732,7 @@ async function transferItems(
   );
   // Nothing to send is not a success: "Move to…" must not report one.
   if (list.length === 0 || !targetWire) return 'nothing';
+  if (offlineShown.value) return offlineMove(list, targetWire, intent);
   /* wiring:e2 vault — inside a vault, the vault moves and copies (a drop on a
      folder, the other pane, a crumb); in or out of one, nothing is moved on
      the server: that is an upload or a download. */
@@ -11552,7 +11822,7 @@ const e2eFiles = useE2eFiles({
     previewMode.value = 'view';
     previewTarget.value = node;
     showPreview.value = true;
-    emit('file-opened', { path: node.path, basename: node.basename });
+    openedHere(node);
     // The row on screen is named for what it is, now that this tab knows.
     if (node.fxe_name) {
       files.value = files.value.map((r) => (r.path === node.path ? { ...r, fxe_name: node.fxe_name } : r));
@@ -11608,6 +11878,113 @@ const e2eUnregisterNames = registerE2eNameResolver((wire, rootHint) => {
   return { name, path: e2eNames.displayPath(wire) };
 });
 onBeforeUnmount(e2eUnregisterNames);
+
+/* === #630 - what the computers of an encrypted folder tell each other ===
+ * composables/useE2eFolderNews says what is told and heard, and what happens
+ * without it; here it becomes this explorer's locks, toasts and previews. */
+
+/** Folders whose key was changed elsewhere, with the key this tab had. They
+ *  are locked - nothing new is written with it - but a text that is open goes
+ *  on holding what was typed, sealed with it, until the new password is given. */
+const e2eOldKeys = shallowReactive(new Map<string, PlaintextKeys>());
+
+/** The encrypted folders open in this tab, with their keys. Not a vault: it is
+ *  one person's at a time, under its own lock. */
+function e2eOpenFolders(): Map<string, CryptoKey> {
+  const roots = e2eRing.roots().filter((root) => !vault.isOpen(root) && !markerIsVault(e2eNames.markerCached(root)));
+  return new Map(roots.map((root) => [root, e2eRing.get(root)!]));
+}
+
+const e2eNews = createE2eFolderNews({
+  api,
+  live: () => realtime.e2e,
+  names: e2eNames,
+  open: e2eOpenFolders,
+  marker: (root) => e2eNames.markerCached(root) ?? null,
+  changing: (root) => root === e2eRoot.value && (pwBusy.value || e2eRekeyBusy.value || e2eNamesBusy.value || e2eConvRunning.value),
+  adopt: (root, marker) => {
+    e2eNames.setMarker(root, marker);
+    if (root === e2eRoot.value) e2eMarker.value = marker;
+  },
+  keyChanged: e2eKeyChanged,
+  saved: (root, inner, by) => {
+    const n = previewTarget.value;
+    if (!showPreview.value || !n || !isBelowRoot(n.path, root)) return;
+    void e2eNews.innerOf(root, n.path).then((open) => {
+      if (open === inner) previewModal.value?.lookAgain(by);
+    });
+  },
+  missed: () => previewModal.value?.lookAgain(),
+  invited: e2eInvited,
+});
+/** An invitation stays up long enough to be walked back to. */
+const INVITED_TOAST_MS = 60_000;
+function e2eInvited(wire: string, name: string, by: string): void {
+  showToast(
+    {
+      message: t('locked.invited', { name: by, file: name }),
+      actionLabel: t('locked.invited_open'),
+      action: async () => {
+        const at = wire.indexOf('://');
+        const dest = resolveNotificationTarget({ kind: 'file', storage: wire.slice(0, at), path: wire.slice(at + 3) });
+        await revealNotification(dest);
+      },
+      after: { kind: 'plain', running: t('locked.invited_open'), done: t('locked.invited_open') },
+    },
+    INVITED_TOAST_MS,
+  );
+}
+
+watch(e2eRingVer, () => realtime.e2e.sync(e2eOpenFolders()));
+onMounted(e2eNews.start);
+onBeforeUnmount(e2eNews.stop);
+
+/** Somebody gave the folder another key: it is locked here, and the lock
+ *  screen (a text that is open: its own form) asks for the new password. */
+function e2eKeyChanged(root: string, marker: E2eMarker): void {
+  const fmk = e2eRing.get(root);
+  if (!fmk) return;
+  e2eOldKeys.set(root, { fmk, previous: e2eRing.previous(root) ?? null });
+  e2eRing.lock(root);
+  e2eNames.forget(root);
+  e2eNames.setMarker(root, marker);
+  e2eRingVer.value++;
+  if (root === e2eRoot.value) {
+    e2eMarker.value = marker;
+    e2eUnlockErr.value = t('e2e.unlock.key_changed');
+    showE2eSettings.value = false;
+    showPwChange.value = false;
+    void load();
+  }
+  void splitPaneRef.value?.reload();
+  showToast({ message: t('e2e.key_changed_toast', { name: e2eNames.displayPath(root).split('/').pop() || wireBasename(root) }) }, ERROR_TOAST_MS);
+}
+
+/** An encrypted folder's file the preview shows is another one now: decrypted
+ *  again. false: it cannot be (a new key), and what is on screen stays. */
+async function e2eRefreshCopy(path: string): Promise<boolean> {
+  const n = [previewTarget.value, quickLookTarget.value].find((row) => row?.path === path);
+  if (!n || n.fxe_name || vault.isVaultRow(n)) return false;
+  const root = e2eNames.rootOf(path);
+  const fmk = root ? e2eRing.get(root) : undefined;
+  if (!root || !fmk) return !root;
+  const url = await decryptedCopyUrl(api, { fmk, previous: e2eRing.previous(root) ?? null }, path, e2eMimeFor(n));
+  const was = e2eUrls.get(path);
+  if (url) e2eUrls.set(path, url);
+  else e2eUrls.delete(path);
+  if (was) setTimeout(() => URL.revokeObjectURL(was), 10_000);
+  return true;
+}
+
+/** Ask whoever has the file open elsewhere to edit it together. Only where the
+ *  request can be sealed: an ordinary folder's file has no channel. */
+const previewInvite = computed(() => {
+  const n = previewTarget.value;
+  const root = e2eTextRootOf(n);
+  return n && root ? (shown: (name: string) => void) => e2eNews.invite(root, n.path, shown) : null;
+});
+const previewModal = ref<InstanceType<typeof PreviewModal> | null>(null);
+
 /** Plaintext name of an encrypted upload, for its progress row and toasts. */
 const e2eUploadNames = new WeakMap<File, string>();
 /** Features a newer filex put in this folder's marker that this build lacks. */
@@ -11741,30 +12118,16 @@ onBeforeUnmount(e2eRevokeAll);
  * so they are made only when `root` is the folder the MAIN pane is in.
  */
 async function e2eUnlockRoot(root: string, password: string): Promise<string | null> {
-  let markerText = '';
-  try {
-    const { blob, url } = await api.fetchBlob(wireJoin(root, E2E_MARKER_NAME), { fresh: true });
-    URL.revokeObjectURL(url);
-    markerText = await blob.text();
-  } catch {
-    return t('e2e.unlock.marker_missing');
-  }
-  const parsed = parseMarkerDetailed(markerText);
-  if (!parsed) return t('e2e.unlock.marker_missing');
+  const read = await readFolderMarker(api, root);
   const here = root === e2eRoot.value;
-  /* wiring:e2 names — a marker that REQUIRES a feature this build does not
-   * know is refused by name, not opened: opening it is how an older client
-   * writes plaintext into a folder that promised otherwise. */
-  if (parsed.unsupported.length > 0) {
-    if (here) e2eUnsupported.value = parsed.unsupported;
-    return t('e2e.unlock.unsupported', { features: parsed.unsupported.join(', ') });
+  if ('problem' in read) {
+    if (here && read.features) e2eUnsupported.value = read.features;
+    return folderKeyProblemText(t, read);
   }
-  const marker = parsed.marker;
+  const { marker } = read;
   if (here) e2eMarker.value = marker;
-  const opened = await unlockWithPasswordDetailed(marker, password);
-  if ('error' in opened) {
-    return opened.error === 'damaged' ? t('e2e.unlock.damaged') : t('e2e.unlock.wrong');
-  }
+  const opened = await folderKeyByPassword(marker, password);
+  if ('problem' in opened) return folderKeyProblemText(t, opened);
   if (!(await e2eAdoptKeys(root, marker, opened.fmk))) {
     return markerIsVault(marker) ? t('e2e.vault.open_failed') : t('e2e.names.key_failed');
   }
@@ -11854,19 +12217,10 @@ async function e2eAdoptKeys(root: string, marker: E2eMarker, fmk: CryptoKey): Pr
     }
     return true;
   }
-  let names = null;
-  if (markerHasNames(marker)) {
-    names = await unlockNameKey(marker, fmk);
-    if (!names) return false;
-  }
-  /* wiring:e2 password — mid re-key, the files not re-wrapped yet are under
-     the previous folder key, which the marker seals under the new one. */
-  let previous: CryptoKey | null = null;
-  if (rekeyPending(marker)) {
-    previous = await unlockPrevious(marker, fmk);
-    if (!previous) return false;
-  }
-  e2eRing.set(root, fmk, names, previous);
+  const keys = await folderKeysOf(marker, fmk);
+  if (!keys) return false;
+  e2eRing.set(root, fmk, keys.names, keys.previous);
+  e2eOldKeys.delete(root);
   e2eNames.setMarker(root, marker);
   e2eRingVer.value++;
   return true;
@@ -11879,6 +12233,7 @@ function e2eLock() {
   /* wiring:e2 vault — the write lock goes back, the clocks stop. */
   if (vault.isOpen(root)) vault.close(root, 'manual');
   e2eRing.lock(root);
+  e2eOldKeys.delete(root);
   // Plaintext names leave memory with the key.
   e2eNames.forget(root);
   e2eRingVer.value++;
@@ -11920,10 +12275,8 @@ async function e2eFetchDecrypted(n: FileNode): Promise<string | null> {
   }
   const kek = e2eKek();
   if (!kek) return null;
-  const buf = await api.fetchArrayBuffer(n.path);
-  if (!hasMagic(buf)) return null;
-  const plain = await decryptFileAny(kek, e2eRing.previous(e2eRoot.value), buf);
-  const url = URL.createObjectURL(new Blob([plain], { type: e2eMimeFor(n) }));
+  const url = await decryptedCopyUrl(api, { fmk: kek, previous: e2eRing.previous(e2eRoot.value) ?? null }, n.path, e2eMimeFor(n));
+  if (!url) return null;
   e2eUrls.set(n.path, url);
   return url;
 }
@@ -11933,22 +12286,48 @@ function e2ePreviewSrc(p: string): string {
   return e2eUrls.get(p) ?? api.previewUrl(p);
 }
 
-/** Decrypt + read-only in-page preview (openNode/previewNode land here). */
-async function e2eOpenPreview(n: FileNode) {
+/**
+ * #630 - the encrypted folder (unlocked here, not a vault) whose text file
+ * filex's own editor may change: the page reads, seals and saves it, nobody
+ * has to be granted anything. null: it is only shown.
+ */
+function e2eTextRootOf(n: FileNode | null | undefined): string | null {
+  void e2eRingVer.value;
+  if (!n || n.type !== 'file' || isFxeRow(n) || vault.isVaultRow(n) || !api.textTogether) return null;
+  const root = e2eNames.rootOf(n.path, (typeof n.e2e_root === 'string' && n.e2e_root) || (e2eActive.value ? e2eRoot.value : null));
+  return root && (e2eRing.has(root) || e2eOldKeys.has(root)) ? root : null;
+}
+const previewTextE2e = computed(() => {
+  const root = e2eTextRootOf(previewTarget.value);
+  return root ? { door: appE2eDoor, unlock: (_path: string, password: string) => e2eUnlockRoot(root, password) } : null;
+});
+/** A text saved from the preview: the decrypted copy made at its opening is older. */
+let previewCopyOld: string | null = null;
+watch(showPreview, (open) => {
+  if (open || !previewCopyOld) return;
+  const url = e2eUrls.get(previewCopyOld);
+  if (url) URL.revokeObjectURL(url);
+  e2eUrls.delete(previewCopyOld);
+  previewCopyOld = null;
+});
+
+/** Decrypt + in-page preview (openNode/previewNode land here); a text opens in the editor. */
+async function e2eOpenPreview(n: FileNode, mode: 'view' | 'edit' = 'edit') {
   try {
     await e2eFetchDecrypted(n);
   } catch {
     flashToast(t('e2e.decrypt_failed'));
     return;
   }
-  previewMode.value = 'view';
+  const text = previewModeForExt((n.extension || '').toLowerCase()) === 'edit' && editsAsText(n);
+  previewMode.value = mode === 'edit' && text && e2eTextRootOf(n) && nodeCanEdit(n) ? 'edit' : 'view';
   // filex's own viewer shows the decrypted copy: never an app on top of it
   // (filex 0.56 - an app is offered an encrypted file and handed it itself,
   // openEncryptedInApp).
   previewAppChoice.value = BUILTIN_VIEWER;
   previewTarget.value = n;
   showPreview.value = true;
-  emit('file-opened', { path: n.path, basename: n.basename });
+  openedHere(n);
   void markRecent(n);
 }
 
@@ -11967,6 +12346,38 @@ const appE2eDoor = createAppPlaintextDoor(
   /* a vault's file: the vault engine reads and writes it (useE2eVault). */
   createAppVaultDoor(vault),
 );
+/* #630 - an editing session goes on with the key it began with until the new
+ * password is given: what is typed meanwhile is kept, sealed with it. Files are
+ * not: `seal` asks for the folder's key of now. */
+const e2eKeysNow = appE2eDoor.folderKeys!;
+appE2eDoor.folderKeys = (path) => {
+  const root = e2eNames.rootOf(path, e2eActive.value ? e2eRoot.value : null);
+  return e2eKeysNow(path) ?? (root ? (e2eOldKeys.get(root) ?? null) : null);
+};
+appE2eDoor.aside = async (path, name, ciphertext) => {
+  const dir = wireParentPath(path);
+  await e2eKnowRootOf(dir, e2eNames.rootOf(path, e2eActive.value ? e2eRoot.value : null) ?? undefined);
+  for (let n = 1; ; n++) {
+    const copy = conflictCopyName(name, Date.now(), n);
+    const enc = await e2eNames.nameForWrite(dir, copy);
+    const stored = enc?.stored ?? copy;
+    try {
+      if (enc?.sidecar) await api.uploadMultipart(dir, [new File([enc.sidecar.content], enc.sidecar.name, { type: 'text/plain' })]);
+      await e2eWriteBack(dir, stored, ciphertext, 'none');
+    } catch (e) {
+      // Taken: somebody else's copy of this second.
+      if (n < 20 && (e as { status?: unknown }).status === 412) continue;
+      throw e;
+    }
+    const row = ((await api.index(dir).catch(() => null))?.files ?? []).find((f) => f.path.endsWith(`/${stored}`));
+    return {
+      path: row?.path ?? `${path.slice(0, path.lastIndexOf('/') + 1)}${stored}`,
+      name: copy,
+      size: row?.size ?? ciphertext.byteLength,
+      modified: row?.last_modified,
+    };
+  }
+};
 
 /**
  * filex 0.56 - the app in the preview holds changes it has not saved (its
@@ -12028,6 +12439,11 @@ function dropLockSoon(): void {
 /** The door, for the app the preview opens - only where lib/appViewer
  *  offered that app the file in the clear. */
 const previewAppE2e = computed(() => (previewAppViewer.value && e2ePlainRootOf(previewTarget.value) ? appE2eDoor : null));
+const previewAppUnlock = computed(() => {
+  const n = previewTarget.value;
+  const root = previewAppE2e.value && n && !vault.isVaultRow(n) ? e2ePlainRootOf(n) : null;
+  return root ? (password: string) => e2eUnlockRoot(root, password) : null;
+});
 
 /** Decrypt + download under the original name. A file with no magic comes down as-is.
  *  wiring:e2 stream — decrypted AS IT ARRIVES, into the save sink this
@@ -12393,14 +12809,8 @@ async function e2eRecoverUnlock(payload: { mode: 'recovery' | 'escrow'; value: s
  *  the last unlock attempt; fetch it if the user came straight here. */
 async function openRecoveryUnlock() {
   if (!e2eMarker.value && e2eRoot.value) {
-    try {
-      const { blob, url } = await api.fetchBlob(wireJoin(e2eRoot.value, E2E_MARKER_NAME), { fresh: true });
-      URL.revokeObjectURL(url);
-      const parsed = parseMarkerDetailed(await blob.text());
-      e2eMarker.value = parsed && parsed.unsupported.length === 0 ? parsed.marker : null;
-    } catch {
-      e2eMarker.value = null;
-    }
+    const read = await readFolderMarker(api, e2eRoot.value);
+    e2eMarker.value = 'marker' in read ? read.marker : null;
   }
   e2eRecoverErr.value = null;
   showRecoveryUnlock.value = true;
@@ -12762,6 +13172,7 @@ const showE2eSettings = ref(false);
  * A different root drops every open offer and the password held for it. */
 watch(e2eRoot, async (root, prev) => {
   if (root === prev) return;
+  e2eUnlockErr.value = '';
   e2eUpgradeOffer.value = false;
   e2eUpgradePw.value = '';
   e2eEscrowOffer.value = false;
@@ -13144,7 +13555,47 @@ const e2eRekeyPending = computed(() => {
 });
 const e2ePwNeedsRekey = computed(() => !!e2eMarker.value && passwordChangeNeedsRekey(e2eMarker.value));
 
+/* #630 - somebody's access was taken away. They may still know the password:
+ * the folder is only closed to them with a new key, so the dialog that took the
+ * access away offers this one too. */
+const pwSuggestKey = ref(false);
+/** The folder to be opened with its password first. */
+let e2eKeyChangeWanted = '';
+/** The encrypted folder (never a vault: its key is not changed) that the
+ *  access dialog is about, itself or something in it. */
+const permE2eRoot = computed(() => {
+  const n = permTarget.value;
+  if (!n || vault.rootOf(n.path) || n.e2e_vault) return '';
+  if (n.type === 'dir' && n.e2e) return n.path;
+  const root = e2eNames.rootOf(n.path, (typeof n.e2e_root === 'string' && n.e2e_root) || (e2eActive.value ? e2eRoot.value : null));
+  return root ?? (e2eActive.value && qualify(currentPath.value) === n.path ? e2eRoot.value : '');
+});
+async function e2eChangeKeyOf(root: string): Promise<void> {
+  if (!root) return;
+  showPerm.value = false;
+  e2eKeyChangeWanted = root;
+  if (e2eRoot.value !== root) {
+    activePane.value = 'main';
+    await load(paneToUser(root));
+  }
+  if (e2eLocked.value) flashToast(t('e2e.password.unlock_first'));
+  e2eKeyChangeNow();
+}
+/** Opens the change once the folder it was asked for is open here. */
+function e2eKeyChangeNow(): void {
+  if (!e2eKeyChangeWanted || e2eRoot.value !== e2eKeyChangeWanted || !e2eUnlocked.value || !e2eMarker.value) return;
+  e2eKeyChangeWanted = '';
+  e2eOpenPasswordChange('change');
+  pwSuggestKey.value = true;
+}
+watch([e2eUnlocked, e2eMarker], e2eKeyChangeNow);
+// Gone elsewhere instead of typing the password: not asked for any more.
+watch(e2eRoot, (root) => {
+  if (root !== e2eKeyChangeWanted) e2eKeyChangeWanted = '';
+});
+
 function e2eOpenPasswordChange(mode: 'change' | 'reset') {
+  pwSuggestKey.value = false;
   pwMode.value = mode;
   pwErr.value = null;
   showPwChange.value = true;
@@ -13222,19 +13673,56 @@ async function e2eSubmitPassword(payload: E2eChangePasswordPayload) {
 }
 
 /** One file, back where it was, under the same stored name. */
-async function e2eWriteBack(dir: string, name: string, bytes: ArrayBuffer): Promise<void> {
+async function e2eWriteBack(dir: string, name: string, bytes: ArrayBuffer, expect?: string): Promise<void> {
   const file = new File([bytes], name, { type: 'application/octet-stream' });
+  const only = expect ? { expect } : undefined;
   if (chunked.shouldChunk(file)) {
-    await chunked.uploadFile({ path: dir, file });
+    await chunked.uploadFile({ path: dir, file, commitQuery: only });
     return;
   }
-  await api.uploadMultipart(dir, [file]);
+  await api.uploadMultipart(dir, [file], undefined, only);
+}
+
+/** One file's key under the folder's new key; whether it is an encrypted file. */
+async function e2eRewrapRow(dir: string, row: FileNode, previous: CryptoKey, fmk: CryptoKey): Promise<{ encrypted: boolean; written: boolean }> {
+  /* wiring:e2 stream — a large file is re-wrapped from its header; its
+     body is re-sent unread instead of being held in memory. */
+  if ((row.size ?? 0) > E2E_MAX_FILE_BYTES) {
+    const done = await e2eFiles.rewrapLarge(row, previous, fmk);
+    return { encrypted: done, written: done };
+  }
+  const data = await api.fetchArrayBuffer(row.path, { fresh: true });
+  if (!hasMagic(data)) return { encrypted: false, written: false }; // never encrypted (a DAV write, a sidecar)
+  const out = await rewrapFileKey(data, previous, fmk);
+  if (out) await e2eWriteBack(dir, row.basename, out);
+  return { encrypted: true, written: !!out };
+}
+
+/** #630 - the files open for editing get the new key first, each with its
+ *  session (lib/coeditRekey). Answers how many could not be moved. */
+function e2eMoveSessions(root: string, previous: CryptoKey, fmk: CryptoKey, log: HeaderLog): Promise<number> {
+  const rowOf = async (path: string) => {
+    const dir = wireParentPath(path);
+    const row = ((await api.index(dir)).files ?? []).find((f) => f.path === path);
+    return { dir, row, sig: row ? `${row.size ?? 0}:${row.last_modified ?? 0}` : '' };
+  };
+  return moveSessions(api.coeditRekey, {
+    root,
+    previous,
+    fmk,
+    rewrap: async (path) => {
+      const was = await rowOf(path);
+      if (!was.row) return null;
+      if ((await e2eRewrapRow(was.dir, was.row, previous, fmk)).written) log.wrote(path, was.sig);
+      return log.of(path, (await rowOf(path)).sig);
+    },
+  });
 }
 
 /** The re-wrap pass: every encrypted file under `dir`, children first. A file
  *  already under the new key is skipped (rewrapFileKey answers null), so
  *  running it again after an interruption finishes the job. */
-async function e2eRekeyPass(dir: string, previous: CryptoKey, fmk: CryptoKey): Promise<void> {
+async function e2eRekeyPass(dir: string, previous: CryptoKey, fmk: CryptoKey, log: HeaderLog): Promise<void> {
   const prog = e2eRekeyProgress.value!;
   let res: ManagerResponse;
   try {
@@ -13246,21 +13734,13 @@ async function e2eRekeyPass(dir: string, previous: CryptoKey, fmk: CryptoKey): P
   for (const row of res.files ?? []) {
     if (row.basename === E2E_MARKER_NAME) continue;
     if (row.type === 'dir') {
-      await e2eRekeyPass(row.path, previous, fmk);
+      await e2eRekeyPass(row.path, previous, fmk, log);
       continue;
     }
     try {
-      /* wiring:e2 stream — a large file is re-wrapped from its header; its
-         body is re-sent unread instead of being held in memory. */
-      if ((row.size ?? 0) > E2E_MAX_FILE_BYTES) {
-        if (await e2eFiles.rewrapLarge(row, previous, fmk)) prog.done++;
-        continue;
-      }
-      const data = await api.fetchArrayBuffer(row.path);
-      if (!hasMagic(data)) continue; // never encrypted (a DAV write, a sidecar)
-      const out = await rewrapFileKey(data, previous, fmk);
-      if (out) await e2eWriteBack(dir, row.basename, out);
-      prog.done++;
+      const r = await e2eRewrapRow(dir, row, previous, fmk);
+      if (r.written) log.wrote(row.path, `${row.size ?? 0}:${row.last_modified ?? 0}`);
+      if (r.encrypted) prog.done++;
     } catch {
       prog.failed++;
     }
@@ -13278,8 +13758,17 @@ async function e2eRunRekey() {
   e2eRekeyErr.value = '';
   e2eRekeyProgress.value = { done: 0, failed: 0 };
   try {
-    await e2eRekeyPass(root, previous, fmk);
+    // Who has a file open saves it and joins again with the new key, before
+    // the files are gone through - and once more after, for a page that still
+    // had the old key and opened one meanwhile. In between the others are told:
+    // not earlier, or they could not save, and not later, or what they write
+    // with the old key could miss its turn.
+    const log = new HeaderLog();
+    await e2eMoveSessions(root, previous, fmk, log);
+    await realtime.e2e.rekeyed(root, previous);
+    await e2eRekeyPass(root, previous, fmk, log);
     const prog = e2eRekeyProgress.value;
+    prog.failed += await e2eMoveSessions(root, previous, fmk, log);
     if (prog.failed > 0) {
       e2eRekeyErr.value = t('e2e.password.rekey_partial', { n: prog.failed });
       return;
@@ -13434,7 +13923,7 @@ function closeRecoveryKey() {
       :paste-enabled="!!clipboard.mode"
       :can-go-up="canGoUp"
       :at-virtual-root="atVirtualRoot"
-      :can-write="canWriteHere"
+      :can-write="canWriteHere || offlineWritable"
       :locale="locale"
       :language-row="embedded && !accountSettingsHooks()?.language /* #275 - an embed's own Language row */"
       :narrow="isNarrow /* bag:b4 */"
@@ -13541,7 +14030,7 @@ function closeRecoveryKey() {
       :show-connections="connectionsEnabled"
       :show-my-shares="mySharesEnabled /* paylas:m1 — off unless the host has the page */"
       :show-identity-surfaces="identitySurfaces"
-      :can-write="canWriteHere && !atVirtualRoot && !trashActive"
+      :can-write="(canWriteHere || offlineWritable) && !atVirtualRoot && !trashActive"
       :locale="locale"
       :can-request-files="canWriteHere && !atVirtualRoot && !trashActive && !navView && !e2eActive /* surucu:d1; wiring:e2 — a visitor's upload would land in the clear */"
       :request-files-allowed="requestFilesHeld /* share.upload_links — not offered at all without it */"
@@ -13654,7 +14143,7 @@ function closeRecoveryKey() {
       :clipped="clippedPaths"
       :extra-filters="advFilters"
       :extra-filters-on-server="!searchRanLocally"
-      :can-write="canWriteHere && !trashActive"
+      :can-write="(canWriteHere || offlineWritable) && !trashActive"
       :can-paste="!!clipboard.mode"
       receives-uploads
       :selected="selection.selected.value"
@@ -13749,7 +14238,14 @@ function closeRecoveryKey() {
 
     <!-- #486 - no server: the rows are this computer's. -->
     <div v-if="offlineBanner" class="fe-coverage" role="status" data-testid="offline-banner">
-      <span class="fe-coverage__text">{{ t('offline.banner') }}</span>
+      <span class="fe-coverage__text">{{ offlineBannerText }}</span>
+      <button
+        v-if="offlineWork.pending.value.total > 0"
+        type="button"
+        class="fe-coverage__action"
+        data-testid="offline-waiting-open"
+        @click="showWaiting = true"
+      >{{ offlineWork.waiting.value > 0 ? t('offline.waiting', { count: offlineWork.waiting.value }) : t('offline.attention', { count: offlineWork.pending.value.total }) }}</button>
       <button
         type="button"
         class="fe-coverage__action"
@@ -13758,6 +14254,11 @@ function closeRecoveryKey() {
         :aria-busy="offlineAsking ? 'true' : undefined"
         @click="askServer"
       >{{ t('offline.retry') }}</button>
+    </div>
+    <!-- The server is back, and something came of it that has to be read. -->
+    <div v-else-if="offlineWork.problems.value.length > 0" class="fe-coverage" role="status" data-testid="offline-attention">
+      <span class="fe-coverage__text">{{ t('offline.attention', { count: offlineWork.problems.value.length }) }}</span>
+      <button type="button" class="fe-coverage__action" data-testid="offline-attention-open" @click="showWaiting = true">{{ t('offline.attention_show') }}</button>
     </div>
 
     <!-- The catalog does not cover all of this storage yet (a first sync, a
@@ -14590,6 +15091,17 @@ function closeRecoveryKey() {
       @created="onDocumentCreated"
       @error="emit('error', { message: $event.message, context: { op: 'newdoc' } })"
     />
+    <RulesModal
+      v-if="rulesFor !== null"
+      :open="rulesFor !== null"
+      :client="rulesApi"
+      :locale="locale"
+      :theme="themeMode"
+      :error-text="importError"
+      :start-at="rulesFor"
+      :lister="api"
+      @close="rulesFor = null"
+    />
     <ImportModal
       v-if="showImport"
       :open="showImport"
@@ -14653,7 +15165,7 @@ function closeRecoveryKey() {
          choosers start disagreeing about what a writable folder is. -->
     <DestinationPickerModal
       :open="showDestPicker"
-      :api="paneApi /* wiring:e2 vault — an open vault lists from its index */"
+      :api="offlineShown ? offlineApi : paneApi /* wiring:e2 vault — an open vault lists from its index */"
       :vault-roots="destPickerVaultRoots /* wiring:e2 vault */"
       :vault-from="destPickerVaultFrom /* wiring:e2 vault */"
       :locale="locale"
@@ -14742,6 +15254,7 @@ function closeRecoveryKey() {
       :open="showPwChange"
       :locale="locale"
       :mode="pwMode"
+      :suggest-key="pwSuggestKey /* #630 - asked for because access was taken away */"
       :needs-rekey="e2ePwNeedsRekey"
       :vault="e2eLevel === 'vault' /* wiring:e2 vault — never re-keyed */"
       :has-recovery="markerHasRecovery(e2eMarker)"
@@ -14773,7 +15286,7 @@ function closeRecoveryKey() {
       :error="e2eFiles.encryptError.value"
       :progress="e2eFiles.encryptProgress.value"
       :escrow-kid="e2eEscrowKid"
-      :can-purge="callerAdmin"
+      :can-purge="mayPurgeOriginal"
       :not-owner="!!e2eFiles.encryptTarget.value && !ownedByViewer(e2eFiles.encryptTarget.value)"
       :owner-name="e2eFiles.encryptTarget.value ? ownerNameOf(e2eFiles.encryptTarget.value) : ''"
       @close="e2eFiles.closeEncrypt()"
@@ -14870,17 +15383,28 @@ function closeRecoveryKey() {
         </button>
       </template>
     </Modal>
+    <OfflinePendingModal
+      :open="showWaiting"
+      :locale="locale"
+      :theme="themeMode"
+      :pending="offlineWork.pending.value"
+      @close="showWaiting = false"
+      @reveal="(i: OfflineWaiting) => void desktopSync?.reveal(i.path)"
+      @dismiss="dismissWaiting"
+    />
     <DeleteConfirmModal
       :open="showDelete"
       :locale="locale"
       :count="deleteCount"
       :permanent="trashMode || vaultDeleting /* wiring:e2 vault — a vault keeps no trash */"
+      :note="offlineShown ? t('offline.delete_note') : undefined"
       :busy="deleteBusy"
       :error="deleteError"
       @close="showDelete = false"
       @confirm="confirmDelete"
     />
     <PreviewModal
+      ref="previewModal"
       :open="showPreview"
       :locale="locale"
       :file="previewTarget"
@@ -14891,7 +15415,7 @@ function closeRecoveryKey() {
       :only-office-base="e2eActive || fxePreviewing || vaultPreviewing ? null : effectiveOnlyOfficeBase /* wiring:e2 — OO cannot open ciphertext */"
       :only-office-config-endpoint="effectiveOnlyOfficeConfigEndpoint"
       :can-configure="callerAdmin"
-      :new-tab-enabled="!e2eActive && !fxePreviewing && !vaultPreviewing /* wiring:e2 — the standalone route pulls raw bytes */"
+      :new-tab-enabled="!fxePreviewing && !vaultPreviewing /* wiring:e2 — a vault's file and a `.fxe` have no page of their own; a folder's file has, and its page asks for the password */"
       :save-text-endpoint="e2eActive || fxePreviewing || vaultPreviewing ? null : api.endpoints.saveText || null /* wiring:e2 — a plaintext save would be a leak */"
       :archive-list-endpoint="vaultPreviewing ? null : api.endpoints.archiveList || null /* wiring:e2 vault — the server cannot list a zip it cannot read */"
       :open-mode="previewMode"
@@ -14916,6 +15440,10 @@ function closeRecoveryKey() {
       :api-base="props.config.apiBase ?? ''"
       :drafts-endpoint="draftsEnabled ? api.draftsBase : null /* Drafts, issue #71 */"
       :app-viewer="previewAppViewer /* v4 — an app's own interface for this type */"
+      :text-e2e="previewTextE2e /* #630 - a text of an encrypted folder, edited here */"
+      :app-unlock="previewAppUnlock"
+      :refresh-copy="e2eRefreshCopy /* #630 - an encrypted file on screen has a new version */"
+      :invite="previewInvite /* #630 - ask who has it open elsewhere to edit it together */"
       :app-e2e="previewAppE2e /* 0.56 — an encrypted file handed to that app in the clear */"
       :in-office="previewInOffice /* 0.51 - a .csv in ONLYOFFICE */"
       :open-handlers="previewOpenHandlers /* #145 - what a video it cannot play may be opened with */"
@@ -15038,6 +15566,8 @@ function closeRecoveryKey() {
       :can-configure="callerAdmin"
       :perm="permTarget.perm || dirPerm"
       :sharing="permTargetSharing /* which of its sections the account may use (lib/sharingHeld) */"
+      :encrypted-folder="permE2eRoot ? wireBasename(permE2eRoot) : undefined"
+      @change-key="e2eChangeKeyOf(permE2eRoot)"
       @close="showPerm = false; permInitialTab = undefined"
     />
 
@@ -15133,7 +15663,7 @@ function closeRecoveryKey() {
       :locale="locale"
       :files="files"
       :view-mode="viewMode"
-      :can-write="canWriteHere && !atVirtualRoot && !trashActive"
+      :can-write="(canWriteHere || offlineWritable) && !atVirtualRoot && !trashActive"
       :can-go-up="canGoUp"
       :global-search="paletteGlobalSearch"
       :hit-can="paletteHitCan /* #47 */"
@@ -15271,6 +15801,8 @@ function closeRecoveryKey() {
       :drawio-url="effectiveDrawioUrl"
       :pdf-worker-url="props.config.pdfWorkerUrl || null"
       :viewer-base-url="effectiveViewerBaseUrl"
+      :api="api /* #630 - it follows the file's new versions */"
+      :refresh-copy="e2eRefreshCopy"
       :open-handlers="quickLookOpenHandlers /* #145 - a video it cannot play offers these too */"
       @close="quickLookOpen = false"
       @nav="quickLookNav"

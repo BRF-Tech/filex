@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
@@ -72,22 +73,39 @@ func RecomputeFolderSizes(ctx context.Context, store db.Store, storageID int64) 
 		walk(r)
 	}
 
+	var changed []int64
 	for id, sz := range sizes {
-		if byID[id].Size != sz {
-			if err := store.SetNodeSize(ctx, id, sz); err != nil {
-				return err
-			}
+		if byID[id].Size != sz || !sameTime(byID[id].Mtime, mtimes[id]) {
+			changed = append(changed, id)
 		}
 	}
-	for id, m := range mtimes {
-		if !sameTime(byID[id].Mtime, m) {
-			if err := store.SetNodeMtime(ctx, id, m); err != nil {
-				return err
+	// A commit for so many folders, not one for each: a job that writes in
+	// thousands of them has them all counted again every few seconds.
+	for some := range slices.Chunk(changed, aggregateWrites) {
+		if err := store.WithTx(ctx, func(ctx context.Context) error {
+			for _, id := range some {
+				if byID[id].Size != sizes[id] {
+					if err := store.SetNodeSize(ctx, id, sizes[id]); err != nil {
+						return err
+					}
+				}
+				if !sameTime(byID[id].Mtime, mtimes[id]) {
+					if err := store.SetNodeMtime(ctx, id, mtimes[id]); err != nil {
+						return err
+					}
+				}
 			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
 }
+
+// aggregateWrites is how many folders one transaction updates: others wait
+// for the connection meanwhile (SQLite).
+const aggregateWrites = 200
 
 // maxTime returns the later of two nullable times (nil = unknown, loses).
 func maxTime(a, b *time.Time) *time.Time {

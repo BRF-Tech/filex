@@ -149,8 +149,15 @@ func TestCleanShareRel_BackslashIsANameOffWindows(t *testing.T) {
 		return
 	}
 	assert.Equal(t, `docs\a\b.txt`, got)
-	_, ok = cleanShareRel(`../x`)
-	assert.False(t, ok)
+	for _, rel := range []string{`../x`, `a/../../x`, `a\..\..\x`, `.versions/x`, `.versions\x`} {
+		_, ok = cleanShareRel(rel)
+		assert.False(t, ok, rel)
+	}
+	// Names of dots alone are refused for a new file and open where they are.
+	for _, rel := range []string{`...`, `.. .`, `docs/.../a.txt`} {
+		_, ok = cleanShareRel(rel)
+		assert.True(t, ok, rel)
+	}
 }
 
 // The job's text names what it left out, at most five, and counts the rest.

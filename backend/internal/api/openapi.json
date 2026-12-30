@@ -83,6 +83,10 @@
       "name": "Server"
     },
     {
+      "name": "Rules",
+      "description": "What happens to files by itself (docs/RULES.md)."
+    },
+    {
       "name": "Import"
     },
     {
@@ -1216,6 +1220,305 @@
           "url": "https://github.com/BRF-Tech/filex/blob/main/docs/MCP.md"
         },
         "x-filex-token-scope": "read"
+      }
+    },
+    "/api/ai/rules": {
+      "get": {
+        "operationId": "aiRulesList",
+        "summary": "List your rules",
+        "description": "Runs the explorer's own handler for the token's user (handlers/ai_doors_rules.go) and answers with that handler's status and body; the REST twin of an MCP tool, asking the tool's scope.",
+        "tags": [
+          "Agents (/api/ai)"
+        ],
+        "responses": {
+          "200": {
+            "description": "The rules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Rule"
+                      }
+                    },
+                    "allowed": {
+                      "type": "boolean",
+                      "description": "Rules run on this server."
+                    },
+                    "limits": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      },
+      "post": {
+        "operationId": "aiRuleSave",
+        "summary": "Make or change a rule",
+        "description": "Runs the explorer's own handler for the token's user (handlers/ai_doors_rules.go) and answers with that handler's status and body; the REST twin of an MCP tool, asking the tool's scope. A rule that puts files in the trash also needs the key's `delete`, and does not run until an administrator approves it.",
+        "tags": [
+          "Agents (/api/ai)"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "description": "Change this rule; without it a new one is made."
+                  },
+                  "rule": {
+                    "$ref": "#/components/schemas/RuleInput"
+                  }
+                },
+                "required": [
+                  "rule"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "$ref": "#/components/schemas/Rule"
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/ai/rules/preview": {
+      "post": {
+        "operationId": "aiRulePreview",
+        "summary": "What a rule would do",
+        "description": "Runs the explorer's own handler for the token's user (handlers/ai_doors_rules.go) and answers with that handler's status and body; the REST twin of an MCP tool, asking the tool's scope.",
+        "tags": [
+          "Agents (/api/ai)"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rule": {
+                    "$ref": "#/components/schemas/RuleInput"
+                  }
+                },
+                "required": [
+                  "rule"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The files.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/ai/rules/{id}/runs": {
+      "get": {
+        "operationId": "aiRuleRuns",
+        "summary": "What a rule did",
+        "description": "Runs the explorer's own handler for the token's user (handlers/ai_doors_rules.go) and answers with that handler's status and body; the REST twin of an MCP tool, asking the tool's scope.",
+        "tags": [
+          "Agents (/api/ai)"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleRuns"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/ai/rules/{id}/state": {
+      "post": {
+        "operationId": "aiRuleState",
+        "summary": "Switch a rule on or off, or run it now",
+        "description": "Runs the explorer's own handler for the token's user (handlers/ai_doors_rules.go) and answers with that handler's status and body; the REST twin of an MCP tool, asking the tool's scope. A rule that puts files in the trash also needs the key's `delete`, and does not run until an administrator approves it.",
+        "tags": [
+          "Agents (/api/ai)"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "enable",
+                      "pause",
+                      "run"
+                    ]
+                  }
+                },
+                "required": [
+                  "state"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "$ref": "#/components/schemas/Rule"
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/ai/rules/{id}/delete": {
+      "post": {
+        "operationId": "aiRuleDelete",
+        "summary": "Delete a rule",
+        "description": "Runs the explorer's own handler for the token's user (handlers/ai_doors_rules.go) and answers with that handler's status and body; the REST twin of an MCP tool, asking the tool's scope.",
+        "tags": [
+          "Agents (/api/ai)"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
       }
     },
     "/api/ai/share/request": {
@@ -3109,6 +3412,1164 @@
         "x-filex-token-permission": "comments:write"
       }
     },
+    "/api/files/coedit/status": {
+      "get": {
+        "operationId": "coeditStatus",
+        "summary": "Who has a file open for editing together",
+        "tags": [
+          "Files"
+        ],
+        "description": "In filex's text editor or in an app's. `unsaved` without `active`: the members left before their work was saved, and the next one who joins finds it.",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "The file.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What is known of the file's session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "app": {
+                      "type": "string"
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "user": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "can_edit": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "unsaved": {
+                      "type": "boolean"
+                    },
+                    "saved_at": {
+                      "type": "integer",
+                      "description": "Milliseconds since 1970."
+                    },
+                    "saved_by": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        }
+      }
+    },
+    "/api/files/coedit/join": {
+      "post": {
+        "operationId": "coeditJoin",
+        "summary": "Join the editing of a text",
+        "tags": [
+          "Files"
+        ],
+        "description": "Starts the file's session or enters the one there is. Somebody who may only read the file watches (`me.can_edit: false`). The live side is a WebSocket at `socket.url` with `socket.ticket`; the entries are sealed with the session's key.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The file.",
+                    "example": "docs://notes/plan.md"
+                  },
+                  "e2e": {
+                    "type": "boolean",
+                    "description": "The page has the key of the encrypted folder the file is in."
+                  },
+                  "lock": {
+                    "type": "boolean",
+                    "description": "Refuse a member who may change the file while another program has it open. filex's own text editor is always held to it."
+                  },
+                  "unsent": {
+                    "type": "object",
+                    "properties": {
+                      "count": {
+                        "type": "integer"
+                      }
+                    },
+                    "description": "How many changes of an earlier opening this browser still keeps; `unsent_words` answers it."
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The membership.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "session": {
+                      "type": "string"
+                    },
+                    "doc": {
+                      "type": "string"
+                    },
+                    "owner": {
+                      "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean"
+                    },
+                    "me": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "head": {
+                      "type": "integer"
+                    },
+                    "changes_head": {
+                      "type": "integer"
+                    },
+                    "saved_through": {
+                      "type": "integer"
+                    },
+                    "key_mode": {
+                      "type": "string",
+                      "description": "`server`, or `folder` in an encrypted folder."
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "sealed_key": {
+                      "type": "string"
+                    },
+                    "token": {
+                      "type": "string"
+                    },
+                    "socket": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "ticket": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "limits": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "unsent_words": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another program has the file open (`coedit_locked`, with `holder` and `since`), the session is not ready (`coedit_not_ready`), or it is full.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is over 5 MB (`coedit_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a text (`coedit_not_text`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        }
+      }
+    },
+    "/api/files/coedit/{sid}/append": {
+      "post": {
+        "operationId": "coeditAppend",
+        "summary": "Put a sealed change in the log",
+        "tags": [
+          "Files"
+        ],
+        "description": "It lands only when `base` is the head of the log.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client": {
+                    "type": "string",
+                    "description": "The member, as `join` answered it (`me.client`)."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The member's token, as `join` answered it."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "text"
+                    ]
+                  },
+                  "base": {
+                    "type": "integer",
+                    "description": "The head the change was made on."
+                  },
+                  "ctr": {
+                    "type": "integer",
+                    "description": "The member's own counter, one higher each time."
+                  },
+                  "ct": {
+                    "type": "string",
+                    "format": "byte",
+                    "description": "The sealed change."
+                  }
+                },
+                "required": [
+                  "client",
+                  "token",
+                  "kind",
+                  "base",
+                  "ctr",
+                  "ct"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Placed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "seq": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Somebody was first (`coedit_conflict`, with `head`): the change goes on top of theirs and is sent again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/coedit/{sid}/key": {
+      "post": {
+        "operationId": "coeditKey",
+        "summary": "Store the session's key, sealed with the folder key",
+        "tags": [
+          "Files"
+        ],
+        "description": "In an encrypted folder, once, by the member who started the session. The server cannot open it.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client": {
+                    "type": "string",
+                    "description": "The member, as `join` answered it (`me.client`)."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The member's token, as `join` answered it."
+                  },
+                  "sealed": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "client",
+                  "token",
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "stored": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/coedit/{sid}/ticket": {
+      "post": {
+        "operationId": "coeditTicket",
+        "summary": "A fresh ticket for the socket",
+        "tags": [
+          "Files"
+        ],
+        "description": "For a member whose connection was cut.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client": {
+                    "type": "string",
+                    "description": "The member, as `join` answered it (`me.client`)."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The member's token, as `join` answered it."
+                  }
+                },
+                "required": [
+                  "client",
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The address and the ticket, good for one connection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "ticket": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        }
+      }
+    },
+    "/api/files/coedit/{sid}/leave": {
+      "post": {
+        "operationId": "coeditLeave",
+        "summary": "Leave the session",
+        "tags": [
+          "Files"
+        ],
+        "description": "What was not saved stays for the next one who joins.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client": {
+                    "type": "string",
+                    "description": "The member, as `join` answered it (`me.client`)."
+                  },
+                  "token": {
+                    "type": "string",
+                    "description": "The member's token, as `join` answered it."
+                  }
+                },
+                "required": [
+                  "client",
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "left": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        }
+      }
+    },
+    "/api/files/coedit/{sid}/save": {
+      "put": {
+        "operationId": "coeditSave",
+        "summary": "Save the text the session holds",
+        "tags": [
+          "Files"
+        ],
+        "description": "The body is the text as the log up to `through` makes it. It names no path: it lands on the session's file, wherever that is by now. With `e2e=1` the body is ciphertext the page made.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client",
+            "in": "query",
+            "required": true,
+            "description": "The member, as `join` answered it (`me.client`).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The member's token, as `join` answered it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "through",
+            "in": "query",
+            "required": true,
+            "description": "The last entry of the log the text holds.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "e2e",
+            "in": "query",
+            "required": false,
+            "description": "`1`: the body is encrypted with the folder key.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved, or the file held it already. `conflict` names the file beside it the text went to, when the file was changed outside the session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "saved": {
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "modified": {
+                      "type": "integer"
+                    },
+                    "conflict": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The file already holds a later save (`coedit_save_order`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "The whole text.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/coedit/{sid}/blob/{name}": {
+      "put": {
+        "operationId": "coeditPutBlob",
+        "summary": "Store a sealed blob of the session",
+        "tags": [
+          "Files"
+        ],
+        "description": "Once per name. The bytes are sealed by the page; the server cannot read them.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The blob's name; `base` is the file as it was when the session began.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client",
+            "in": "query",
+            "required": true,
+            "description": "The member, as `join` answered it (`me.client`).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The member's token, as `join` answered it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "size": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than `limits.max_blob_bytes`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "description": "The sealed bytes.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        },
+        "x-filex-token-verb": "write"
+      },
+      "get": {
+        "operationId": "coeditGetBlob",
+        "summary": "Read a sealed blob of the session",
+        "tags": [
+          "Files"
+        ],
+        "description": "The bytes as they were stored.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The blob's name; `base` is the file as it was when the session began.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client",
+            "in": "query",
+            "required": true,
+            "description": "The member, as `join` answered it (`me.client`).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The member's token, as `join` answered it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sealed bytes.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        }
+      }
+    },
+    "/api/files/coedit/rekey": {
+      "get": {
+        "operationId": "coeditRekeyState",
+        "summary": "The sessions a change of an encrypted folder's key concerns",
+        "tags": [
+          "Files"
+        ],
+        "description": "For whoever may change the folder.",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "The encrypted folder.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sessions in the folder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        }
+      }
+    },
+    "/api/files/coedit/rekey/ask": {
+      "post": {
+        "operationId": "coeditRekeyAsk",
+        "summary": "Ask everybody in the folder to save",
+        "tags": [
+          "Files"
+        ],
+        "description": "Nobody joins until `until_ms`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The encrypted folder.",
+                    "example": "docs://notes/plan.md"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Asked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    },
+                    "until_ms": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/coedit/rekey/close": {
+      "post": {
+        "operationId": "coeditRekeyClose",
+        "summary": "End the sessions in the folder",
+        "tags": [
+          "Files"
+        ],
+        "description": "Every member is out and joins again with the new key. What is answered holds unsaved work and waits for its key.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The encrypted folder.",
+                    "example": "docs://notes/plan.md"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/coedit/rekey/{sid}/reseal": {
+      "post": {
+        "operationId": "coeditRekeyReseal",
+        "summary": "Put a session's key back, sealed with the new folder key",
+        "tags": [
+          "Files"
+        ],
+        "description": "`file` when the page rewrote the header of the file meanwhile, and nothing else.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "was": {
+                    "type": "string",
+                    "description": "The sealed key as it was."
+                  },
+                  "sealed": {
+                    "type": "string",
+                    "description": "The same key, sealed with the new folder key."
+                  },
+                  "file": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "`<size>:<last modified ms>` before and after."
+                  },
+                  "saved_to": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "description": "The same for the file beside it the saves go to."
+                  }
+                },
+                "required": [
+                  "was",
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "resealed": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The key was changed meanwhile (`coedit_key_changed`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/coedit/rekey/end": {
+      "post": {
+        "operationId": "coeditRekeyEnd",
+        "summary": "Let people join again",
+        "tags": [
+          "Files"
+        ],
+        "description": "After the key was changed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "The encrypted folder.",
+                    "example": "docs://notes/plan.md"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Open again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "ended": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/BACKEND.md#editing-a-text-together"
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
     "/api/files/conflict-copy": {
       "post": {
         "operationId": "tellConflictCopy",
@@ -3762,6 +5223,43 @@
         "operationId": "e2ePasswordChanged",
         "summary": "Kept for clients older than 0.54: answers and records nothing (the server records a password change itself)",
         "deprecated": true,
+        "tags": [
+          "Encryption"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write"
+      }
+    },
+    "/api/files/e2e/purge-original": {
+      "post": {
+        "operationId": "e2ePurgeOriginal",
+        "summary": "After one file is encrypted: delete its original for good, trash entry and versions, once the encrypted copy is verified",
         "tags": [
           "Encryption"
         ],
@@ -4833,7 +6331,7 @@
         },
         "responses": {
           "200": {
-            "description": "`{token, lease_seconds, renew_seconds, expires_at}`",
+            "description": "`{token, lease_seconds, renew_seconds, release_seconds, expires_at}`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10075,6 +11573,411 @@
         "x-filex-token-verb": "write"
       }
     },
+    "/api/files/rules": {
+      "get": {
+        "operationId": "rulesList",
+        "summary": "The person's rules",
+        "description": "What happens to files by itself. A person only: a session or the person's own API key without a `root:`, never an app's (`403`).",
+        "tags": [
+          "Rules"
+        ],
+        "responses": {
+          "200": {
+            "description": "The rules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Rule"
+                      }
+                    },
+                    "allowed": {
+                      "type": "boolean",
+                      "description": "Rules run on this server."
+                    },
+                    "limits": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      },
+      "post": {
+        "operationId": "rulesCreate",
+        "summary": "Make a rule",
+        "description": "It acts on files that arrive from now on, with the permission its owner has at that moment. A rule that puts files in the trash also needs the key's `delete`, and does not run until an administrator approves it. A person only: a session or the person's own API key without a `root:`, never an app's (`403`).",
+        "tags": [
+          "Rules"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "$ref": "#/components/schemas/Rule"
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/files/rules/preview": {
+      "post": {
+        "operationId": "rulesPreview",
+        "summary": "What a rule would do",
+        "description": "The files in the folder now that the rule fits; at most 200 are listed and all are counted. Changes nothing. A person only: a session or the person's own API key without a `root:`, never an app's (`403`).",
+        "tags": [
+          "Rules"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The files.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/files/rules/{id}": {
+      "put": {
+        "operationId": "rulesUpdate",
+        "summary": "Change a rule",
+        "description": "`409 CHANGED_MEANWHILE` when `revision` is not the current one. A change of what an approved rule deletes asks for the approval again. A rule that puts files in the trash also needs the key's `delete`, and does not run until an administrator approves it. A person only: a session or the person's own API key without a `root:`, never an app's (`403`).",
+        "tags": [
+          "Rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "$ref": "#/components/schemas/Rule"
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      },
+      "delete": {
+        "operationId": "rulesDelete",
+        "summary": "Delete a rule",
+        "description": "The files it dealt with stay. A person only: a session or the person's own API key without a `root:`, never an app's (`403`).",
+        "tags": [
+          "Rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/files/rules/{id}/enable": {
+      "post": {
+        "operationId": "rulesEnable",
+        "summary": "Switch a rule on",
+        "description": "It begins with what arrives from now on. `403 ADMIN_OFF` when an administrator switched it off. A rule that puts files in the trash also needs the key's `delete`, and does not run until an administrator approves it. A person only: a session or the person's own API key without a `root:`, never an app's (`403`).",
+        "tags": [
+          "Rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "$ref": "#/components/schemas/Rule"
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/files/rules/{id}/pause": {
+      "post": {
+        "operationId": "rulesPause",
+        "summary": "Switch a rule off",
+        "description": "Files it had not got to are left alone. A person only: a session or the person's own API key without a `root:`, never an app's (`403`).",
+        "tags": [
+          "Rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "$ref": "#/components/schemas/Rule"
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/files/rules/{id}/run": {
+      "post": {
+        "operationId": "rulesRun",
+        "summary": "Run a scheduled rule now",
+        "description": "`409 AWAITING_APPROVAL` for a rule that deletes and is not approved. A rule that puts files in the trash also needs the key's `delete`, and does not run until an administrator approves it. A person only: a session or the person's own API key without a `root:`, never an app's (`403`).",
+        "tags": [
+          "Rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "$ref": "#/components/schemas/Rule"
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "write",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
+    "/api/files/rules/{id}/runs": {
+      "get": {
+        "operationId": "rulesRuns",
+        "summary": "What a rule did",
+        "description": "A line per file, newest first, for 30 days. A person only: a session or the person's own API key without a `root:`, never an app's (`403`).",
+        "tags": [
+          "Rules"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleRuns"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-filex-token-verb": "read",
+        "externalDocs": {
+          "url": "https://github.com/BRF-Tech/filex/blob/main/docs/RULES.md#api"
+        }
+      }
+    },
     "/api/files/imports": {
       "get": {
         "operationId": "importsList",
@@ -12598,6 +14501,482 @@
         "required": [
           "entry"
         ]
+      },
+      "RuleInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "revision": {
+            "type": "integer",
+            "description": "Changing a rule: the revision that was read."
+          },
+          "trigger": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "arrive",
+                  "schedule"
+                ]
+              },
+              "folder": {
+                "type": "string",
+                "description": "A storage path, `<storage>://<path>` (the storage root is `<storage>://`).",
+                "example": "docs://Inbox"
+              },
+              "subfolders": {
+                "type": "boolean"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "hour",
+                  "day",
+                  "week"
+                ],
+                "description": "A schedule only."
+              },
+              "at": {
+                "type": "string",
+                "example": "03:00"
+              },
+              "weekday": {
+                "type": "integer",
+                "description": "1 = Monday to 7 = Sunday, a weekly schedule only."
+              },
+              "time_zone": {
+                "type": "string",
+                "example": "Europe/Istanbul"
+              }
+            },
+            "required": [
+              "type",
+              "folder"
+            ]
+          },
+          "conditions": {
+            "type": "object",
+            "description": "Every one that is given must hold; none = every file.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "A pattern for the whole name: `*` any run of characters, `?` one.",
+                "example": "invoice*"
+              },
+              "extensions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "min_size": {
+                "type": "integer"
+              },
+              "max_size": {
+                "type": "integer"
+              },
+              "older_than_days": {
+                "type": "integer",
+                "description": "A schedule only."
+              }
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "tag",
+                    "notify",
+                    "copy",
+                    "move",
+                    "trash"
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "personal",
+                          "team"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "kind"
+                    ]
+                  }
+                },
+                "folder": {
+                  "type": "string",
+                  "description": "A storage path, `<storage>://<path>` (the storage root is `<storage>://`).",
+                  "example": "docs://Inbox"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3
+          }
+        },
+        "required": [
+          "name",
+          "trigger",
+          "actions"
+        ]
+      },
+      "Rule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "trigger": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "arrive",
+                  "schedule"
+                ]
+              },
+              "folder": {
+                "type": "string",
+                "description": "A storage path, `<storage>://<path>` (the storage root is `<storage>://`).",
+                "example": "docs://Inbox"
+              },
+              "subfolders": {
+                "type": "boolean"
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "hour",
+                  "day",
+                  "week"
+                ],
+                "description": "A schedule only."
+              },
+              "at": {
+                "type": "string",
+                "example": "03:00"
+              },
+              "weekday": {
+                "type": "integer",
+                "description": "1 = Monday to 7 = Sunday, a weekly schedule only."
+              },
+              "time_zone": {
+                "type": "string",
+                "example": "Europe/Istanbul"
+              }
+            },
+            "required": [
+              "type",
+              "folder"
+            ]
+          },
+          "conditions": {
+            "type": "object",
+            "description": "Every one that is given must hold; none = every file.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "A pattern for the whole name: `*` any run of characters, `?` one.",
+                "example": "invoice*"
+              },
+              "extensions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "min_size": {
+                "type": "integer"
+              },
+              "max_size": {
+                "type": "integer"
+              },
+              "older_than_days": {
+                "type": "integer",
+                "description": "A schedule only."
+              }
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "tag",
+                    "notify",
+                    "copy",
+                    "move",
+                    "trash"
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "personal",
+                          "team"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "kind"
+                    ]
+                  }
+                },
+                "folder": {
+                  "type": "string",
+                  "description": "A storage path, `<storage>://<path>` (the storage root is `<storage>://`).",
+                  "example": "docs://Inbox"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off",
+              "paused",
+              "awaiting_approval",
+              "rejected"
+            ]
+          },
+          "paused": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "description": "The sentence for the code, in the reader's language."
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "deletes": {
+            "type": "boolean"
+          },
+          "approval": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "approved",
+                  "rejected"
+                ]
+              },
+              "asked_at": {
+                "type": "string"
+              },
+              "decided_by": {
+                "type": "string"
+              },
+              "decided_at": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          },
+          "runs": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "last_run": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "description": "The sentence for the code, in the reader's language."
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string"
+              }
+            }
+          },
+          "next_run": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          }
+        }
+      },
+      "RuleRuns": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "running",
+                    "done",
+                    "failed",
+                    "skipped"
+                  ]
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "dest": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "ended_at": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next": {
+            "type": "integer",
+            "description": "`before` of the next page; 0: no more."
+          }
+        }
+      },
+      "RulePreview": {
+        "type": "object",
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer"
+                },
+                "modified": {
+                  "type": "string"
+                },
+                "actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "dest": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "capped": {
+            "type": "boolean"
+          }
+        }
       },
       "AiPath": {
         "type": "object",

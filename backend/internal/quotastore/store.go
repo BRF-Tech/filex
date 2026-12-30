@@ -19,8 +19,8 @@
 // fires AFTER the row is already updated, so the previous size — the thing an
 // overwrite delta needs — is gone by then, and it deliberately imports no db
 // package. What every surface DOES share is the store: a node's bytes cannot
-// begin, change or stop existing without `CreateNode`, `UpdateNodeMeta` or
-// `HardDeleteNode`. Wrapping those three is therefore the one place that is
+// begin, change or stop existing without `CreateNode`, `UpdateNodeMeta`,
+// `HardDeleteNode` or `DeleteStorage`. Wrapping those is therefore the one place that is
 // both complete and future-proof — a write path added next month is counted
 // on the day it is written, with no line of its own.
 //
@@ -106,6 +106,8 @@ package quotastore
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -254,8 +256,6 @@ type Store struct {
 	db.Store
 	q       *quota.Service
 	metrics Metrics
-	// purging serialises HardDeleteNode per node (see there).
-	purging [64]sync.Mutex
 }
 
 // Unwrap is the store this one wraps (db.Innermost).
@@ -284,13 +284,11 @@ func (s *Store) add(ctx context.Context, userID, delta int64) {
 	if userID <= 0 || delta == 0 {
 		return
 	}
-	var err error
-	if delta > 0 {
-		err = s.q.AddUsage(ctx, userID, delta)
-	} else {
-		err = s.q.SubUsage(ctx, userID, -delta)
+	if t := tallyOf(ctx); t != nil {
+		t.add(userID, delta)
+		return
 	}
-	if err != nil {
+	if err := s.q.AddUsage(ctx, userID, delta); err != nil {
 		// Accounting must never fail a write that already landed — the bytes
 		// ARE on storage. Log loudly instead; `filex admin quota recompute`
 		// (and quota.Recompute) rebuild the truth from the node rows.
@@ -300,9 +298,7 @@ func (s *Store) add(ctx context.Context, userID, delta int64) {
 			slog.String("err", err.Error()))
 		return
 	}
-	if s.metrics != nil {
-		s.metrics.QuotaUsageDelta(userID, delta)
-	}
+	s.count(map[int64]int64{userID: delta})
 }
 
 // CreateNode stamps the acting identity onto the new row and counts its bytes.
@@ -351,7 +347,18 @@ func (s *Store) CreateNode(ctx context.Context, n *model.Node) (*model.Node, err
 // to run, on a path that has just finished moving the bytes themselves.
 func (s *Store) UpdateNodeMeta(ctx context.Context, id int64, size int64, mime, etag string, mtime time.Time) error {
 	before, _ := s.Store.GetNode(ctx, id)
-	if err := s.Store.UpdateNodeMeta(ctx, id, size, mime, etag, mtime); err != nil {
+	with := db.WithRowRead(ctx, before)
+	if actor := ptr(ActorFrom(ctx)); before != nil && before.Type == model.NodeTypeFile && !sameID(before.LastActorID, actor) {
+		with = db.WithNodeActor(with, actor)
+	}
+	err := s.Store.UpdateNodeMeta(with, id, size, mime, etag, mtime)
+	if _, named := db.NodeActor(with); err != nil && named {
+		// The name can be what is refused (an account deleted meanwhile), and
+		// what the file holds now is said without it.
+		slog.Warn("quota: node meta with its actor", slog.Int64("node", id), slog.String("err", err.Error()))
+		err = s.Store.UpdateNodeMeta(db.WithRowRead(ctx, before), id, size, mime, etag, mtime)
+	}
+	if err != nil {
 		return err
 	}
 	if before == nil || before.Type != model.NodeTypeFile {
@@ -359,11 +366,10 @@ func (s *Store) UpdateNodeMeta(ctx context.Context, id int64, size int64, mime, 
 	}
 	prevOwner := before.OwnerID
 	writer := OwnerFrom(ctx)
-	s.stampActor(ctx, before, ptr(ActorFrom(ctx)))
 
 	// No acting user — the storage scanner noticing the file changed on the
 	// backend. The owner is left alone and their total is corrected; the actor
-	// was already set to NULL just above, because a change that arrived from
+	// was set to NULL with the rest, because a change that arrived from
 	// outside filex has nobody to name.
 	if writer <= 0 {
 		if prevOwner != nil {
@@ -388,20 +394,6 @@ func (s *Store) UpdateNodeMeta(ctx context.Context, id int64, size int64, mime, 
 	}
 	s.add(ctx, writer, size)
 	return nil
-}
-
-// stampActor writes last_actor_id when it actually changes.
-//
-// `before` was already read by the caller, so the comparison is free and the
-// common case — the same person editing their own file twice — costs nothing.
-func (s *Store) stampActor(ctx context.Context, before *model.Node, actor *int64) {
-	if before == nil || sameID(before.LastActorID, actor) {
-		return
-	}
-	if err := s.Store.SetNodeActor(ctx, before.ID, actor); err != nil {
-		slog.Warn("quota: set node actor",
-			slog.Int64("node", before.ID), slog.String("err", err.Error()))
-	}
 }
 
 // MoveNode records who moved it. A move or a rename is the SAME file: the
@@ -479,7 +471,8 @@ func (s *Store) stampDeletedBy(ctx context.Context, id int64) {
 	}
 }
 
-// stampActorByID is stampActor for the paths that have no `before` row in hand.
+// stampActorByID writes last_actor_id for the paths that have no `before` row in
+// hand.
 //
 // ⚠ A system move does NOT blank the actor. internal/sync.repairStalePath
 // moves a row whose path drifted, and that is filex tidying its own catalogue,
@@ -504,27 +497,113 @@ func (s *Store) stampActorByID(ctx context.Context, id int64) {
 // paths on drivers that cannot preserve the bytes (WebDAV/ai_ops on a driver
 // with no Mover) — all of them genuine destruction.
 //
-// ⚠⚠ One purge of a row at a time. The release is "read the row, delete it,
-// subtract its size", and two purges of the same row that overlap both read
-// it before either deletes it — so both subtract, and the owner is billed back
-// for the bytes twice (v0.43.0, PR #47: three "empty trash" presses racing over
-// one trash; the sweeps are serialised now, but a single-item purge can still
-// meet a sweep on the same row). Serialised per node, the second purge reads
-// the row after the first has deleted it, finds nothing, and releases nothing.
+// ⚠⚠ Released by whoever really deletes the row, in the transaction that
+// deletes it (db.WithRowGone), with the owner and the size it had then. Two
+// purges of one row can overlap, and so can a purge and a scan that finds the
+// file gone; when each read the row first and subtracted afterwards, the owner
+// was billed back twice (v0.43.0, PR #47).
 func (s *Store) HardDeleteNode(ctx context.Context, id int64) error {
-	mu := &s.purging[uint64(id)%uint64(len(s.purging))]
-	mu.Lock()
-	defer mu.Unlock()
 	before, _ := s.Store.GetNode(ctx, id)
-	var owner *int64
-	if before != nil && before.Type == model.NodeTypeFile {
-		owner, _ = s.Store.GetNodeOwner(ctx, id)
-	}
-	if err := s.Store.HardDeleteNode(ctx, id); err != nil {
+	gone := map[int64]db.GoneRow{} // by row: the store below may do it again after a rollback
+	err := s.Store.HardDeleteNode(db.WithRowGone(db.WithRowRead(ctx, before), func(ctx context.Context, row db.GoneRow) error {
+		if row.Owner == nil || row.Type != model.NodeTypeFile || row.Size == 0 {
+			return nil
+		}
+		if t := tallyOf(ctx); t != nil {
+			t.add(*row.Owner, -row.Size)
+			return nil
+		}
+		gone[row.ID] = row
+		return s.q.SubUsage(ctx, *row.Owner, row.Size)
+	}), id)
+	if err != nil {
 		return err
 	}
-	if owner != nil && before != nil {
-		s.add(ctx, *owner, -before.Size)
+	freed := map[int64]int64{}
+	for _, row := range gone {
+		freed[*row.Owner] -= row.Size
 	}
+	s.count(freed)
 	return nil
+}
+
+// DeleteStorage gives every account back what it had on the storage. Its rows
+// go by the foreign keys, which say nothing to anybody, so they are counted
+// first, in the same transaction: cut short, the storage and the usage are
+// both as before.
+func (s *Store) DeleteStorage(ctx context.Context, id int64) error {
+	return s.WithTx(ctx, func(ctx context.Context) error {
+		owned, err := s.Store.LockOwnedBytes(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := s.Store.DeleteStorage(ctx, id); err != nil {
+			return err
+		}
+		for user, bytes := range owned {
+			s.add(ctx, user, -bytes)
+		}
+		return nil
+	})
+}
+
+// tally is what a transaction owes each account, written just before it
+// commits.
+//
+// ⚠ Not on the way: an account's row stays locked until the commit, and a scan
+// that holds one while it waits for a file's row meets the purge that holds
+// that file and waits for the account. So every transaction takes the files
+// first and the accounts last, these in one order.
+type tally struct {
+	mu   sync.Mutex
+	owed map[int64]int64
+}
+
+type tallyKey struct{}
+
+func tallyOf(ctx context.Context) *tally {
+	t, _ := ctx.Value(tallyKey{}).(*tally)
+	return t
+}
+
+func (t *tally) add(userID, delta int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.owed[userID] += delta
+}
+
+// WithTx runs fn in one transaction, with the usage it moves.
+func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	if db.InAnyTx(ctx) {
+		return s.Store.WithTx(ctx, fn)
+	}
+	t := &tally{owed: map[int64]int64{}}
+	err := s.Store.WithTx(ctx, func(ctx context.Context) error {
+		if err := fn(context.WithValue(ctx, tallyKey{}, t)); err != nil {
+			return err
+		}
+		for _, id := range slices.Sorted(maps.Keys(t.owed)) {
+			if err := s.q.AddUsage(ctx, id, t.owed[id]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.count(t.owed)
+	return nil
+}
+
+// count reports usage that has moved.
+func (s *Store) count(moved map[int64]int64) {
+	if s.metrics == nil {
+		return
+	}
+	for id, delta := range moved {
+		if delta != 0 {
+			s.metrics.QuotaUsageDelta(id, delta)
+		}
+	}
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/tenantstore"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
+	"github.com/brf-tech/filex/backend/internal/testutil/wasmfixture"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/wire"
 )
 
@@ -48,7 +49,7 @@ func newTenantWorld(t *testing.T, multi bool) *tenantWorld {
 	t.Helper()
 	ctx := context.Background()
 	_, raw := dbtest.NewTestDB(t)
-	reg, err := New(Options{Store: tenantstore.New(raw), Dir: filepath.Join(t.TempDir(), "app-plugins"),
+	reg, err := New(Options{CacheDir: wasmfixture.CacheDir(t), Store: tenantstore.New(raw), Dir: filepath.Join(t.TempDir(), "app-plugins"),
 		SecretKey: "0123456789abcdef0123456789abcdef"})
 	require.NoError(t, err)
 	t.Cleanup(func() { reg.Close(context.Background()) })

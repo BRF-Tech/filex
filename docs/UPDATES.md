@@ -60,10 +60,11 @@ the exact commands for your install.
 | `FILEX_UPDATE_WINDOW` | - | Daily maintenance window for automatic upgrades, e.g. `03:00-05:00` (server local time). Empty = any time. |
 | `FILEX_UPDATE_INTERVAL` | `24h` | Time between checks. Values under `1h` are raised to `1h`. |
 | `FILEX_UPDATE_PRE_COMMAND` | - | Shell command run right before a self-upgrade (database dump for external engines). A non-zero exit **aborts** the upgrade. |
+| `FILEX_UPDATE_KEEP_BACKUPS` | `0` | How many copies of the binary (`filex.bak-<version>`) stay beside it after a self-upgrade. `0` keeps them all. See [How many copies are kept](#how-many-copies-are-kept). |
 | `FILEX_INSTALL_MODE` | auto-detected | `binary`, `docker` or `package` - or the package manager by name: `homebrew`, `winget`, `snap` - when the detection is wrong for your setup. See [Package-manager installs](#package-manager-installs). |
 
 The periodic-check settings also exist in `config.yaml` under `update:`
-(`enabled`, `policy`, `channel`, `manifest_url`, `window`, `interval`).
+(`enabled`, `policy`, `channel`, `manifest_url`, `window`, `interval`), and so does `keep_backups`.
 `AUTO_UPGRADE`, `FILEX_UPDATE_PRE_COMMAND` and `FILEX_INSTALL_MODE` are read from
 the environment only.
 
@@ -249,7 +250,9 @@ back on, the data directory is served by a plain binary, filex reaches `1.0`.
    replaced; the next update removes that file. A `filex.exe` older than 0.74.3
    stops here with "Access is denied" and changes nothing: replace it by hand
    once, with the program stopped.
-7. Restart via systemd if that is what is supervising; otherwise report
+7. Delete the oldest of those copies, if you
+   [set how many to keep](#how-many-copies-are-kept).
+8. Restart via systemd if that is what is supervising; otherwise report
    "restart required" and keep serving with the old process until you do.
 
 Everything before step 6 is undone by doing nothing.
@@ -259,6 +262,28 @@ Everything before step 6 is undone by doing nothing.
 > that do exist (`filex migrate down`, one at a time) are destructive by
 > definition - `00038`'s drops the columns it added, with whatever was written
 > into them. For anything that already migrated, the backup *is* the rollback.
+
+### How many copies are kept
+
+Every self-upgrade, by the server or with `filex self-update`, leaves the binary
+it replaced as `filex.bak-<version>` (`filex.exe.bak-<version>` on Windows). By
+default they all stay. `FILEX_UPDATE_KEEP_BACKUPS=3`, or `keep_backups: 3` under
+`update:` in `config.yaml`, keeps the three newest:
+
+- Older copies are deleted **only after an upgrade that succeeded**: the new
+  binary was verified, answered `--version` and is in place. An upgrade that fails
+  deletes nothing, and neither does one that could not make its own copy.
+- **The version that was just replaced always stays**, so there is one to go back
+  to whatever the number says. `0`, a negative number and anything that is not a
+  number keep them all.
+- The newest are the ones made last, not the ones with the highest version.
+- Only files with exactly that name are deleted: the binary's own name, `.bak-`
+  and a release's version. `filex.bak-0.7.5-mine` is yours, and so are links,
+  folders, database snapshots and everything else in the folder.
+  `filex.exe.old-<version>` on Windows is handled as before (step 6).
+
+The setting does not apply to containers and package-manager installs, which
+filex does not upgrade.
 
 ### Rolling back
 

@@ -10,6 +10,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/search"
 	"github.com/brf-tech/filex/backend/internal/share"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -151,8 +152,13 @@ func (h *ShareX) Upload(w http.ResponseWriter, r *http.Request) {
 	// Streamed, not buffered: a screen recording is a capture too, and above the
 	// chunk threshold WriteStream stages it so this reply does not wait on the
 	// backend write.
-	if _, err := h.ops.WriteStream(r.Context(), dest, f, fh.Size); err != nil {
-		if writeE2ERefusal(w, r, err) {
+	declared, err := declaredBody(r)
+	if err != nil {
+		refuseChecksum(w, r, http.StatusUnprocessableEntity, err)
+		return
+	}
+	if _, err := h.ops.WriteStream(filesum.WithDeclared(r.Context(), declared), dest, f, fh.Size); err != nil {
+		if writeE2ERefusal(w, r, err) || refuseChecksum(w, r, http.StatusUnprocessableEntity, err) {
 			return
 		}
 		writeAIError(w, err)

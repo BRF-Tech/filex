@@ -128,7 +128,7 @@ export type NotificationDestination =
   | { kind: 'none' };
 
 /** The settings dialog's panes, as an address names them (`?settings=devices`). */
-export const SETTINGS_PANES = ['profile', 'preferences', 'notifications', 'security', 'devices', 'uploaders', 'import', 'ai'] as const;
+export const SETTINGS_PANES = ['profile', 'preferences', 'notifications', 'security', 'devices', 'uploaders', 'import', 'rules', 'ai'] as const;
 export type SettingsPane = (typeof SETTINGS_PANES)[number];
 
 /** The person's API keys: a screen of the explorer, not a pane of the dialog. */

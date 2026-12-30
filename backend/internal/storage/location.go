@@ -25,7 +25,7 @@ import (
 // storageKeys are the config keys that belong to the storage rather than to
 // its driver: Init reads none of them, so none can say where it points.
 func storageKeys() map[string]bool {
-	keys := map[string]bool{PublicActiveContentKey: true}
+	keys := map[string]bool{PublicActiveContentKey: true, ProtocolVersionsKey: true}
 	for _, f := range append(ScanFields(), LazyFields()...) {
 		keys[f.Key] = true
 	}

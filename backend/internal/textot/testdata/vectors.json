@@ -1,0 +1,472 @@
+{
+ "note": "Shared by backend/internal/textot and packages/core/src/lib/textOt.ts (web/tests/lib/textOt.test.ts). A place and a count are Unicode code points.",
+ "length": [
+  [
+   "",
+   0
+  ],
+  [
+   "abc",
+   3
+  ],
+  [
+   "\ud83d\ude00",
+   1
+  ],
+  [
+   "e\u0301",
+   2
+  ],
+  [
+   "\ud83d\udc69\u200d\ud83d\udc67",
+   3
+  ],
+  [
+   "a\r\nb",
+   4
+  ],
+  [
+   "\u015fi\u0307",
+   3
+  ],
+  [
+   "\ufeffa",
+   2
+  ]
+ ],
+ "apply": [
+  {
+   "name": "empty",
+   "op": [],
+   "text": "",
+   "want": ""
+  },
+  {
+   "name": "first words",
+   "op": [
+    "a"
+   ],
+   "text": "",
+   "want": "a"
+  },
+  {
+   "name": "after an emoji",
+   "op": [
+    1,
+    "x",
+    1
+   ],
+   "text": "\ud83d\ude00b",
+   "want": "\ud83d\ude00xb"
+  },
+  {
+   "name": "an emoji taken out",
+   "op": [
+    1,
+    -1,
+    1
+   ],
+   "text": "a\ud83d\ude00b",
+   "want": "ab"
+  },
+  {
+   "name": "between a letter and its accent",
+   "op": [
+    1,
+    "x",
+    1
+   ],
+   "text": "e\u0301",
+   "want": "ex\u0301"
+  },
+  {
+   "name": "one line end of two characters becomes one",
+   "op": [
+    1,
+    -1,
+    2
+   ],
+   "text": "a\r\nb",
+   "want": "a\nb"
+  },
+  {
+   "name": "inside a family",
+   "op": [
+    2,
+    -1
+   ],
+   "text": "\ud83d\udc69\u200d\ud83d\udc67",
+   "want": "\ud83d\udc69\u200d"
+  }
+ ],
+ "misfit": [
+  {
+   "op": [],
+   "text": "a"
+  },
+  {
+   "op": [
+    1
+   ],
+   "text": ""
+  },
+  {
+   "op": [
+    1
+   ],
+   "text": "ab"
+  },
+  {
+   "op": [
+    -3
+   ],
+   "text": "ab"
+  },
+  {
+   "op": [
+    "x"
+   ],
+   "text": "a"
+  },
+  {
+   "op": [
+    2
+   ],
+   "text": "\ud83d\ude00"
+  }
+ ],
+ "parse": [
+  {
+   "json": "[5]",
+   "want": [
+    5
+   ]
+  },
+  {
+   "json": "[]",
+   "want": []
+  },
+  {
+   "json": "[5.0]",
+   "want": [
+    5
+   ]
+  },
+  {
+   "json": "[1e2]",
+   "want": [
+    100
+   ]
+  },
+  {
+   "json": "[2,3]",
+   "want": [
+    5
+   ]
+  },
+  {
+   "json": "[-2,\"a\",-3,\"b\",1]",
+   "want": [
+    "ab",
+    -5,
+    1
+   ]
+  },
+  {
+   "json": "[\"\\ud83d\\ude00\"]",
+   "want": [
+    "\ud83d\ude00"
+   ]
+  },
+  {
+   "json": "[\"\\\\ud800\"]",
+   "want": [
+    "\\ud800"
+   ]
+  },
+  {
+   "json": "[\"<&>\"]",
+   "want": [
+    "<&>"
+   ]
+  }
+ ],
+ "refuse": [
+  "null",
+  "{}",
+  "5",
+  "\"a\"",
+  "[0]",
+  "[-0]",
+  "[\"\"]",
+  "[1.5]",
+  "[null]",
+  "[true]",
+  "[[1]]",
+  "[9007199254740992]",
+  "[9007199254740991,1]",
+  "[\"\\ud83d\"]",
+  "[\"\\ude00\"]",
+  "[\"\\ude00\\ud83d\"]",
+  "[\"\\ud83dx\"]",
+  "[\"\\ud83d\\u0041\"]"
+ ],
+ "transform": [
+  {
+   "name": "both put in at one place: the first in the log stands first",
+   "a": [
+    "A",
+    2
+   ],
+   "b": [
+    "B",
+    2
+   ],
+   "a2": [
+    "A",
+    3
+   ],
+   "b2": [
+    1,
+    "B",
+    2
+   ]
+  },
+  {
+   "name": "both take the same out",
+   "a": [
+    -2,
+    1
+   ],
+   "b": [
+    -2,
+    1
+   ],
+   "a2": [
+    1
+   ],
+   "b2": [
+    1
+   ]
+  },
+  {
+   "name": "overlapping",
+   "a": [
+    1,
+    -3,
+    1
+   ],
+   "b": [
+    2,
+    -3
+   ],
+   "a2": [
+    1,
+    -1
+   ],
+   "b2": [
+    1,
+    -1
+   ]
+  },
+  {
+   "name": "put in inside what the other takes out",
+   "a": [
+    1,
+    -3,
+    1
+   ],
+   "b": [
+    2,
+    "x",
+    3
+   ],
+   "a2": [
+    1,
+    -1,
+    1,
+    -2,
+    1
+   ],
+   "b2": [
+    1,
+    "x",
+    1
+   ]
+  },
+  {
+   "name": "an emoji counts one",
+   "a": [
+    1,
+    "\ud83d\ude00",
+    1
+   ],
+   "b": [
+    2,
+    "z"
+   ],
+   "a2": [
+    1,
+    "\ud83d\ude00",
+    2
+   ],
+   "b2": [
+    3,
+    "z"
+   ]
+  },
+  {
+   "name": "both replace the same",
+   "a": [
+    "A",
+    -1
+   ],
+   "b": [
+    "B",
+    -1
+   ],
+   "a2": [
+    "A",
+    1
+   ],
+   "b2": [
+    1,
+    "B"
+   ]
+  }
+ ],
+ "compose": [
+  {
+   "name": "typed and taken back",
+   "a": [
+    1,
+    "xy",
+    1
+   ],
+   "b": [
+    1,
+    -2,
+    1
+   ],
+   "want": [
+    2
+   ]
+  },
+  {
+   "name": "typed on",
+   "a": [
+    1,
+    "x",
+    1
+   ],
+   "b": [
+    2,
+    "y",
+    1
+   ],
+   "want": [
+    1,
+    "xy",
+    1
+   ]
+  },
+  {
+   "name": "half of what was put in",
+   "a": [
+    "a\ud83d\ude00b"
+   ],
+   "b": [
+    1,
+    -1,
+    1
+   ],
+   "want": [
+    "ab"
+   ]
+  },
+  {
+   "name": "replaced twice",
+   "a": [
+    "x",
+    -1,
+    1
+   ],
+   "b": [
+    1,
+    "y",
+    -1
+   ],
+   "want": [
+    "xy",
+    -2
+   ]
+  }
+ ],
+ "misfits": [
+  {
+   "a": [
+    1
+   ],
+   "b": [
+    2
+   ]
+  },
+  {
+   "a": [
+    2
+   ],
+   "b": [
+    1
+   ]
+  },
+  {
+   "a": [],
+   "b": [
+    -1
+   ]
+  }
+ ],
+ "change": [
+  {
+   "n": 5,
+   "at": 1,
+   "del": 2,
+   "ins": "x",
+   "want": [
+    1,
+    "x",
+    -2,
+    2
+   ]
+  },
+  {
+   "n": 0,
+   "at": 0,
+   "del": 0,
+   "ins": "",
+   "want": []
+  },
+  {
+   "n": 3,
+   "at": 3,
+   "del": 0,
+   "ins": "x",
+   "want": [
+    3,
+    "x"
+   ]
+  }
+ ],
+ "random": {
+  "seed": 630,
+  "rounds": 5000,
+  "every": 1000,
+  "sha256": [
+   "be7a9395cac294c57b7ed7e5811cbe705c9193c387dfc4274b06e16cebb2ac25",
+   "adc68f52096c17180a30196e32b1134e4d07e5841bb9932f0a2ce3802e8026e5",
+   "1e43b1f247ef23a0e03213e2729418891d0e48526f619a6a3e3f5d2845ae4a7b",
+   "c06beb4dae4a0a1a092484c722baeb32070dc159824838247b593907dc99c1e0",
+   "14f8a49bc294c13b8d96651e751cb5ef91a85b97134e7809c8cde63b044d55cb"
+  ]
+ }
+}

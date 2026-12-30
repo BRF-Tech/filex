@@ -268,6 +268,9 @@ const GLYPHS: Record<string, string> = {
     '<circle cx="5.5" cy="12" r="1.2" fill="currentColor" stroke="none"/>' +
     '<circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>' +
     '<circle cx="18.5" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
+  /* One box leading to another: this, then that. */
+  rules:
+    '<rect x="3.5" y="4" width="7" height="6.5" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="6.5" rx="1.4"/><path d="M7 10.5v4.2a2 2 0 0 0 2 2h4.5"/>',
   /* A cloud with an arrow out of it, down to here. */
   'import-cloud':
     '<path d="M7.2 15.5a4.3 4.3 0 0 1-.4-8.5 5.6 5.6 0 0 1 10.8 1.3 3.7 3.7 0 0 1 .2 7.2"/><path d="M12 11v9.5"/><path d="M8.8 17.4l3.2 3.2 3.2-3.2"/>',

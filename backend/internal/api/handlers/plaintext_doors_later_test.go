@@ -15,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/share"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 // makeEncrypted puts a key file into alpha://<dir>, as the explorer does when
@@ -131,7 +132,7 @@ func TestPlaintextDoors_AnAppsResultInAFolderEncryptedMeanwhile(t *testing.T) {
 	assert.Equal(t, map[string]string{"a.txt": "as it was"}, besideTheKey(t, f, "Docs"))
 
 	// What the browser encrypted for the app goes in, whole.
-	const sealed = "filexe2e\x01sealed"
+	sealed := sealedtest.File("one", 40)
 	require.NoError(t, apps.CommitVersion(ctx, f.StA.ID, "Docs/a.txt", strings.NewReader(sealed), int64(len(sealed)), &f.UserA))
 	assert.Equal(t, map[string]string{"a.txt": sealed}, besideTheKey(t, f, "Docs"))
 }

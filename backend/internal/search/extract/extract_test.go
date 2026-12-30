@@ -13,6 +13,8 @@ import (
 // ---------- registry / allowlist ----------
 
 func TestFor_Allowlist(t *testing.T) {
+	// A machine with tesseract has an extractor for pictures too (ocr_test.go).
+	t.Setenv("FILEX_TESSERACT_BIN", "no-tesseract-here")
 	cases := []struct {
 		name string
 		mime string

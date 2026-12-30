@@ -171,13 +171,40 @@ func (h *AppPlugins) asideEnv(ctx context.Context, storageID int64, drv storage.
 	}, true
 }
 
+// uiSaver is whose save uiSaveAside writes: an app's interface, or the text
+// editor's session (coedit_text.go).
+type uiSaver struct {
+	// kindOK holds the new file to the kinds the saver writes; the answer is
+	// written when it does not. nil: any.
+	kindOK func(target, mime string) bool
+	// saved is told where the save went, once it is there.
+	saved func(target string, size int64)
+}
+
+// aside is app p's uiSaver for a save in view v over rel.
+func (h *AppPlugins) aside(w http.ResponseWriter, r *http.Request, p *wasmplugin.Installed, v *wire.View, drv storage.Driver, storageID int64, rel string, conflict bool) uiSaver {
+	how := "beside"
+	if conflict {
+		how = "conflict"
+	}
+	return uiSaver{
+		kindOK: func(target, mime string) bool { return viewSaves(w, r, v, target, mime) },
+		saved: func(target string, size int64) {
+			h.auditUISave(r, p, storageID, target, size, how)
+			// Editing together: the session's saves go there from now on,
+			// whoever of its members saves.
+			h.coeditSaved(r, p, drv, storageID, rel, target)
+		},
+	}
+}
+
 // uiSaveAside writes an app's save beside `from` - the opened file rel, or
 // the file beside it an editing session's saves already go to - for the
 // person uid: a conflict copy when conflict is set, else the file in the
 // app's format beside it. The answer says where it went: `name`, and
 // `conflict` (the copy's name) for a conflict copy, `beside: true` for a save
 // in another format.
-func (h *AppPlugins) uiSaveAside(w http.ResponseWriter, r *http.Request, p *wasmplugin.Installed, v *wire.View, st *model.Storage, drv storage.Driver,
+func (h *AppPlugins) uiSaveAside(w http.ResponseWriter, r *http.Request, by uiSaver, st *model.Storage, drv storage.Driver,
 	rel, from, ext string, conflict bool, body io.Reader, size int64, uid int64) {
 	ctx := r.Context()
 	env, ok := h.asideEnv(ctx, st.ID, drv)
@@ -201,7 +228,7 @@ func (h *AppPlugins) uiSaveAside(w http.ResponseWriter, r *http.Request, p *wasm
 	}
 	// The kind the view saves holds for the new name too (a diagram editor
 	// never writes a spreadsheet beside the diagram).
-	if !viewSaves(w, r, v, target, assoc.MimeOf(ext)) {
+	if by.kindOK != nil && !by.kindOK(target, assoc.MimeOf(ext)) {
 		return
 	}
 	if !h.roomFor(w, r, st.ID, size) {
@@ -218,6 +245,11 @@ func (h *AppPlugins) uiSaveAside(w http.ResponseWriter, r *http.Request, p *wasm
 			return
 		}
 		body = br
+	}
+	// The folder may have been encrypted while the app was open.
+	if body, err = h.appBytesFor(ctx, st.ID, target, body); err != nil {
+		writeSaveFailure(w, r, err)
+		return
 	}
 	save := officesave.Save{
 		Target: target, Format: ext, Mime: assoc.MimeOf(ext),
@@ -249,14 +281,7 @@ func (h *AppPlugins) uiSaveAside(w http.ResponseWriter, r *http.Request, p *wasm
 		return
 	}
 	target = res.Target
-	how := "beside"
-	if conflict {
-		how = "conflict"
-	}
-	h.auditUISave(r, p, st.ID, target, res.Size, how)
-	// Editing together: the session's saves go there from now on, whoever of
-	// its members saves.
-	h.coeditSaved(r, p, drv, st.ID, rel, target)
+	by.saved(target, res.Size)
 	out := map[string]any{"saved": true, "path": st.Name + "://" + target, "name": path.Base(target), "size": res.Size}
 	if conflict {
 		out["conflict"] = path.Base(target)

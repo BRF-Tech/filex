@@ -136,7 +136,8 @@ type PurgeResult struct {
 }
 
 // PurgeExpired hard-deletes nodes whose deleted_at is older than the
-// configured retention window.
+// configured retention window, or than the protection period when that is
+// longer (KeepDays).
 //
 // It waits its turn behind a running "empty the trash" rather than sweeping
 // the same rows beside it (see sweepLock).
@@ -148,7 +149,7 @@ func (s *Service) PurgeExpired(ctx context.Context) (PurgeResult, error) {
 		return PurgeResult{}, err
 	}
 	defer s.sweep.release()
-	days := s.RetentionDays(ctx)
+	days := s.KeepDays(ctx)
 	// UTC: SQLite compares deleted_at (CURRENT_TIMESTAMP, UTC) with the bound
 	// parameter as TEXT, so a local-zone bound was off by the zone's offset.
 	cutoff := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
@@ -158,7 +159,8 @@ func (s *Service) PurgeExpired(ctx context.Context) (PurgeResult, error) {
 
 // EmptyOlderThan ignores the configured retention and purges anything older
 // than the supplied days value (admin "empty trash now" operation). Pass 0
-// for olderThanDays to wipe every soft-deleted node regardless of age.
+// for olderThanDays to wipe every soft-deleted node the protection period does
+// not hold any more.
 //
 // storageID limits the purge to one storage; 0 means every storage the caller
 // can reach.
@@ -483,7 +485,7 @@ func (s *Service) List(ctx context.Context, storageID *int64, limit, offset int)
 	if err != nil {
 		return nil, 0, err
 	}
-	retention := s.RetentionDays(ctx)
+	retention := s.KeepDays(ctx)
 	now := time.Now()
 	storageNames := map[int64]string{}
 	if all, err := s.Store.ListStorages(ctx); err == nil {
@@ -937,7 +939,7 @@ func (s *Service) forgetHistory(ctx context.Context, storageID, nodeID int64, ke
 		return
 	}
 	if drv, err := s.Resolver(storageID); err == nil {
-		versioning.Forget(ctx, drv, nodeID, keys)
+		versioning.Forget(ctx, s.Store, drv, nodeID, keys)
 	}
 }
 
@@ -1043,7 +1045,7 @@ func (s *Service) purgeDirDescendants(ctx context.Context, dir *model.Node, own 
 			continue
 		}
 		if drv != nil {
-			versioning.Forget(ctx, drv, c.ID, history)
+			versioning.Forget(ctx, s.Store, drv, c.ID, history)
 		}
 	}
 }

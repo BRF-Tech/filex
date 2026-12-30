@@ -13,6 +13,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
@@ -86,7 +87,7 @@ func e2eConversionContext(ctx context.Context, store db.Store, resolver *acl.Res
 		return ctx
 	}
 	clean := strings.Trim(rel, "/")
-	root, ok := e2e.FindRoot(ctx, store, storageID, path.Dir("/"+clean))
+	root, ok := e2e.FindRoot(ctx, store, storageID, leafname.Folder(clean))
 	if !ok {
 		return ctx
 	}
@@ -126,6 +127,8 @@ func e2eMayDropHistory(ctx context.Context, store db.Store, resolver *acl.Resolv
 type E2ECleanupVersions interface {
 	List(ctx context.Context, nodeID int64) ([]*model.NodeVersion, error)
 	HardDeleteVersion(ctx context.Context, versionID int64) error
+	DropKeptUnder(ctx context.Context, storageID int64, dir string) (int, error)
+	DropKept(ctx context.Context, kept []*model.KeptVersion) int
 }
 
 // E2ECleanupTrash is the trash surface the cleanup needs.
@@ -159,7 +162,10 @@ type e2eCleanupReq struct {
 // Cleanup removes what filex holds from before a folder was encrypted.
 //
 //	POST /api/files/e2e/cleanup {path, versions, trash}
-//	  → {versions_deleted, trash_purged, thumbnails_dropped, index_cleared}
+//	  → {versions_deleted, versions_held, trash_purged, thumbnails_dropped, index_cleared}
+//
+// versions_held are those of files that are not encrypted, which stay while the
+// protection period is on.
 //
 // Thumbnails and extracted search content are always dropped: they are caches
 // of plaintext the folder no longer has. Versions and trash entries are
@@ -209,7 +215,7 @@ func (h *E2E) Cleanup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	out := map[string]int{"versions_deleted": 0, "trash_purged": 0, "thumbnails_dropped": 0, "index_cleared": 0}
+	out := map[string]int{"versions_deleted": 0, "versions_held": 0, "trash_purged": 0, "thumbnails_dropped": 0, "index_cleared": 0}
 	nodes, err := h.Store.ListNodesUnder(ctx, st.ID, root, false)
 	if err != nil {
 		writeInternal(w, r, "Cleanup", err)
@@ -230,12 +236,27 @@ func (h *E2E) Cleanup(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Versions && h.cleanVersions != nil {
 			vs, _ := h.cleanVersions.List(ctx, n.ID)
+			// ⚠ Not those of a file that is still readable: this is no way
+			// around the protection period (internal/recovery).
+			if len(vs) > 0 && !h.sealedNow(ctx, n) {
+				out["versions_held"] += len(vs)
+				continue
+			}
 			for _, v := range vs {
 				if h.cleanVersions.HardDeleteVersion(ctx, v.ID) == nil {
 					out["versions_deleted"]++
 				}
 			}
 		}
+	}
+	if req.Versions && h.cleanVersions != nil {
+		// And those kept of files deleted on the storage itself (issue #666).
+		n, err := h.cleanVersions.DropKeptUnder(ctx, st.ID, root)
+		if err != nil {
+			writeInternal(w, r, "Cleanup", err)
+			return
+		}
+		out["versions_deleted"] += n
 	}
 	if req.Trash && h.cleanTrash != nil {
 		prefix := strings.Trim(root, "/") + "/"

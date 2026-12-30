@@ -77,8 +77,10 @@ describe('every admin page has one place in the menu', () => {
       trash: '/trash',
       tagged: '/tagged',
       duplicates: '/duplicates',
+      rules: '/rules',
       search: '/search',
       storages: '/storages',
+      'storage-space': '/storage-space',
       connections: '/connections',
       sync: '/sync',
       replica: '/replica',
@@ -111,6 +113,7 @@ describe('every admin page has one place in the menu', () => {
       tools: '/tools',
       audit: '/audit',
       'file-activity': '/file-activity',
+      rewind: '/rewind',
       doctor: '/doctor',
       updates: '/updates',
       about: '/about',
@@ -130,9 +133,9 @@ describe('the owner’s grouping', () => {
       [
         'files',
         [
-          ['files', ['explore', 'admin-files', 'shares', 'trash', 'tagged', 'duplicates', 'search']],
+          ['files', ['explore', 'admin-files', 'shares', 'trash', 'tagged', 'duplicates', 'rules', 'search']],
           ['apps', []],
-          ['storage', ['storages', 'connections', 'sync', 'replica', 'usage']],
+          ['storage', ['storages', 'storage-space', 'connections', 'sync', 'replica', 'usage']],
         ],
       ],
       ['people', [['people', ['users', 'groups', 'roles', 'grants', 'tenants']]]],
@@ -144,7 +147,7 @@ describe('the owner’s grouping', () => {
           ['integrations', ['archives', 'plugins', 'external', 'webhooks', 'notifications', 'api-mcp', 'ai-assistant', 'ai-search']],
         ],
       ],
-      ['maintenance', [['maintenance', ['queue', 'tools', 'audit', 'file-activity', 'doctor', 'updates', 'about']]]],
+      ['maintenance', [['maintenance', ['queue', 'tools', 'audit', 'file-activity', 'rewind', 'doctor', 'updates', 'about']]]],
     ]);
   });
 
@@ -247,7 +250,7 @@ describe('who sees what - the router guard’s rule, per page', () => {
     expect(all).toContain('tenancy');
     expect(all).not.toContain('tenants');
     expect(all).not.toContain('tenant-self');
-    expect(all).toHaveLength(1 + 43 - 2); // dashboard link + 43 pages (the AI assistant's since #269, the AI search's since #222, Bot protection since #294, Templates since #314, File activity since #519) - the two tenant pages
+    expect(all).toHaveLength(1 + 46 - 2); // dashboard link + 46 pages (Rules since GitHub #101, Rewind since GitHub #213, Storage space since #664, the AI assistant's since #269, the AI search's since #222, Bot protection since #294, Templates since #314, File activity since #519) - the two tenant pages
   });
 
   it('Multi-tenant mode to whoever may configure the instance (#167), under Settings → General', () => {
@@ -297,10 +300,10 @@ describe('who sees what - the router guard’s rule, per page', () => {
     for (const page of PLATFORM_PAGES) expect(theirs, page).not.toContain(page);
     expect(d).toEqual({
       dashboard: ['(link)'],
-      files: ['explore', 'admin-files', 'shares', 'trash', 'tagged', 'duplicates', 'storages', 'connections', 'sync'],
+      files: ['explore', 'admin-files', 'shares', 'trash', 'tagged', 'duplicates', 'rules', 'storages', 'storage-space', 'connections', 'sync'],
       people: ['users', 'groups', 'roles', 'grants'],
       settings: ['branding', 'templates', 'tenant-self', 'encryption', 'notifications', 'api-mcp'],
-      maintenance: ['tools', 'audit', 'file-activity', 'about'],
+      maintenance: ['tools', 'audit', 'file-activity', 'rewind', 'about'],
     });
     expect(Object.keys(d)).toEqual(['dashboard', 'files', 'people', 'settings', 'maintenance']);
   });

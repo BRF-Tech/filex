@@ -50,11 +50,10 @@ func (s *TenantQuotaSQL) TenantUsage(ctx context.Context, userID, storageID int6
 			return 0, 0, 0, nil
 		}
 	}
-	const shared = `SELECT storage_id FROM provider_storages GROUP BY storage_id HAVING COUNT(*)>1`
 	err = q(`SELECT
  (SELECT `+s.sum(`COALESCE(SUM(u.usage_bytes),0)`)+` FROM users u WHERE u.provider_id=?) -
- (SELECT `+s.sum(`COALESCE(SUM(n.size),0)`)+` FROM nodes n JOIN users u ON n.owner_id=u.id WHERE u.provider_id=? AND n.type='file' AND n.storage_id IN (`+shared+`)),
- (SELECT `+s.sum(`COALESCE(SUM(a.total_size),0)`)+` FROM staged_uploads a JOIN users u ON a.user_id=u.id WHERE u.provider_id=? AND a.state IN ('staging','committing') AND a.node_id IS NULL AND a.storage_id NOT IN (`+shared+`))`, provider, provider, provider).Scan(&used, &pending)
+ (SELECT `+s.sum(`COALESCE(SUM(n.size),0)`)+` FROM nodes n JOIN users u ON n.owner_id=u.id WHERE u.provider_id=? AND n.type='file' AND n.storage_id IN (`+sharedStorages+`)),
+ (SELECT `+s.sum(`COALESCE(SUM(a.total_size),0)`)+` FROM staged_uploads a JOIN users u ON a.user_id=u.id WHERE u.provider_id=? AND a.state IN ('staging','committing') AND a.node_id IS NULL AND a.storage_id NOT IN (`+sharedStorages+`))`, provider, provider, provider).Scan(&used, &pending)
 	if used < 0 {
 		used = 0
 	}

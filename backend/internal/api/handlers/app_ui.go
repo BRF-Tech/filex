@@ -144,6 +144,11 @@ func (h *AppPlugins) uiSaveOver(w http.ResponseWriter, r *http.Request, p *wasmp
 		return
 	}
 	rel := rels[0]
+	// Editing together: the file was renamed while it was open, and this is
+	// the name it was opened by. Everything below is asked of the new one.
+	if sid, now, renamed := h.coeditRenamed(r, p, storageID, rel); renamed {
+		storageID, rel = sid, now
+	}
 	if !ownsStorage(w, r, storageID, "storage") {
 		return
 	}
@@ -232,10 +237,10 @@ func (h *AppPlugins) uiSaveOver(w http.ResponseWriter, r *http.Request, p *wasmp
 		writeErrorSaid(w, r, http.StatusPreconditionFailed, "changed", "app_save_changed", apierr.Params{"name": rel})
 		return
 	case !holds:
-		h.uiSaveAside(w, r, p, v, st, drv, rel, at, aside.ext(at), true, body, size, uid)
+		h.uiSaveAside(w, r, h.aside(w, r, p, v, drv, storageID, rel, true), st, drv, rel, at, aside.ext(at), true, body, size, uid)
 		return
 	case at == rel && aside.besideOf(rel):
-		h.uiSaveAside(w, r, p, v, st, drv, rel, rel, aside.beside, false, body, size, uid)
+		h.uiSaveAside(w, r, h.aside(w, r, p, v, drv, storageID, rel, false), st, drv, rel, rel, aside.beside, false, body, size, uid)
 		return
 	case at != rel:
 		// A version of the file the session's saves go to: the person's
@@ -287,7 +292,7 @@ func (h *AppPlugins) uiSaveOver(w http.ResponseWriter, r *http.Request, p *wasmp
 	err = h.commitVersion(r.Context(), storageID, at, body, size, &actor, still, landed)
 	if errors.Is(err, errChanged) {
 		if aside.copy {
-			h.uiSaveAside(w, r, p, v, st, drv, rel, at, aside.ext(at), true, body, size, uid)
+			h.uiSaveAside(w, r, h.aside(w, r, p, v, drv, storageID, rel, true), st, drv, rel, at, aside.ext(at), true, body, size, uid)
 			return
 		}
 		writeErrorSaid(w, r, http.StatusPreconditionFailed, "changed", "app_save_changed", apierr.Params{"name": rel})
@@ -437,6 +442,10 @@ func writeSaveFailure(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if errors.Is(err, quota.ErrQuotaExceeded) {
 		writeError(w, r, http.StatusInsufficientStorage, "quota_exceeded", nil)
+		return
+	}
+	if errors.Is(err, errPlaintextIntoEncrypted) {
+		writeError(w, r, http.StatusConflict, "plaintext_into_encrypted", nil, "code", codeE2EPlaintextRefused)
 		return
 	}
 	if !isE2EUndecided(err) { // logged where the rule was asked

@@ -70,12 +70,12 @@ const GRANTED = ['files:read', 'files:write', 'ui', 'ui-viewer:.docx', 'files:e2
 const PATH = 'docs://Kasa/rapor.docx';
 const DOC = 'Merhaba dünya: ğüşıöç İĞÜŞÖÇ';
 
-async function setup(opts: { grants?: string[]; door?: boolean; engine?: boolean; locked?: () => boolean } = {}) {
+async function setup(opts: { grants?: string[]; door?: boolean; engine?: boolean; locked?: () => boolean; version?: () => string } = {}) {
   const fmk = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const ct = await encryptFile(fmk, new TextEncoder().encode(DOC).buffer);
   const keys = (): PlaintextKeys | null => (opts.locked?.() ? null : { fmk, previous: null });
   const door = createAppPlaintextDoor(() => keys());
-  const pluginUIRead = vi.fn(async () => new Response(ct.slice(0), { headers: { 'content-length': String(ct.byteLength) } }));
+  const pluginUIRead = vi.fn(async () => new Response(ct.slice(0), { headers: { 'content-length': String(ct.byteLength), ...(opts.version ? { 'X-Filex-Version': opts.version() } : {}) } }));
   const saved: Blob[] = [];
   const pluginUISave = vi.fn(async (_p: string, _v: string, _t: unknown, body: Blob, _o?: { e2e?: boolean; expect?: string }) => {
     saved.push(body);
@@ -108,7 +108,7 @@ async function setup(opts: { grants?: string[]; door?: boolean; engine?: boolean
   Object.defineProperty(f, 'contentWindow', { get: () => win });
   window.dispatchEvent(new MessageEvent('message', { data: { type: HELLO, v: 1 }, source: win as unknown as Window, origin: 'null' }));
   const port = win.sent[0].ports[0];
-  return { port, api, fmk, ct, saved, pluginUIRead, pluginUISave };
+  return { port, api, door, fmk, ct, saved, pluginUIRead, pluginUISave };
 }
 
 describe('a file of an encrypted folder, handed to a granted app in the clear', () => {
@@ -153,6 +153,50 @@ describe('a file of an encrypted folder, handed to a granted app in the clear', 
     const again = await ask(port, 2, 'file.save', { data: 'ikinci' });
     expect(again.error).toBeUndefined();
     expect(pluginUISave.mock.calls[1][4]).toEqual({ e2e: true, expect: `${saved[0].size}:1760000000999` });
+  });
+
+  it('a file read again is saved over the version of that read', async () => {
+    let version = '70:1760000000111';
+    const { port, pluginUISave } = await setup({ version: () => version });
+    await ask(port, 1, 'file.read', { as: 'bytes' });
+    await ask(port, 2, 'file.save', { data: 'v2' });
+    version = '71:1760000000222'; // a new folder key wrote its header
+    await ask(port, 3, 'file.read', { as: 'bytes' });
+    await ask(port, 4, 'file.save', { data: 'v3' });
+    expect(pluginUISave.mock.calls.map((c) => c[4]?.expect)).toEqual(['70:1760000000111', '71:1760000000222']);
+  });
+
+  it('a file that changed meanwhile: the save goes beside it, encrypted, and later ones there', async () => {
+    const { port, door, fmk, pluginUISave } = await setup();
+    const COPY = 'docs://Kasa/rapor.filex-conflict-20261228T101500.docx';
+    const made: Array<{ path: string; name: string; ct: ArrayBuffer }> = [];
+    door.aside = async (path, name, ct) => {
+      made.push({ path, name, ct });
+      return { path: COPY, name: 'rapor.filex-conflict-20261228T101500.docx', size: ct.byteLength, modified: 1760000005000 };
+    };
+    const changed = Object.assign(new Error('changed'), { status: 412, code: 'changed' });
+    pluginUISave.mockRejectedValueOnce(changed);
+    const r = await ask(port, 1, 'file.save', { data: 'benim yazdığım', conflict: 'copy' });
+    expect(r.error).toBeUndefined();
+    expect(r.result).toMatchObject({ saved: true, conflict: 'rapor.filex-conflict-20261228T101500.docx' });
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ path: PATH, name: 'rapor.docx' });
+    expect(hasMagic(new Uint8Array(made[0].ct))).toBe(true);
+    expect(new TextDecoder().decode(await decryptFile(fmk, made[0].ct))).toBe('benim yazdığım');
+
+    await ask(port, 2, 'file.save', { data: 'devamı', conflict: 'copy' });
+    expect(pluginUISave.mock.calls[1][2]).toEqual({ path: COPY });
+    expect(pluginUISave.mock.calls[1][4]?.expect).toBe(`${made[0].ct.byteLength}:1760000005000`);
+
+    // The file itself opened again: its next save is not written over the copy.
+    await ask(port, 3, 'file.read', { as: 'bytes' });
+    await ask(port, 4, 'file.save', { data: 'dosyanın kendisi', conflict: 'copy' });
+    expect(pluginUISave.mock.calls[2][2]).toEqual({ path: PATH });
+
+    // Not asked for: refused, as before.
+    pluginUISave.mockRejectedValueOnce(changed);
+    expect((await ask(port, 5, 'file.save', { data: 'x' })).error).toBeTruthy();
+    expect(made).toHaveLength(1);
   });
 
   it('lets nothing else leave toward the server while it holds plaintext', async () => {

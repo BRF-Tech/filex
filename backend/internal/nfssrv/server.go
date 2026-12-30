@@ -36,6 +36,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	nfs "github.com/willscott/go-nfs"
@@ -96,11 +97,25 @@ type Server struct {
 	// started is the mtime reported for anything filex synthesises rather than
 	// stores — the virtual root, today. It must not move: see fs.Stat.
 	started time.Time
+	// saves tells the first write of a save from the pieces after it (keep.go).
+	saves saves
 
 	// ln is set by ListenAndServe and read by Addr and Close from other
 	// goroutines, so it is only touched under mu. An unguarded read of an
 	// interface value while it is being assigned can see the type without the
 	// pointer — the same race took down sftpsrv's release CI in 0.41.3.
+	// placeholders are the empty files clients made in encrypted folders and
+	// have not filled yet; told is when an account was last told of a refusal
+	// in a folder (encrypted.go).
+	placeholders sync.Map // placeKey → placeWaiting, …
+	told         sync.Map // tellKey → time.Time
+	// early are the parts of files that came before the file's first bytes
+	// (keepEarly), earlyBytes the size of them all.
+	early      sync.Map // placeKey → *earlyParts
+	earlyBytes atomic.Int64
+	// arriving are the encrypted files whose parts are coming (inPart).
+	arriving sync.Map // placeKey → *arrival
+
 	mu     sync.Mutex
 	ln     net.Listener
 	closed chan struct{}

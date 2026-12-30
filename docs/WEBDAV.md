@@ -170,6 +170,13 @@ you do not know about them. All three live under
   and `/persistent:yes` does not change it. Re-run `net use` from a logon script
   if you need the drive back automatically.
 
+- **A file you have opened before can be up to a minute old.** Windows reads its
+  own copy and does not ask the server: what somebody else saved was visible
+  after 58 and 59 seconds, measured on Windows 11 with `filex vault mount`, and
+  a `filex mount --via dav` drive showed the older text too: it is Windows' own
+  WebDAV client in both. [`filex mount`](CLI.md#how-the-drive-is-attached) over SMB or WinFsp
+  does not do this: the next time a file is opened it is the new one.
+
 - If mounting fails at all, make sure the **WebClient** service is running
   (`sc config WebClient start= auto && net start WebClient`). On Windows Server
   it ships only with the *WebDAV Redirector* feature installed.
@@ -212,8 +219,14 @@ rclone mount filex: /mnt/filex   # FUSE mount (Linux/macOS)
 
 ```bash
 sudo mount -t davfs https://fm.example.com/dav/ /mnt/filex
-# or in GNOME Files / Dolphin: davs://fm.example.com/dav/
+# or in GNOME Files: davs://fm.example.com/dav/
+# or in Dolphin:     webdavs://fm.example.com/dav/
 ```
+
+> Up to 0.75.2 Dolphin could not save a file larger than 256 KB ("Connection to
+> host is broken"). On Plasma 5 (KDE Frameworks 5.115), `kioclient` copying a new file
+> over WebDAV waited for good in our test, whatever the file's size. That wait is in
+> KDE; Plasma 6 did not show it.
 
 ## Permissions
 
@@ -310,9 +323,12 @@ files that are encrypted already. A file that is not is refused with **403**
 anything there changes; until 0.75 it was stored as it came, readable on the
 server.
 
-- It applies to a `PUT`, by the first bytes of the content, and to a `MOVE` or a
-  `COPY` that brings a readable file in from outside, alone or inside a folder,
+- It applies to a `PUT`, by all of the content (an encrypted file that something was
+  added to or written into is refused, and the one that is there stays), and to a
+  `MOVE` or a `COPY` that brings a readable file in from outside, alone or inside a folder,
   another encrypted folder included.
+- Where the folder's names are encrypted too, a new readable name is refused, a
+  `MKCOL`'s included. What is there already keeps its name.
 - The `LOCK` and the empty `PUT` a program on Windows opens a file with are
   refused too, because of these answers alone the program hears
   ([below](#limits--behavior-notes)). A `LOCK` on a folder that is there is not:
@@ -331,6 +347,8 @@ server.
 - When the server cannot tell whether the folder is encrypted, the answer is
   **503** and nothing is written.
 
+The other protocols follow the same rule
+([PROTOCOLS.md → Encrypted folders](PROTOCOLS.md#encrypted-folders)).
 To work in an encrypted folder use the web app; a vault opens as a drive with
 [`filex vault mount`](CLI.md#filex-vault-mount).
 
@@ -377,8 +395,9 @@ To work in an encrypted folder use the web app; a vault opens as a drive with
 - **DELETE goes to the trash**, exactly like the web UI. A `DELETE` - of a file
   or of a whole collection - renames the object into the hidden
   `.filex-trash/` bucket and flags the node row; the item then appears in the
-  trash listing and can be restored, and it is only destroyed for good when the
-  retention window expires or an admin empties the trash. See
+  trash listing and can be restored, and it is only destroyed for good when its
+  retention ends or somebody empties the trash, and not before the
+  [protection period](TRASH-VERSIONING.md#the-protection-period) is over. See
   [TRASH-VERSIONING.md](TRASH-VERSIONING.md).
   - A **collection** goes in as **one restorable unit**: restoring the folder
     brings its whole subtree back with it.
@@ -486,7 +505,8 @@ To work in an encrypted folder use the web app; a vault opens as a drive with
   [TRASH-VERSIONING.md](TRASH-VERSIONING.md#what-triggers-a-snapshot).
 - A program that **saves by replacing the document** (Excel and Word through
   rclone, an editor that writes a new copy and `MOVE`s it over the document
-  with `Overwrite: T`, Windows' `ReplaceFile`) keeps the document: its row,
+  with `Overwrite: T` or without the header, as macOS does, Windows'
+  `ReplaceFile`) keeps the document: its row,
   versions, shares and comments stay, what it held becomes its newest version,
   and the temporary copies do not stay behind in the trash. What counts as such
   a save:

@@ -5,15 +5,16 @@ package davlogin
 import (
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
 )
 
 // answers types the login when a program asks for it: the user name after a
-// "Username:", the password after a "Password:", each once. ⚠ Only after the
-// question: a program that turns the echo off throws away what was typed before
-// that.
+// "Username:", the password after a "Password:" (mount_webdav) or a "Password
+// for localhost:" (mount_smbfs), each once. ⚠ Only after the question: a
+// program that turns the echo off throws away what was typed before that.
 type answers struct {
 	l    *Login
 	seen strings.Builder
@@ -23,21 +24,25 @@ type answers struct {
 
 func (a *answers) read(p []byte) (reply string) {
 	a.seen.Write(p)
-	for a.next < 2 {
-		ask, say := "username:", a.l.user
-		if a.next == 1 {
-			ask, say = "password:", a.l.password
-		}
-		i := strings.Index(strings.ToLower(a.seen.String()[a.from:]), ask)
-		if i < 0 {
-			break
-		}
-		a.from += i + len(ask)
+	ask := []struct {
+		question *regexp.Regexp
+		say      string
+	}{{asksUser, a.l.user}, {asksPassword, a.l.password}}
+	if a.l.user == "" {
+		a.next = max(a.next, 1) // the program knows the name (Password)
+	}
+	if a.next < len(ask) && ask[a.next].question.MatchString(a.seen.String()[a.from:]) {
+		a.from = a.seen.Len()
+		reply = ask[a.next].say + "\n"
 		a.next++
-		reply += say + "\n"
 	}
 	return reply
 }
+
+var (
+	asksUser     = regexp.MustCompile(`(?i)username[^\r\n]*:\s*$`)
+	asksPassword = regexp.MustCompile(`(?i)password[^\r\n]*:\s*$`)
+)
 
 // runInTerminal runs cmd in a terminal of its own, made by open, types the
 // login when it asks for it, and returns what it printed, without the login.

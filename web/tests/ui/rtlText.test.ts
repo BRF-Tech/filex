@@ -69,7 +69,7 @@ describe('a document reads in its own direction, not the interface’s', () => {
 
   it('rendered markdown — the viewer and a notebook — decides from its own first letter', () => {
     const preview = src('packages/core/src/modals/PreviewModal.vue');
-    expect(preview.match(/class="fe-preview__md(?:-split-output fe-preview__md)?"[^>]*dir="auto"/g)?.length ?? 0).toBe(2);
+    expect(preview.match(/class="fe-preview__md(?:-split-output fe-preview__md)?"[^>]*dir="auto"/g)?.length ?? 0).toBe(3);
     expect(src('packages/core/src/viewers/IpynbViewer.vue')).toMatch(/class="filex-viewer-ipynb__md"\s*\n\s*dir="auto"/);
   });
 });

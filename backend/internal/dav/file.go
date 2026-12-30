@@ -16,6 +16,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/activity"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -399,7 +400,8 @@ func (w *writeFile) Close() error {
 	if err != nil {
 		return noteNotKept(ctx, w.st.ID, w.rel, err)
 	}
-	if err := wr.Write(ctx, w.rel, w.tmp, w.size); err != nil {
+	ctx, err = filesum.Write(ctx, wr, w.rel, w.tmp, w.size)
+	if err != nil {
 		return noteMapErr(ctx, err)
 	}
 	w.h.syncWrite(protocolsync.UploadBegan(ctx, w.began), w.st, w.rel, w.size, sniffTempMime(w.tmp, w.rel))

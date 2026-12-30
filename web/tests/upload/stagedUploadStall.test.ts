@@ -43,7 +43,7 @@ describe('staged upload compatibility and inactivity recovery', () => {
       const data = new Uint8Array(await body.arrayBuffer());
       this.upload.onprogress?.({ loaded: data.length, lengthComputable: true });
       if (this.aborted) return;
-      const out = server.putChunk(this.url.split('/').pop()!, this.headers['Content-Range'], data);
+      const out = server.putChunk(this.url.split('?')[0]!.split('/').pop()!, this.headers['Content-Range'], data);
       this.status = 200;
       this.responseText = JSON.stringify(out);
       this.onprogress?.({ loaded: this.responseText.length });
@@ -57,6 +57,9 @@ describe('staged upload compatibility and inactivity recovery', () => {
     requests = [];
     behavior = (xhr, body) => xhr.accept(body);
     vi.stubGlobal('XMLHttpRequest', ProbeXHR);
+    // A digest is worked out off the fake clock, so these parts declare none
+    // (as on a page without Web Crypto); lib/partDigest.test.ts covers it.
+    vi.stubGlobal('crypto', {});
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 

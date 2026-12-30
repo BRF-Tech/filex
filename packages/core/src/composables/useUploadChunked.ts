@@ -41,6 +41,7 @@ import { wordsIn } from '../lib/errorWords';
 // connection" notice, because the person is waiting to be told whether their
 // file went (lib/connection; lib/uploadParts notes each part's outcome).
 import { putPart, sendParts } from '../lib/uploadParts';
+import { withDigest } from '../lib/partDigest';
 import { resolveLocale } from '../locales/resolve';
 import { newId } from '../lib/uid';
 /* wiring:e2 stream — bytes made as they are sent (lib/uploadSource). */
@@ -396,7 +397,7 @@ export function useUploadChunked(
         // into memory (lib/uploadParts says why).
         read: async (start, end) =>
           src ? await src.read(start, end) : new Blob([await opts.file.slice(start, end).arrayBuffer()]),
-        put: (blob, start, end) => putChunk(uploadId, blob, start, end, total),
+        put: (blob, start, end, digest) => putChunk(uploadId, blob, start, end, total, digest),
         status: () => status(uploadId),
         cancelled: () => cancelled,
         stalled: () => new Error(wordsIn(lang())('err.upload_stalled')),
@@ -487,9 +488,10 @@ export function useUploadChunked(
       start: number,
       end: number,
       total: number,
+      digest: string,
     ): Promise<number> {
       const answer = await putPart({
-        url: `${stagedBase()}/${encodeURIComponent(uploadId)}`,
+        url: withDigest(`${stagedBase()}/${encodeURIComponent(uploadId)}`, digest),
         headers: api.authHeadersSync({
           'Content-Type': 'application/octet-stream',
           'Content-Range': `bytes ${start}-${end - 1}/${total}`,

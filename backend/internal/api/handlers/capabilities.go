@@ -114,6 +114,9 @@ type Capabilities struct {
 	// Imports answers `imports`: the explorer offers "Import from another
 	// cloud" to this caller. Nil = the field is absent.
 	Imports *Imports
+	// Rules answers `rules`: this caller makes rules (handlers/rules.go).
+	// Nil = the field is absent.
+	Rules *Rules
 	// AISearch answers `ai_search`: whether search by meaning and tag
 	// suggestions are on. Nil = absent, and no client offers either.
 	AISearch *aisearch.Service
@@ -357,6 +360,9 @@ func (h *Capabilities) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.Imports != nil && h.Imports.Offered(r.Context()) {
 		merged["imports"] = true
+	}
+	if h.Rules != nil && h.Rules.Offered(r.Context()) {
+		merged["rules"] = true
 	}
 	// The AI search: what the explorer offers - the "By meaning" scope of
 	// the search and the Suggest button of the tags - and nothing about the

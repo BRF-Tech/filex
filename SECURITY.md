@@ -96,8 +96,9 @@ twin is in scope. So is anything that undoes end-to-end encryption's promise
 ([E2E-ENCRYPTION.md](docs/E2E-ENCRYPTION.md)): the server holds no key, and a
 surface that hands out an encrypted file as if it were readable, mints a public
 link into an encrypted folder, writes plaintext into one, or changes its key
-file is a bug. Plaintext written into an encrypted folder over WebDAV, SFTP,
-FTP, NFS or S3 is a documented gap, not a report.
+file is a bug, over WebDAV, SFTP, FTPS, NFS and S3 too. What a server without
+the key cannot tell apart is written down and is not a report
+([What the server can tell without the key](docs/E2E-ENCRYPTION.md#what-the-server-can-tell-without-the-key)).
 
 An app's own interface (`/_appui/<app>/<version>/…`) is credential-free by
 design too: it serves the app's approved package, and what makes running it

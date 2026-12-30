@@ -44,13 +44,17 @@ type txKey struct{}
 type txState struct {
 	pool *sql.DB
 	tx   *sql.Tx
+	with Querier // tx itself, but in a shared one (together.go)
 }
 
 // Conn returns the transaction ctx carries on pool, or pool itself. A
 // transaction on another database is not this one's business.
 func Conn(ctx context.Context, pool *sql.DB) Querier {
 	if t, ok := ctx.Value(txKey{}).(*txState); ok && t.pool == pool {
-		return t.tx
+		return t.with
+	}
+	if g := groupOf(ctx, pool); g != nil {
+		return together{pool, g}
 	}
 	return pool
 }
@@ -61,10 +65,18 @@ func InTx(ctx context.Context, pool *sql.DB) bool {
 	return ok && t.pool == pool
 }
 
+// InAnyTx reports whether ctx carries a transaction, for a wrapper that has no
+// pool to ask InTx about.
+func InAnyTx(ctx context.Context) bool {
+	_, ok := ctx.Value(txKey{}).(*txState)
+	return ok
+}
+
 // RunInTx runs fn in one transaction on pool: every statement fn runs through
 // a Store on pool with the context it is handed is part of it. It commits when
 // fn returns nil and rolls back otherwise (fn's error is returned). A context
-// already carrying a transaction on pool runs fn in that one.
+// already carrying a transaction on pool runs fn in that one, and one marked
+// Together and OnlySQL may share its commit with others.
 //
 // ⚠ Do not keep fn's context: once RunInTx returns, a statement run with it
 // fails (sql.ErrTxDone).
@@ -72,12 +84,17 @@ func RunInTx(ctx context.Context, pool *sql.DB, fn func(ctx context.Context) err
 	if InTx(ctx, pool) {
 		return fn(ctx)
 	}
+	if g := groupOf(ctx, pool); g != nil && onlySQL(ctx) {
+		return g.run(ctx, pool, fn)
+	}
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if err := fn(context.WithValue(ctx, txKey{}, &txState{pool: pool, tx: tx})); err != nil {
-		_ = tx.Rollback()
+	// Also when fn panics: whoever recovers goes on without the connection
+	// otherwise, and SQLite has one.
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(context.WithValue(ctx, txKey{}, &txState{pool: pool, tx: tx, with: tx})); err != nil {
 		return err
 	}
 	return tx.Commit()

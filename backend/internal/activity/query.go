@@ -28,6 +28,7 @@ type Query struct {
 	Path      string // part of the path or the destination
 	Actions   []string
 	Protocols []string
+	Clients   []string
 	Result    string
 	Limit     int
 	Offset    int
@@ -73,6 +74,10 @@ func (r *Recorder) where(q Query) (string, []any) {
 		cond = append(cond, in)
 		args = append(args, a...)
 	}
+	if in, a := inList("client", q.Clients); in != "" {
+		cond = append(cond, in)
+		args = append(args, a...)
+	}
 	if q.Result != "" {
 		cond = append(cond, "result = ?")
 		args = append(args, q.Result)
@@ -115,7 +120,7 @@ func (r *Recorder) q(s string) string {
 	return s
 }
 
-const selectCols = `SELECT id, at, tenant_id, storage_id, user_id, user_label, credential, ip, protocol, action, path, COALESCE(dest_path,''), size_before, size_after, COALESCE(version,''), result, COALESCE(detail,'') FROM file_activity`
+const selectCols = `SELECT id, at, tenant_id, storage_id, user_id, user_label, credential, ip, protocol, client, action, path, COALESCE(dest_path,''), size_before, size_after, COALESCE(version,''), result, COALESCE(detail,'') FROM file_activity`
 
 // List is one page of q's rows, newest first, and how many rows match.
 func (r *Recorder) List(ctx context.Context, q Query) ([]Entry, int64, error) {
@@ -186,7 +191,7 @@ func scan(rows *sql.Rows) (Entry, error) {
 		tenant, storage, user, before, after sql.NullInt64
 		detail                               string
 	)
-	if err := rows.Scan(&e.ID, &at, &tenant, &storage, &user, &e.User, &e.Credential, &e.IP, &e.Protocol,
+	if err := rows.Scan(&e.ID, &at, &tenant, &storage, &user, &e.User, &e.Credential, &e.IP, &e.Protocol, &e.Client,
 		&e.Action, &e.Path, &e.DestPath, &before, &after, &e.Version, &e.Result, &detail); err != nil {
 		return e, err
 	}

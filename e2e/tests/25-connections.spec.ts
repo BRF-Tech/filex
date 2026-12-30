@@ -711,13 +711,9 @@ test.describe('storage connections', () => {
    * `filex mount`. It is the one entry in this picker that is not a wire
    * protocol — filex's own binary is the client — and the two things the page
    * has to get right are the two things a reader would otherwise get wrong:
-   * that it is NOT a sync, and that macOS is not supported.
-   *
-   * ⚠ The second one is a refusal, and a refusal stated on the page is the
-   * whole point: the alternative is somebody installing it on a Mac and
-   * discovering the command does nothing.
+   * that it is NOT a sync, and that it needs nothing installed.
    */
-  test('the filex mount guide names itself, and says where it does not work', async ({ page }) => {
+  test('the filex mount guide names itself, and has a command for each system', async ({ page }) => {
     await loginAs(page);
     await page.goto('/admin/connections');
     await dismissInstallBanner(page);
@@ -742,19 +738,15 @@ test.describe('storage connections', () => {
     // unselected tab passed on CI and failed on a Windows workstation.
     await page.getByTestId('guide-tab-linux').click();
     await expect(body).toContainText('filex mount');
-    await expect(body).toContainText('fusermount -u');
+    await expect(body).toContainText('fusermount3 -u');
 
-    // Windows is supported and says what to install…
+    // Neither Windows nor macOS needs a driver, and both have their command.
     await page.getByTestId('guide-tab-windows').click();
-    await expect(body).toContainText(/WinFsp/);
+    await expect(body).toContainText(/Nothing has to be installed/i);
     await expect(body).toContainText('filex mount Z:');
-
-    // …macOS is not, and the page REFUSES rather than implying. That is the
-    // assertion worth having: the alternative is somebody installing it on a
-    // Mac and discovering the command does nothing.
     await page.getByTestId('guide-tab-macos').click();
-    await expect(body).toContainText(/macFUSE/);
-    await expect(body).toContainText(/does not work on macOS|çalışmıyor/i);
+    await expect(body).toContainText(/Nothing has to be installed/i);
+    await expect(body).toContainText('filex mount ~/filex');
   });
 
   /**

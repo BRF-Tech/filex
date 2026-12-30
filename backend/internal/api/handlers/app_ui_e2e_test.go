@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/brf-tech/filex/backend/internal/pathkey"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
 )
 
@@ -82,7 +84,7 @@ func (f *appFixture) statSig(t *testing.T, rel string) string {
 	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixMilli())
 }
 
-const sketchCiphertext = "filexe2e\x01" + "ciphertext-the-server-holds"
+var sketchCiphertext = sealedtest.File("ciphertext-the-server-holds", 40)
 
 func TestAppUIE2E_TheReadHandsAGrantedAppTheCiphertextAndRecordsIt(t *testing.T) {
 	f := newAppFixture(t, nil)
@@ -143,7 +145,7 @@ func TestAppUIE2E_TheAdministratorsSwitchClosesBothDoors(t *testing.T) {
 	assert.Equal(t, "encrypted", c)
 	assert.Contains(t, msg, "an administrator turned it off")
 
-	code, body = f.uiSave(t, "sketch", "editor", "path="+url.QueryEscape("main://kasa/doc.sketch")+"&e2e=1", "filexe2e\x01new")
+	code, body = f.uiSave(t, "sketch", "editor", "path="+url.QueryEscape("main://kasa/doc.sketch")+"&e2e=1", sealedtest.File("new", 40))
 	require.Equal(t, http.StatusForbidden, code, body)
 	assert.Equal(t, sketchCiphertext, f.readFile(t, "kasa/doc.sketch"))
 
@@ -185,13 +187,13 @@ func TestAppUIE2E_TheSaveTakesOnlyCiphertextOverTheFileAsItWasOpened(t *testing.
 	assert.Equal(t, sketchCiphertext, f.readFile(t, "kasa/doc.sketch"))
 
 	// Without e2e=1: 0.55's refusal.
-	code, body = f.uiSave(t, "sketch", "editor", target, "filexe2e\x01new")
+	code, body = f.uiSave(t, "sketch", "editor", target, sealedtest.File("new", 40))
 	require.Equal(t, http.StatusForbidden, code, body)
 	c, _ = e2eErrCode(t, body)
 	assert.Equal(t, "encrypted", c)
 
 	// Over another version than the one the app opened: refused, untouched.
-	code, body = f.uiSave(t, "sketch", "editor", target+"&e2e=1&expect=3:1000", "filexe2e\x01new")
+	code, body = f.uiSave(t, "sketch", "editor", target+"&e2e=1&expect=3:1000", sealedtest.File("new", 40))
 	require.Equal(t, http.StatusPreconditionFailed, code, body)
 	c, msg = e2eErrCode(t, body)
 	assert.Equal(t, "changed", c)
@@ -200,7 +202,7 @@ func TestAppUIE2E_TheSaveTakesOnlyCiphertextOverTheFileAsItWasOpened(t *testing.
 
 	// Over the file as it was opened: a new version, recorded, with the
 	// listing's date for the next save's `expect`.
-	next := "filexe2e\x01" + "the-second-ciphertext"
+	next := sealedtest.File("the-second-ciphertext", 40)
 	code, body = f.uiSave(t, "sketch", "editor", target+"&e2e=1&expect="+url.QueryEscape(f.statSig(t, "kasa/doc.sketch")), next)
 	require.Equal(t, http.StatusOK, code, body)
 	assert.Equal(t, next, f.readFile(t, "kasa/doc.sketch"))
@@ -214,8 +216,18 @@ func TestAppUIE2E_TheSaveTakesOnlyCiphertextOverTheFileAsItWasOpened(t *testing.
 	assert.Equal(t, "kasa/doc.sketch", rows[0]["path"])
 	assert.EqualValues(t, len(next), rows[0]["size"])
 
+	// The listing has the storage's own date, not the moment the save ended:
+	// a page that gives the folder a new key names the version by it, and the
+	// editing session knows the storage's (coedit_rekey.go).
+	node, err := f.store.GetNodeByPath(context.Background(), f.st.ID, pathkey.Hash(f.st.ID, "/kasa/doc.sketch"))
+	require.NoError(t, err)
+	fi, err := os.Stat(filepath.Join(f.root, "kasa", "doc.sketch"))
+	require.NoError(t, err)
+	require.NotNil(t, node.BackendMtime)
+	assert.True(t, node.BackendMtime.Equal(fi.ModTime()), "listed %s, stored %s", node.BackendMtime, fi.ModTime())
+
 	// The answer's size and date are the next save's `expect`.
-	third := "filexe2e\x02" + "a-streamed-ciphertext"
+	third := sealedtest.Stream("a-streamed-ciphertext", 40)
 	code, body = f.uiSave(t, "sketch", "editor", target+"&e2e=1&expect="+url.QueryEscape(fmt.Sprintf("%d:%d", len(next), int64(modified))), third)
 	require.Equal(t, http.StatusOK, code, body)
 	assert.Equal(t, third, f.readFile(t, "kasa/doc.sketch"))
@@ -230,7 +242,8 @@ func TestAppUIE2E_AChunkedSaveKeepsItsDoor(t *testing.T) {
 	f.writeFile(t, "kasa/doc.sketch", sketchCiphertext)
 	target := "path=" + url.QueryEscape("main://kasa/doc.sketch")
 
-	code, body := f.uiSave(t, "sketch", "editor", target+"&e2e=1&chunk=start", "filexe2e\x01first-")
+	whole := sealedtest.File("chunks", 40)
+	code, body := f.uiSave(t, "sketch", "editor", target+"&e2e=1&chunk=start", whole[:60])
 	require.Equal(t, http.StatusAccepted, code, body)
 	var started struct {
 		Session  string `json:"session"`
@@ -241,9 +254,9 @@ func TestAppUIE2E_AChunkedSaveKeepsItsDoor(t *testing.T) {
 
 	code, body = f.uiSave(t, "sketch", "editor", target+rest, "second")
 	require.Equal(t, http.StatusNotFound, code, "a chunk without the door is not this save's: %s", body)
-	code, body = f.uiSave(t, "sketch", "editor", target+"&e2e=1"+rest, "second")
+	code, body = f.uiSave(t, "sketch", "editor", target+"&e2e=1"+rest, whole[60:])
 	require.Equal(t, http.StatusOK, code, body)
-	assert.Equal(t, "filexe2e\x01first-second", f.readFile(t, "kasa/doc.sketch"))
+	assert.Equal(t, whole, f.readFile(t, "kasa/doc.sketch"))
 }
 
 // The install review lists the derived grant with its own sentence.

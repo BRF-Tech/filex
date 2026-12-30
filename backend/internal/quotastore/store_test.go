@@ -15,14 +15,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
-
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // env is a store wrapped in the accounting decorator plus two users.
@@ -55,7 +54,7 @@ func newEnv(t *testing.T) *env {
 
 func mkUser(t *testing.T, store db.Store, email string) int64 {
 	t.Helper()
-	hash, err := authlocal.HashPassword("Passw0rd!123")
+	hash, err := dbtest.HashPassword("Passw0rd!123")
 	require.NoError(t, err)
 	u, err := store.CreateUser(context.Background(), email, hash, model.RoleUser, "en", "UTC")
 	require.NoError(t, err)
@@ -558,4 +557,46 @@ func TestCheckTransferOn_AsksBelowZeroToo(t *testing.T) {
 	require.ErrorIs(t, q.CheckTransferOn(ctx, e.bob, e.storageID, -19), quota.ErrQuotaExceeded)
 	require.ErrorIs(t, q.CheckTransferOn(ctx, e.bob, e.storageID, 1), quota.ErrQuotaExceeded)
 	require.NoError(t, q.CheckWriteOn(ctx, e.bob, e.storageID, -19), "a write that shrinks a file is not refused")
+}
+
+// Who wrote is stored with what was written. An account that is gone by then
+// (a queued write of a deleted user) takes its name along, not the content.
+func TestUpdateNodeMeta_OfADeletedAccountStillLands(t *testing.T) {
+	e := newEnv(t)
+	n := e.file(t, asUser(e.alice), "a.txt", 10)
+	require.NoError(t, e.acct.UpdateNodeMeta(asUser(e.bob), n.ID, 20, "text/plain", "e2", time.Now()))
+	assert.Equal(t, e.bob, *e.actor(t, n.ID))
+
+	require.NoError(t, e.acct.UpdateNodeMeta(quotastore.WithActor(context.Background(), 987654), n.ID, 30, "text/plain", "e3", time.Now()))
+	row := e.node(t, n.ID)
+	assert.EqualValues(t, 30, row.Size)
+	assert.Equal(t, "e3", row.Etag)
+	assert.Equal(t, e.bob, *row.LastActorID, "a name that cannot be stored leaves the one before")
+}
+
+// A purge that waits for the database, and a scan's delete pass that has it and
+// drops the same row: both waited for each other, and every request after them.
+func TestHardDeleteNode_InATransactionWaitsForNoOtherPurge(t *testing.T) {
+	e := newEnv(t)
+	n := e.file(t, asUser(e.alice), "a.txt", 10)
+	ctx := context.Background()
+	purged := make(chan error, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- e.acct.WithTx(ctx, func(ctx context.Context) error {
+			go func() { purged <- e.acct.HardDeleteNode(context.Background(), n.ID) }()
+			time.Sleep(200 * time.Millisecond)
+			return e.acct.HardDeleteNode(ctx, n.ID)
+		})
+	}()
+	for _, c := range []chan error{done, purged} {
+		select {
+		case err := <-c:
+			require.NoError(t, err)
+		case <-time.After(20 * time.Second):
+			t.Fatal("they wait for each other")
+		}
+	}
+	_, err := e.raw.GetNode(ctx, n.ID)
+	require.Error(t, err)
 }

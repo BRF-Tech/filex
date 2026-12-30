@@ -96,6 +96,28 @@ describe('the damaged file check card', () => {
     expect(text).toContain('/photos/a.jpg');
     expect(text).toContain('disk');
     expect(w.text()).not.toContain(en.protection.fileCheck.none);
+    expect(text).toContain(en.protection.fileCheck.versionNone);
+  });
+
+  it('names the version that can be restored, and whether it is the same content', () => {
+    const row = {
+      storage_id: 1, storage: 'disk', path: '/a', name: 'a', size: 1, expected: 'aa', found: 'bb',
+      found_at: '2026-12-02T10:00:00Z', checked_at: '2026-12-02T10:00:00Z',
+    };
+    const w = open(
+      check({
+        damaged_total: 2,
+        damaged: [
+          { ...row, id: 1, version: { version_n: 3, created_at: '2026-12-01T10:00:00Z', same: true } },
+          { ...row, id: 2, version: { version_n: 7, created_at: '2026-12-01T10:00:00Z', same: false } },
+        ],
+      }),
+    );
+    const text = w.get('[data-testid="file-check-damaged"]').text();
+    expect(text).toContain('Version 3');
+    expect(text).toContain(en.protection.fileCheck.versionSame);
+    expect(text).toContain('Version 7');
+    expect(text).toContain(en.protection.fileCheck.versionOlder);
   });
 
   it('saves both numbers and puts a refusal under the field the server names', async () => {

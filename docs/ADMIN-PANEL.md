@@ -22,14 +22,14 @@ People, Settings, Maintenance & records:
 
 | Panel | Section | Pages |
 |---|---|---|
-| **Files & storage** | Files | Files (the file manager), File history, Shares, Trash, Tagged files, Duplicates (its cards are the whole report's totals, `total_groups` / `total_copies` / `total_waste` from `GET /api/admin/duplicates`, beside the 100 largest groups), Search index (its stats and rebuild; it links to the search settings on General) - see [Sharing](SHARING.md), [Trash & versioning](TRASH-VERSIONING.md), [Search](SEARCH.md) |
+| **Files & storage** | Files | Files (the file manager), File history, Shares, Trash, Tagged files, Duplicates (its cards are the whole report's totals, `total_groups` / `total_copies` / `total_waste` from `GET /api/admin/duplicates`, beside the 100 largest groups), [Rules](RULES.md#for-administrators) (everybody's, and the ones waiting for approval), Search index (its stats and rebuild; it links to the search settings on General) - see [Sharing](SHARING.md), [Trash & versioning](TRASH-VERSIONING.md), [Search](SEARCH.md) |
 | | Apps | One row per installed app that has a screen of its own - see [Apps](APP-PLUGINS.md). The section is not shown when no app has one. |
-| | Storage | Storages, Connections, Sync runs, Replica, Usage & cost - see [Storage](STORAGE.md), [Protocols](PROTOCOLS.md), [Replication](REPLICATION.md), [Usage & cost](USAGE.md) |
+| | Storage | Storages, Storage space, Connections, Sync runs, Replica, Usage & cost - see [Storage](STORAGE.md), [Quotas](QUOTAS.md#what-fills-a-quota-and-the-open-uploads), [Protocols](PROTOCOLS.md), [Replication](REPLICATION.md), [Usage & cost](USAGE.md) |
 | **People** | People & access | Users, Groups, Roles, Folder access, Tenants - see [Roles & permissions](PERMISSIONS.md), [Groups](GROUPS.md), [RBAC & folder access](RBAC.md), [Multi-tenancy](MULTI-TENANCY.md) |
 | **Settings** | General | General (the [public address](#the-public-address), the server's defaults - default language, sync interval, unfinished uploads, file cache, thumbnail cache upkeep, the locks on documents being edited - the thumbnail settings, the search settings, New accounts (sign-up on the sign-in page and what every new account starts with: a role, groups, access, a folder of its own and a storage quota, for every new account and per role, [RBAC.md](RBAC.md#what-a-new-account-starts-with), [QUOTAS.md](QUOTAS.md#the-quota-a-new-account-starts-with)) and the mail server), Branding, Templates (every mail and public page), Appearance (themes, the default folder view, the stylesheet), Multi-tenant mode, My tenant - see [Configuration](CONFIGURATION.md), [Templates](TEMPLATES.md), [Thumbnails](thumbnails.md), [Multi-tenancy](MULTI-TENANCY.md), [Tenant self-service](TENANT-ADMIN.md) |
 | | Security & data | Identity providers, Sign-in security, Bot protection, Encryption, Protection - see [SSO](SSO.md), [LDAP](LDAP.md), [Bot protection](BOT-PROTECTION.md), [End-to-end encryption](E2E-ENCRYPTION.md), [Protection](PROTECTION.md) |
 | | File processing & integrations | Archives, Plugins (with Install requests, the trusted stores and who sees [the store screen](APP-PLUGINS.md#the-store-screen)), External services, Webhooks, Notifications (the history and the [notification digest](NOTIFICATIONS.md#the-digest)'s defaults), API / MCP, AI assistant, AI search - see [Archives](ARCHIVES.md), [Storage plugins](PLUGINS.md), [Apps](APP-PLUGINS.md), [OnlyOffice](ONLYOFFICE.md), [Notifications & webhooks](NOTIFICATIONS.md), [MCP](MCP.md), [AI assistant](AI-ASSISTANT.md), [AI search](AI-SEARCH.md) |
-| **Maintenance & records** | Maintenance & records | Queue, Tools, Audit log, [File activity](#file-activity), [Diagnostics](CLI.md#filex-doctor---check-a-local-installation) (platform operators), Updates, About - see [Updates](UPDATES.md) |
+| **Maintenance & records** | Maintenance & records | Queue, Tools, Audit log, [File activity](#file-activity), [Rewind](#rewind), [Diagnostics](CLI.md#filex-doctor---check-a-local-installation) (platform operators), Updates, About - see [Updates](UPDATES.md) |
 
 ![The Settings panel open over Admin → Settings → General: three columns, a line under every page](https://filex.sh/shots/megamenu/settings-panel-1440.e2ff1c07905c.png)
 
@@ -95,13 +95,13 @@ the same rule the server applies to each page's API:
   | Maintenance & records | Queue, Diagnostics, Updates |
 
   What they are offered works on their tenant: Files, File history, Shares,
-  Trash, Tagged files, Duplicates, Storages, Connections, Sync runs; Users,
+  Trash, Tagged files, Duplicates, Rules, Storages, Storage space, Connections, Sync runs; Users,
   Groups, Roles, Folder access; under Settings, Branding, Templates (their
   tenant's own), My tenant (their
   own sign-in, apps and domains), Encryption, API / MCP and Notifications - where
   they see their tenant's [summary defaults](NOTIFICATIONS.md#the-digest),
   not the instance's history; and Tools, Audit log, File activity (their
-  tenant's rows), About. On *Storages* they change the settings of their
+  tenant's rows), Rewind (their tenant's own storages), About. On *Storages* they change the settings of their
   tenant's storages, but not where a storage points, and *New storage* is not
   offered: both are the platform operator's
   ([Multi-tenancy](MULTI-TENANCY.md#where-a-storage-points)). The capability behind it is `caller_platform` (true on a
@@ -160,7 +160,7 @@ the card. Which value wins, and what is checked before one is saved:
 to files, beside the Audit log's administrative trail: one row per operation,
 newest first.
 
-![Admin → File activity: eight operations by two people, from the explorer, an API key and WebDAV](https://filex.sh/shots/fileactivity/file-activity-1440.9c95eb2bbb41.png)
+![Admin → File activity: eight operations by two people, from the explorer, an API key and WebDAV](https://filex.sh/shots/fileactivity/file-activity-1440.4f616063df39.png)
 
 A row opens its details, with the raw record:
 
@@ -174,6 +174,7 @@ A row opens its details, with the raw record:
 | Storage, Path | the storage and the path in it; for a move, rename or copy, `from → to` |
 | Size | the size after, or `before → after` for a change |
 | Protocol | Web (the explorer and the apps, the desktop app), API key, MCP, WebDAV, S3, SFTP, FTPS, NFS, Share link, Office editor, App, System |
+| Program | Browser, Desktop app, Mobile app, Mounted drive (`filex mount`), Folder sync or Command line: what the program said about itself. Empty for other programs and for older rows |
 | IP | the client's address, as [the trusted-proxy rule](CONFIGURATION.md#trusted-proxies) reads it |
 | Result | OK, or Failed: a download that stopped before the last byte |
 
@@ -196,7 +197,7 @@ One row is one **operation**, not one I/O call:
   credential of the request that asked for it.
 
 The filters are the period, part of an account's address, the storage, part
-of a path (the destination counts), the action, the protocol and the result.
+of a path (the destination counts), the action, the protocol, the program and the result.
 **Export CSV** downloads every row of the filter (up to a million: export a
 longer log a period at a time), written by the server as it reads; a cell a
 spreadsheet would run as a formula starts with an apostrophe.
@@ -217,6 +218,75 @@ The log grows with the traffic and filex does not prune it.
 The same rows: `GET /api/admin/file-activity` and
 `GET /api/admin/file-activity.csv` ([BACKEND.md](BACKEND.md#file-activity)),
 and the MCP tool `admin_file_activity_list` ([MCP.md](MCP.md)).
+
+## Rewind
+
+*Admin → Maintenance & records → Rewind* puts a storage, or one folder of it,
+back to how it was at an earlier moment. It is for the day when many files
+went wrong at once: an account that was taken over, a sync client that
+overwrote a folder, ransomware on somebody's computer. For one file, its
+[version history](TRASH-VERSIONING.md) is quicker.
+
+The page has three steps, and no file changes before the last one.
+
+**1. Choose.**
+
+- The storage, and a folder in it if not the whole storage.
+- The moment: a date, a time and a time zone, with the same moment in UTC
+  under them. The chart shows how many files were changed, deleted, made and
+  moved in each hour (each six hours or each day over a longer period).
+  Pressing a bar chooses its start, just before those changes. The chart says
+  when the record of changes began and hatches every stretch it does not
+  cover.
+- Whose changes: *Everyone's changes*, or *Only these accounts* with a list of
+  the accounts that changed something since then and how much.
+- What happens to files made after that moment: to the trash (the default), to
+  a separate folder, or left where they are.
+
+![The first step of Rewind: the folder, the moment, and a chart of how much was changed when](https://filex.sh/shots/rewind/rewind-choose-1440.5987f6a84b4d.png)
+
+**2. Check the preview.** The server works out what would happen to every
+file, and the table lists them all:
+
+| | What it means | Selected at first |
+|---|---|---|
+| Earlier content | The content from that moment comes back | Yes |
+| Back from the trash | Deleted since, comes back from the trash | Yes |
+| New since then | Did not exist then, goes where step 1 says | Yes |
+| Conflict | Somebody who was not chosen changed it as well | No |
+| Not certain | What it held then cannot be told for certain | No |
+| Cannot be brought back | No copy from that moment exists | Never |
+| Nothing to do | Already as it was, or only moved | Never |
+
+Pressing a number above the table shows only those files. A conflict or a file
+that is not certain can be selected by hand; the reason stands beside it. One
+new file can be sent somewhere else than the rest from its *Actions* menu.
+*Download CSV* saves the whole list.
+
+![The preview of a rewind: every file with what would happen to it](https://filex.sh/shots/rewind/rewind-preview-1440.dd812eab56c8.png)
+
+The number of files that cannot be brought back stands beside **Start the
+rewind**, along with the space it needs. With too little free space the button
+is off and the page says how much is missing. A preview can be started for one
+day; after that, *Preview again*.
+
+**3. Rewind.** Before it starts, the page sums up what will happen and reminds
+you to stop the cause first: disable the account you suspect and delete its
+API keys. While it runs, the page shows how far it is, and
+*Stop* and *Resume* work at any time. You can leave the page: the work goes on
+on the server and is in the operations tray.
+
+Afterwards the table says how each file ended. A file that changed while the
+rewind ran is skipped, not overwritten; *Preview again* shows what is left.
+The content that was replaced stays in each file's version history, so a
+rewind can itself be undone. Moves and renames are listed and not undone.
+
+*Earlier rewinds*, at the foot of the page, lists the rewinds of the last
+months with their results. A preview nobody started can be deleted there, and
+goes by itself after a week.
+
+An administrator can rewind any storage; on a multi-tenant install a tenant's
+administrator, the storages that belong to their tenant alone.
 
 ## Settings that turn a protection off
 
@@ -273,7 +343,7 @@ per section, and every section open - so a page is two taps away: *Menu*,
 then the page. The drawer opens scrolled to the page you are on, and closes
 when you choose one, tap outside it or press its close button.
 
-![The admin menu's drawer on a 390-pixel phone](https://filex.sh/shots/megamenu/drawer-390.87578e6d3101.png)
+![The admin menu's drawer on a 390-pixel phone](https://filex.sh/shots/megamenu/drawer-390.2b60d767059b.png)
 
 ## Search
 

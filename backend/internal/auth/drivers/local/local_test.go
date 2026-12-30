@@ -27,6 +27,12 @@ func TestHashPassword_RoundTrip(t *testing.T) {
 	require.True(t, strings.HasPrefix(hash, "$2"), "expected bcrypt prefix, got %q", hash[:4])
 
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)))
+
+	// The other tests seed cheaper hashes (dbtest.HashPassword), so what a
+	// real account's hash costs is held here.
+	cost, err := bcrypt.Cost([]byte(hash))
+	require.NoError(t, err)
+	require.Equal(t, bcrypt.DefaultCost, cost)
 }
 
 // TestHashPassword_WrongPassword ensures CompareHashAndPassword fails for

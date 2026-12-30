@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/storage"
 )
@@ -45,12 +46,12 @@ const (
 	settleWait = 30 * time.Second
 )
 
-// record makes v's row. With an error, sure says that no row has v's content.
-func (s *Service) record(ctx context.Context, v *model.NodeVersion) (_ *model.NodeVersion, sure bool, _ error) {
+// record makes v's row, held until `until` when that is given. With an error, sure says that no row has v's content.
+func (s *Service) record(ctx context.Context, v *model.NodeVersion, until time.Time) (_ *model.NodeVersion, sure bool, _ error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleWait)
 	defer cancel()
 	for try := 1; ; try++ {
-		created, err := s.Store.CreateNodeVersion(ctx, v)
+		created, err := s.create(ctx, v, until)
 		if err == nil {
 			return created, true, nil
 		}
@@ -68,6 +69,22 @@ func (s *Service) record(ctx context.Context, v *model.NodeVersion) (_ *model.No
 		}
 		v.VersionN = rows[0].VersionN + 1
 	}
+}
+
+func (s *Service) create(ctx context.Context, v *model.NodeVersion, until time.Time) (created *model.NodeVersion, err error) {
+	if until.IsZero() {
+		return s.Store.CreateNodeVersion(ctx, v)
+	}
+	err = s.Store.WithTx(db.OnlySQL(ctx), func(ctx context.Context) error {
+		if created, err = s.Store.CreateNodeVersion(ctx, v); err != nil {
+			return err
+		}
+		return s.Store.HoldNodeVersion(ctx, created.ID, until.Unix())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return created, nil
 }
 
 // discard deletes a copy nothing refers to, also when the caller has left.

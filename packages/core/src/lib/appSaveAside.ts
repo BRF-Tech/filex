@@ -25,6 +25,19 @@ export function versionOf(header: string | null | undefined): { size: number; mo
   return { size: Number(m[1]), modified: Number(m[2]) };
 }
 
+/**
+ * The name of a conflict copy of `name`, as the server's own copies are
+ * called (backend internal/officesave ConflictName): for a file whose name
+ * the server may not know. `n` past 1 numbers it, for a name that is taken.
+ */
+export function conflictCopyName(name: string, at: number, n = 1): string {
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  const time = new Date(at).toISOString().replace(/[-:]/g, '').slice(0, 15);
+  return `${stem}.filex-conflict-${time}${n > 1 ? ` (${n})` : ''}${ext}`;
+}
+
 /** A file extension as `beside` names it: lower case, no dot. */
 const EXT = /^[a-z0-9]{2,8}$/;
 

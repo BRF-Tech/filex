@@ -69,6 +69,23 @@ func TestRunInTerminalTypesTheLogin(t *testing.T) {
 	require.Equal(t, 7, exit.ExitCode())
 }
 
+// mount_smbfs has the name in its address and asks for the password only.
+func TestRunInTerminalTypesAPasswordAlone(t *testing.T) {
+	const asks = `
+stty -echo </dev/tty
+printf 'Password for localhost: ' >/dev/tty; read p </dev/tty
+stty echo </dev/tty
+printf '%s' "$p" > "$1"; echo "no such share: $p"; exit 3
+`
+	got := filepath.Join(t.TempDir(), "got")
+	out, err := Password("s3cret").runInTerminal(exec.Command("bash", "-c", asks, "ask", got), openTestTerminal)
+	require.Error(t, err)
+	b, err := os.ReadFile(got)
+	require.NoError(t, err)
+	require.Equal(t, "s3cret", string(b))
+	require.Contains(t, out, "no such share: (hidden)")
+}
+
 func TestAnswersOneQuestionAtATime(t *testing.T) {
 	l, err := New()
 	require.NoError(t, err)

@@ -39,6 +39,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/observability"
 	"github.com/brf-tech/filex/backend/internal/plugin"
+	"github.com/brf-tech/filex/backend/internal/quotastore"
 	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/server"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -74,6 +75,8 @@ func main() {
 		clientCmd(),
 		syncCmd(),
 		mountCmd(),
+		mountGuardCmd(),
+		coeditCmd(),
 		selfUpdateCmd(),
 		e2eEscrowCmd(),
 		decryptCmd(),
@@ -760,7 +763,7 @@ func storageRemoveCmd() *cobra.Command {
 				return err
 			}
 			defer conn.Close()
-			store := sealstore.Wrap(drv.NewStore(conn), cfg.SecretKey)
+			store := quotastore.New(sealstore.Wrap(drv.NewStore(conn), cfg.SecretKey))
 			st, err := store.GetStorageByName(context.Background(), name)
 			if err != nil {
 				return err

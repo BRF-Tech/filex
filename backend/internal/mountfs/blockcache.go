@@ -117,10 +117,21 @@ func (c *blockCache) put(k string, data []byte) {
 func (c *blockCache) drop(version string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	prefix := version + "\x00#"
+	c.forget(func(k string) bool { return strings.HasPrefix(k, version+"\x00#") })
+}
+
+// dropIf forgets the blocks whose key is one of those.
+func (c *blockCache) dropIf(which func(key string) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.forget(which)
+}
+
+// forget is dropIf for a caller that holds mu.
+func (c *blockCache) forget(which func(key string) bool) {
 	kept := c.order[:0]
 	for _, k := range c.order {
-		if strings.HasPrefix(k, prefix) {
+		if which(k) {
 			delete(c.blocks, k)
 			continue
 		}

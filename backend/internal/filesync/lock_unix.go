@@ -16,7 +16,12 @@ import (
 // os.ReadFile of the lock file (readHolder does exactly that) would silently
 // let go of it. A flock belongs to the open file and ends with it, or with
 // the process.
-func lockFile(f *os.File) error {
+func lockFile(f *os.File) error { return flock(f, unix.LOCK_EX) }
+
+// lockFileShared takes the lock together with whoever else shares it.
+func lockFileShared(f *os.File) error { return flock(f, unix.LOCK_SH) }
+
+func flock(f *os.File, how int) error {
 	rc, err := f.SyscallConn()
 	if err != nil {
 		return err
@@ -24,7 +29,7 @@ func lockFile(f *os.File) error {
 	var lerr error
 	if err := rc.Control(func(fd uintptr) {
 		for {
-			lerr = unix.Flock(int(fd), unix.LOCK_EX|unix.LOCK_NB)
+			lerr = unix.Flock(int(fd), how|unix.LOCK_NB)
 			if !errors.Is(lerr, unix.EINTR) {
 				return
 			}

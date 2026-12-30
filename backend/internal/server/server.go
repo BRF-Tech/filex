@@ -44,6 +44,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/filecache"
 	"github.com/brf-tech/filex/backend/internal/filecheck"
 	"github.com/brf-tech/filex/backend/internal/ftpsrv"
+	"github.com/brf-tech/filex/backend/internal/history"
 	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/importer"
@@ -60,6 +61,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/permgap"
+	"github.com/brf-tech/filex/backend/internal/plainmark"
 	"github.com/brf-tech/filex/backend/internal/plugin"
 	"github.com/brf-tech/filex/backend/internal/pluginreq"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
@@ -68,8 +70,10 @@ import (
 	"github.com/brf-tech/filex/backend/internal/queue"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
+	"github.com/brf-tech/filex/backend/internal/recovery"
 	"github.com/brf-tech/filex/backend/internal/replica"
 	"github.com/brf-tech/filex/backend/internal/returnto"
+	"github.com/brf-tech/filex/backend/internal/rules"
 	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/search"
 	"github.com/brf-tech/filex/backend/internal/secretbox"
@@ -138,8 +142,10 @@ type Server struct {
 	// thumbRefresh draws what listings and the sync find missing or stale
 	// (thumb.Refresher). Nil when thumbnails are switched off.
 	thumbRefresh *thumb.Refresher
-	resolver     func(int64) (storage.Driver, error)
-	mailer       *mailer.Service
+	// plainMarks looks at the files of encrypted folders (internal/plainmark).
+	plainMarks *plainmark.Checker
+	resolver   func(int64) (storage.Driver, error)
+	mailer     *mailer.Service
 	// templates renders every mail and public page (internal/templates):
 	// filex's own templates, or the ones an administrator replaced.
 	templates *templates.Renderer
@@ -268,7 +274,9 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	} else if len(done) > 0 {
 		slog.Info("secrets at rest: kept as digests or sealed", slog.Any("rows", map[string]int(done)))
 	}
-	accounting := quotastore.New(sealstore.New(dbDrv.NewStore(sqlDB), atRestBox))
+	// The journal of what happens to the files goes INSIDE the accounting one,
+	// which reads the row a change is about and hands it on (internal/history).
+	accounting := quotastore.New(history.New(sealstore.New(dbDrv.NewStore(sqlDB), atRestBox)))
 	accounting.AttachMetrics(quotaMetrics{})
 	// The identity wrapper goes OUTSIDE the accounting one so it sees every
 	// CreateUser, including those made by the JIT provisioning in the OIDC,
@@ -315,6 +323,14 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	instancesettings.SetLive("import.allow_private", func(_ context.Context, v any) {
 		if on, ok := v.(bool); ok {
 			importSwitches.SetAllowPrivate(on)
+		}
+	})
+	// People's rules: whether they run at all (internal/rules).
+	ruleSwitches := &rules.Switches{}
+	ruleSwitches.SetEnabled(cfg.Rules.Enabled)
+	instancesettings.SetLive("rules.enabled", func(_ context.Context, v any) {
+		if on, ok := v.(bool); ok {
+			ruleSwitches.SetEnabled(on)
 		}
 	})
 	// Before the first storage opens: a driver reads its certificate switch as
@@ -1051,6 +1067,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		}
 	}
 	srvObj.resolver = resolver
+	srvObj.plainMarks = plainmark.New(store, resolver, 0)
 
 	// forgetStorage drops a cached driver so the next resolve rebuilds it from
 	// the row as it now stands - its configuration and its replication link
@@ -1648,6 +1665,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		ManifestURL:    cfg.Update.ManifestURL,
 		Window:         update.ParseWindow(cfg.Update.Window),
 		Interval:       cfg.Update.Interval,
+		KeepBackups:    cfg.Update.KeepBackups,
 		StateDir:       cfg.DataDir,
 		CurrentVersion: version.Version,
 	})
@@ -1723,6 +1741,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		External:                 extResolver,
 		Thumbs:                   pipeline,
 		ThumbRefresh:             thumbRefresh,
+		PlainMarks:               srvObj.plainMarks,
 		Share:                    shareSvc,
 		OnlyOffice:               ooSvc,
 		Ops:                      opsSvc,
@@ -1763,6 +1782,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 		LoginGuard:               loginGuard,
 		TenantLockout:            tenantLockout,
 		ImportSwitches:           importSwitches,
+		RuleSwitches:             ruleSwitches,
 	}
 	// Editing together (internal/coedit, task #189): the relay an app
 	// interface with files:co-edit edits a file through. The raw store: its
@@ -1779,13 +1799,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 			MaxLogBytes:      int64(cfg.CoEdit.MaxLogMB) << 20,
 			MaxBlobBytes:     int64(cfg.CoEdit.MaxBlobMB) << 20,
 			UnsavedRetention: time.Duration(cfg.CoEdit.UnsavedDays) * 24 * time.Hour,
-			OnDeparture: func(ctx context.Context, d coedit.Departure) {
-				uid := d.Member.UserID
-				_ = store.InsertAuditEntry(context.WithoutCancel(ctx), &model.AuditEntry{
-					UserID: &uid, Action: "app_plugin.coedit_leave", TargetType: "app_plugin", TargetID: d.App,
-					Metadata: map[string]any{"storage_id": d.StorageID, "path": d.Path, "session": d.SID, "client": d.Member.Client, "reason": d.Reason},
-				})
-			},
+			OnDeparture:      handlers.CoEditDeparture(store),
 		})
 		deps.CoEdit = srvObj.coedit
 		if !authBox.Enabled() {
@@ -1857,6 +1871,8 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// expire after seven days — this labels them hourly (the rule refuses a
 	// late approval whatever its row still says).
 	deps.E2ERequests.StartSweeper(ctx)
+	// What people want done with their files by itself (docs/RULES.md).
+	deps.RuleEngine.Start(ctx)
 	// The AI assistant's conversations are kept for the retention the
 	// administrator set (Admin -> Settings -> AI assistant): swept hourly.
 	deps.Assistant.StartRetention(ctx)
@@ -2442,6 +2458,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.thumbRefresh != nil {
 		go s.thumbRefresh.Run(ctx, 2)
 	}
+	go s.plainMarks.Run(ctx, 4)
 	if s.replicaCron != nil {
 		s.replicaCron.Start()
 		_ = s.replicaCron.Reload(ctx)
@@ -2482,6 +2499,22 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.versions != nil {
 		go s.versions.RunRetentionLoop(ctx, 24*time.Hour)
 	}
+	// The protection period: since when the journal is whole, and every hour
+	// what is older than the period goes - lines of the journal, and versions
+	// kept of files deleted on the storage itself (issue #666).
+	if err := recovery.Begin(ctx, s.store); err != nil {
+		slog.Warn("recovery: could not record since when file changes are written down", slog.String("err", err.Error()))
+	}
+	go history.Run(ctx, s.store, func(ctx context.Context) {
+		if s.versions == nil {
+			return
+		}
+		if n, err := s.versions.ExpireKept(ctx); err != nil {
+			slog.Warn("versioning: kept versions whose time is over could not be deleted", slog.String("err", err.Error()))
+		} else if n > 0 {
+			slog.Info("versioning: deleted the kept versions whose time is over", slog.Int("versions", n))
+		}
+	})
 	// The file check: off unless an administrator switched it on, asked about
 	// once a minute (internal/filecheck).
 	if s.fileCheck != nil {

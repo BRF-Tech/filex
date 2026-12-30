@@ -8,8 +8,8 @@ import (
 
 	goftp "github.com/jlaffaye/ftp"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // FTPS on a multi-tenant install (#128): the tenant comes from the name the
@@ -29,7 +29,7 @@ func TestFTPSRealmFromSNI(t *testing.T) {
 		t.Fatal(err)
 	}
 	mk := func(email, pass string, p *model.Provider) {
-		hash, err := authlocal.HashPassword(pass)
+		hash, err := dbtest.HashPassword(pass)
 		if err != nil {
 			t.Fatal(err)
 		}

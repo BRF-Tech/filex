@@ -467,7 +467,7 @@ func (h *Imports) RunImport(ctx context.Context, run *ops.ImportRun) (ops.Import
 		Place:   r.place,
 		Failed:  r.failed,
 		OnDir:   func(_, dst string) { r.landedDir(ctx, dst) },
-		OnFile:  func(_, dst string, size int64) { r.landedFile(ctx, dst, size) },
+		OnFile:  func(_, _ string, size int64, sum string) { r.landedFile(ctx, size, sum) },
 		OnBytes: run.Bytes,
 	}
 	skipped, err := ops.Transfer(ctx, r.src, r.dst, r.job.SourcePath, r.job.DestPath, hooks)
@@ -1333,7 +1333,8 @@ func (r *importRun) landedDir(ctx context.Context, dst string) {
 }
 
 // landedFile is OnFile: the bytes are at the destination and verified.
-func (r *importRun) landedFile(ctx context.Context, _ string, size int64) {
+// sum is their SHA-256.
+func (r *importRun) landedFile(ctx context.Context, size int64, sum string) {
 	c := r.retire()
 	if c == nil {
 		return
@@ -1370,7 +1371,7 @@ func (r *importRun) landedFile(ctx context.Context, _ string, size int64) {
 			if r.reasonOf(err) == importReasonAside {
 				// It is the only copy here now: catalogued, and named to the person.
 				at, etag, mtime := storage.Landed(ctx, r.dst, c.land, size)
-				r.sy.WriteWithoutNotification(ctx, r.st, c.land, at, mimeByExt(to))
+				r.sy.WriteWithoutNotification(db.WithWrittenDigest(ctx, c.land, size, sum), r.st, c.land, at, mimeByExt(to))
 				c.was.DstPath, c.was.DstSize, c.was.DstEtag, c.was.DstMtime = c.land, at, etag, unixOf(mtime)
 			}
 			fail(err)
@@ -1386,7 +1387,7 @@ func (r *importRun) landedFile(ctx context.Context, _ string, size int64) {
 		}
 		defer release()
 	}
-	r.arrived(ctx, c.rec, size)
+	r.arrived(db.WithWrittenDigest(ctx, c.rec.DstPath, size, sum), c.rec, size)
 	if c.aside != "" {
 		// The one an earlier run could not name, unless somebody changed it.
 		if got, err := r.dst.Stat(ctx, c.aside); err == nil && got.Size == c.was.DstSize && unixOf(got.Mtime) == c.was.DstMtime {

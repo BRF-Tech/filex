@@ -185,12 +185,15 @@ func TestWatchBurstCoalescesAndLosesNoFolder(t *testing.T) {
 // "overflow" — the mirror does a full pass instead.
 func TestWatchOverflowsInsteadOfGrowingWithoutBound(t *testing.T) {
 	h := fastHub()
+	// The whole burst has to land in one window: with 20 ms a loaded machine
+	// under -race cut it in two, and neither half was over the limit.
+	h.coalesceMin, h.coalesceMax = time.Second, time.Second
 	c := NewClient(1, "engine", 64)
 	h.Watch(c, []WatchRoot{{StorageID: 1, Dir: "", Display: "docs://"}})
 	for i := 0; i < watchMaxDirs+50; i++ {
 		h.EmitChange(1, fmt.Sprintf("f%04d", i), ChangeEvent{Action: "upload"})
 	}
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(1500 * time.Millisecond)
 	frames := treeFrames(c)
 	last := frames[len(frames)-1]
 	if last["overflow"] != true {

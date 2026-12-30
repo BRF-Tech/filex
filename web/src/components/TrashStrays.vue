@@ -29,6 +29,7 @@ import { explorerAuth } from '@/lib/explorerConfig';
 import { formatBytes, formatDate } from '@/lib/format';
 import { liveTheme } from '@/lib/theme';
 import { useToastStore } from '@/stores/toast';
+import ProtectedDeleteDialog from '@/components/ProtectedDeleteDialog.vue';
 import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Select from '@/components/ui/Select.vue';
@@ -150,6 +151,7 @@ async function run(send: (id: number, keys: string[]) => Promise<TrashStrayResul
   const keys = [...target.value].sort((a, b) => Number(isKey(b)) - Number(isKey(a))).map((f) => f.key);
   let done = 0;
   const failures: TrashStrayResult['failures'] = [];
+  let mayOverride = false;
   working.value = { done: 0, total: keys.length };
   try {
     for (let i = 0; i < keys.length; i += PART) {
@@ -157,6 +159,7 @@ async function run(send: (id: number, keys: string[]) => Promise<TrashStrayResul
       const res = await send(id, part);
       done += res.done;
       failures.push(...res.failures);
+      mayOverride ||= res.can_override === true;
       // Gone already is gone from the list too.
       const kept = new Set(res.failures.filter((f) => f.error !== 'stray_gone').map((f) => f.key));
       const left = new Set(part.filter((k) => !kept.has(k)));
@@ -171,6 +174,13 @@ async function run(send: (id: number, keys: string[]) => Promise<TrashStrayResul
     page.value = Math.min(page.value, Math.max(1, Math.ceil(files.value.length / PAGE)));
   }
   if (done) toast.success(said(done));
+  // What the protection period holds: the operator is asked for a reason.
+  const held = new Set(failures.filter((f) => f.error === 'protected').map((f) => f.key));
+  if (mayOverride && held.size) {
+    heldSaid.value = failures.find((f) => f.error === 'protected')!.message;
+    target.value = files.value.filter((f) => held.has(f.key));
+    overriding.value = true;
+  }
   if (failures.length) {
     toast.error(t('trash.strays.failed', { count: failures.length, reason: failures[0]!.message }, failures.length));
   }
@@ -184,10 +194,14 @@ function restoreInto(dest: string) {
   );
 }
 
-function deleteForGood() {
+const overriding = ref(false);
+const heldSaid = ref('');
+
+function deleteForGood(reason?: string) {
   confirming.value = false;
+  overriding.value = false;
   void run(
-    (id, keys) => trashApi.deleteStrays(id, keys),
+    (id, keys) => trashApi.deleteStrays(id, keys, reason),
     (n) => t('trash.strays.deleted', { count: n }, n),
   );
 }
@@ -321,11 +335,13 @@ function rowActions(): ContextAction[] {
       <p class="text-sm">{{ t('trash.strays.delete_body', { count: target.length, size: sizeOf(target) }, target.length) }}</p>
       <template #footer>
         <Button variant="ghost" @click="confirming = false">{{ t('common.cancel') }}</Button>
-        <Button variant="danger" data-testid="trash-strays-delete-confirm" @click="deleteForGood">
+        <Button variant="danger" data-testid="trash-strays-delete-confirm" @click="deleteForGood()">
           {{ t('trash.strays.delete') }}
         </Button>
       </template>
     </Modal>
+
+    <ProtectedDeleteDialog v-model="overriding" :message="heldSaid" @confirm="deleteForGood" />
   </section>
 </template>
 

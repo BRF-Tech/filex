@@ -285,6 +285,9 @@
      value the inline fallbacks carried, identical in light + dark — declaring
      it changes nothing visually, it only makes the token real. */
   --fe-ok: #16a34a;
+  /* A person in a text edited together; `.fe-person--1` to `--5` set the others'.
+     White initials read on it, and it reads as a cursor on both palettes. */
+  --fe-person: #2563eb;
 }
 
 /* === The outward-facing page's own ground and card =====================

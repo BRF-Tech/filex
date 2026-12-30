@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Nothing leaves this page but through its preload: no connection, no
+         form target, no script but this one. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline' app://filex; script-src 'unsafe-inline'; form-action 'none'"
+    />
+    <title>filex</title>
+    <link rel="stylesheet" href="app://filex/style.css" />
+    <script>
+      (function () {
+        var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+        function apply() {
+          var dark = !!(mq && mq.matches);
+          document.documentElement.classList.toggle('dark', dark);
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        }
+        apply();
+        if (mq && mq.addEventListener) mq.addEventListener('change', apply);
+      })();
+    </script>
+    <style>
+      /* The connect window's look (index.html): --fe-* for every color, the
+         system's own as the fallback. */
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 24px 26px; font: var(--fe-text-md, 13px) / 1.5 var(--fe-font, system-ui), sans-serif;
+        background: var(--fe-bg, Canvas); color: var(--fe-text, CanvasText); }
+      h1 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+      p { margin: 0 0 12px; overflow-wrap: anywhere; }
+      label { display: block; font-size: var(--fe-text-sm, 12.5px); font-weight: 500; margin: 14px 0 6px; }
+      input { width: 100%; height: var(--fe-h-md, 34px); padding: 0 10px; border-radius: var(--fe-radius, 8px);
+        border: 1px solid var(--fe-border, GrayText); background: var(--fe-bg, Canvas); color: var(--fe-text, CanvasText);
+        font: inherit; font-size: var(--fe-text-sm, 12.5px); }
+      input:focus { outline: none; border-color: var(--fe-primary, Highlight); }
+      button { height: var(--fe-h-md, 34px); padding: 0 var(--fe-gap, 12px); border: 1px solid var(--fe-primary, Highlight);
+        border-radius: var(--fe-radius, 8px); font: inherit; font-size: var(--fe-text-sm, 12.5px); font-weight: 500;
+        background: var(--fe-primary, Highlight); color: var(--fe-text-on-primary, HighlightText); cursor: pointer; }
+      button:hover:not(:disabled) { background: var(--fe-primary-hover, Highlight); }
+      button:focus-visible { outline: 2px solid var(--fe-primary, Highlight); outline-offset: 2px; }
+      button:disabled { opacity: .55; cursor: not-allowed; }
+      button.ghost { background: var(--fe-bg, Canvas); color: var(--fe-text, CanvasText); border-color: var(--fe-border-strong, GrayText); }
+      button.ghost:hover:not(:disabled) { background: var(--fe-bg-hover, Canvas); }
+      button.link { height: auto; padding: 0; margin-top: 8px; border: 0; background: none; color: var(--fe-primary, LinkText); }
+      button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
+      .row { display: flex; justify-content: flex-end; gap: var(--fe-gap-sm, 8px); margin-top: 18px; }
+      .muted { color: var(--fe-text-muted, GrayText); font-size: var(--fe-text-xs, 12px); margin: 14px 0 0; }
+      .err { color: var(--fe-danger, LinkText); font-size: var(--fe-text-sm, 12.5px); margin: 10px 0 0; min-height: 18px; }
+    </style>
+  </head>
+  <body>
+    <form id="form">
+      <h1 id="title"></h1>
+      <p id="why"></p>
+      <div id="ask">
+        <label id="label" for="secret"></label>
+        <input id="secret" type="password" autocomplete="off" spellcheck="false" aria-describedby="err" />
+        <button type="button" class="link" id="swap"></button>
+      </div>
+      <p class="err" id="err" role="alert"></p>
+      <p class="muted" id="note"></p>
+      <p class="muted" id="copies" hidden></p>
+      <div class="row">
+        <button type="button" class="ghost" id="cancel"></button>
+        <button type="submit" id="open"></button>
+      </div>
+    </form>
+    <script>
+      const at = (id) => document.getElementById(id);
+      let words = {};
+      let vars = {};
+      let recovery = false;
+      const T = (key, more) => Object.entries({ ...vars, ...more }).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), words[key] || key);
+
+      function draw() {
+        at('label').textContent = T(recovery ? 'recoveryKey' : 'password');
+        at('swap').textContent = T(recovery ? 'usePassword' : 'useRecovery');
+      }
+
+      /** Nothing more to ask here: the sentence stays, and one button. */
+      function done(text) {
+        at('ask').hidden = true;
+        at('open').hidden = true;
+        at('err').textContent = text;
+        at('cancel').textContent = T('close');
+        at('cancel').focus();
+      }
+
+      at('swap').addEventListener('click', () => {
+        recovery = !recovery;
+        at('secret').value = '';
+        at('err').textContent = '';
+        draw();
+        at('secret').focus();
+      });
+      at('cancel').addEventListener('click', () => window.filexUnlock.close());
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.filexUnlock.close(); });
+
+      at('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const secret = at('secret').value;
+        if (!secret) { at('err').textContent = T('empty'); at('secret').focus(); return; }
+        at('err').textContent = '';
+        at('open').disabled = at('swap').disabled = at('secret').disabled = true;
+        at('open').textContent = T('opening');
+        let r;
+        try { r = await window.filexUnlock.submit(secret, recovery); }
+        catch { r = { ok: false, code: 'failed', detail: '' }; }
+        at('open').disabled = at('swap').disabled = at('secret').disabled = false;
+        at('open').textContent = T('open');
+        at('secret').value = '';
+        if (r.ok) {
+          if (r.unsaved) done(T('unsaved', { detail: r.unsaved }));
+          else window.filexUnlock.close();
+          return;
+        }
+        const text = T(r.code, { detail: r.detail || '' });
+        if (['not_encrypted', 'vault', 'not_found', 'auth', 'gone'].includes(r.code)) { done(text); return; }
+        at('err').textContent = text;
+        at('secret').focus();
+      });
+
+      (async () => {
+        const s = await window.filexUnlock.get();
+        if (!s) return;
+        words = s.words;
+        vars = { folder: s.folder, drive: s.drive };
+        document.documentElement.lang = s.lang;
+        document.documentElement.dir = s.rtl ? 'rtl' : 'ltr';
+        at('title').textContent = T('title');
+        at('why').textContent = T(s.changed ? 'changed' : 'locked');
+        at('note').textContent = T('note');
+        at('copies').textContent = T('copies');
+        at('copies').hidden = !s.leavesCopies;
+        at('open').textContent = T('open');
+        at('cancel').textContent = T('cancel');
+        draw();
+        at('secret').focus();
+      })();
+    </script>
+  </body>
+</html>

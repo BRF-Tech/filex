@@ -16,6 +16,7 @@ package versioning
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"path"
@@ -50,10 +51,12 @@ func Keys(ctx context.Context, store db.Store, nodeID int64) []string {
 // row is already gone, so a failure is logged and leaves an orphan behind,
 // never an error for the caller.
 //
-// ⚠ Only keys inside the node's own `.versions/<id>/` folder are deleted. The
+// ⚠ Only keys inside the node's own `.versions/<id>/` folder are deleted, and
+// those in the folder of a node that is no longer there: a file that came back
+// has the versions of the one it was (issue #666), under that one's id. The
 // key comes from a database row; a row that named anything else - a live file,
 // another node's history - is not something this cleanup may destroy.
-func Forget(ctx context.Context, drv storage.Driver, nodeID int64, keys []string) {
+func Forget(ctx context.Context, store db.Store, drv storage.Driver, nodeID int64, keys []string) {
 	if drv == nil || len(keys) == 0 {
 		return
 	}
@@ -61,10 +64,15 @@ func Forget(ctx context.Context, drv storage.Driver, nodeID int64, keys []string
 	if !ok {
 		return
 	}
-	dir := nodeDir(nodeID)
+	dirs := map[int64]bool{nodeID: true}
 	for _, k := range keys {
 		clean := strings.Trim(path.Clean("/"+k), "/")
-		if !strings.HasPrefix(clean, dir+"/") {
+		if of, ok := historyOf(clean); ok && !dirs[of] && store != nil {
+			if _, err := store.GetNode(ctx, of); errors.Is(err, sql.ErrNoRows) {
+				dirs[of] = true
+			}
+		}
+		if of, ok := historyOf(clean); !ok || !dirs[of] {
 			slog.Warn("versioning: a version row names a key outside its node's history; left alone",
 				slog.Int64("node", nodeID), slog.String("key", k))
 			continue
@@ -74,8 +82,8 @@ func Forget(ctx context.Context, drv storage.Driver, nodeID int64, keys []string
 				slog.Int64("node", nodeID), slog.String("key", clean), slog.String("err", err.Error()))
 		}
 	}
-	if objs, err := drv.List(ctx, dir); err == nil && len(objs) == 0 {
-		_ = d.Delete(ctx, dir)
+	for of := range dirs {
+		removeIfEmpty(ctx, drv, d, nodeDir(of))
 	}
 }
 

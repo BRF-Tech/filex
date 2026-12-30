@@ -24,6 +24,8 @@ import type { DriftReport, OpenStorage, StorageRef, SyncMode, SyncRun } from '@/
 import { formatBytes, formatDate, formatDuration, formatNumber, formatRelative } from '@/lib/format';
 import { minutesFromSeconds, secondsFromMinutes } from '@/lib/syncInterval';
 import { publicActiveOf, withPublicActive } from '@/lib/storagePublicActive';
+import { protocolVersionsOf, withProtocolVersions } from '@/lib/storageProtocolVersions';
+import StorageProtocolVersions from '@/components/StorageProtocolVersions.vue';
 
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
@@ -66,6 +68,8 @@ const readOnly = ref(false);
 const publicRead = ref(false);
 /** Its pages and scripts run on the S3 address (task #506); in `config`. */
 const publicActive = ref(false);
+/** Versions of files overwritten over SFTP, FTPS and NFS; in `config`. */
+const protocolVersions = ref(false);
 const rbacEnabled = ref(false);
 /** Poll cadence in minutes; '' = the server default. Seconds on the wire. */
 const syncIntervalMin = ref<number | ''>('');
@@ -132,6 +136,7 @@ async function load() {
     readOnly.value = s.read_only;
     publicRead.value = s.public_access === 'read';
     publicActive.value = publicRead.value && publicActiveOf(s.config);
+    protocolVersions.value = protocolVersionsOf(s.config);
     rbacEnabled.value = s.rbac_enabled ?? false;
     syncIntervalMin.value = minutesFromSeconds(s.sync_interval_s);
     syncMode.value = s.sync_mode ?? '';
@@ -217,7 +222,10 @@ async function save() {
       sync_interval_s: secondsFromMinutes(syncIntervalMin.value),
       // A legacy `push` row keeps what it has: the server refuses to write it.
       ...(syncMode.value && syncMode.value !== 'push' ? { sync_mode: syncMode.value } : {}),
-      config: withPublicActive(config.value, publicRead.value, publicActive.value),
+      config: withProtocolVersions(
+        withPublicActive(config.value, publicRead.value, publicActive.value),
+        protocolVersions.value,
+      ),
     });
     item.value = updated;
     void refreshCatalogue();
@@ -486,6 +494,7 @@ onMounted(load);
         :locked="item.can_set_public_access === false"
         :active-locked="item.can_set_public_active_content === false"
       />
+      <StorageProtocolVersions v-model="protocolVersions" />
       <Input
         v-model="syncIntervalMin"
         type="number"

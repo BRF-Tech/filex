@@ -40,6 +40,7 @@ func newPurgeRig(t *testing.T) *purgeRig {
 	t.Helper()
 	ctx := context.Background()
 	_, store := dbtest.NewTestDB(t)
+	dbtest.NoProtection(t, store)
 	root := t.TempDir()
 	st, err := store.CreateStorage(ctx, &model.Storage{
 		Name: "s", Driver: "local", MountPath: "s", Enabled: true, ConfigJSON: []byte(`{}`),

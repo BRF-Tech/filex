@@ -37,6 +37,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/publicaddr"
 	"github.com/brf-tech/filex/backend/internal/queue"
+	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/replica"
 	"github.com/brf-tech/filex/backend/internal/search"
 	syncpkg "github.com/brf-tech/filex/backend/internal/sync"
@@ -119,6 +120,9 @@ type AIAdmin struct {
 	aiSearch *AISearchAdmin
 	// watch: a storage's filex-watch keys - the storage page's card.
 	watch *StorageWatch
+	// quota: what fills a quota, and the open uploads - the Storage space
+	// page's handler. A person's own quota is not on this surface.
+	quota *Quota
 }
 
 // AIAdminDeps carries the shared services the wrapped admin handlers need.
@@ -211,6 +215,9 @@ type AIAdminDeps struct {
 	// page's card (one record of each key's agent). Nil = a handler of its own
 	// with no agent heard (tests that build the surface alone).
 	Watch *StorageWatch
+	// Quota backs the quota breakdown and open uploads tools: the panel's
+	// handler. Nil = one of its own, with no uploads to cancel.
+	Quota *Quota
 	// Activity reads the file activity log for admin_file_activity_list.
 	// Nil = an empty log.
 	Activity *activity.Recorder
@@ -265,7 +272,17 @@ func NewAIAdmin(d AIAdminDeps) *AIAdmin {
 		assistant:   newAIAssistantAdmin(d),
 		aiSearch:    newAISearchAdmin(d),
 		watch:       newAIStorageWatch(d),
+		quota:       newAIQuota(d),
 	}
+}
+
+// newAIQuota is the Storage space page's handler: the panel's own when one is
+// wired (one cache of the figures, one set of uploads).
+func newAIQuota(d AIAdminDeps) *Quota {
+	if d.Quota != nil {
+		return d.Quota
+	}
+	return NewQuota(quota.New(d.Store), d.Store)
 }
 
 // newAIStorageWatch is the storage page's filex-watch handler: the panel's own
@@ -541,6 +558,13 @@ func (a *AIAdmin) Register(r chi.Router) {
 	r.Patch("/ai-search", a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Patch }))
 	r.Post("/ai-search/test", a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Test }))
 	r.Post("/ai-search/rebuild", a.aiSearchOr(func(h *AISearchAdmin) http.HandlerFunc { return h.Rebuild }))
+
+	// What fills a quota, and the uploads still holding space.
+	r.Route("/quota", func(r chi.Router) {
+		r.Get("/breakdown", a.quota.Breakdown)
+		r.Get("/uploads", a.quota.UploadsList)
+		r.Delete("/uploads/{id}", a.quota.UploadCancel)
+	})
 
 	r.Route("/audit", func(r chi.Router) {
 		r.Get("/", a.audit.List)
@@ -856,7 +880,7 @@ type adminReg struct {
 // regAdminTool registers one admin_* MCP tool whose typed input is mapped to
 // a request spec by `spec`, then executed in-process via AIAdmin.invoke.
 func regAdminTool[In any](r *adminReg, name, desc string, spec func(In) reqSpec) {
-	mcp.AddTool(r.srv, &mcp.Tool{Name: name, Description: desc},
+	addTool(r.srv, name, desc,
 		func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, adminOut, error) {
 			s := spec(in)
 			code, raw := r.a.invoke(ctx, r.principal, s.handler, s.method, s.path, s.urlParams, s.query, s.body)
@@ -1050,7 +1074,7 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		func(in adminQueuedBodyIn) reqSpec {
 			return reqSpec{handler: a.trash.Restore, method: http.MethodPost, path: "/api/ai/admin/trash/restore", body: in.Body, query: queuedQuery(in.Queued)}
 		})
-	regAdminTool(r, "admin_trash_empty", "Purge trash. body: {older_than_days?, storage_id?} (0/omitted wipes everything soft-deleted). "+
+	regAdminTool(r, "admin_trash_empty", "Purge trash. body: {older_than_days?, storage_id?} (0/omitted wipes everything soft-deleted). What the protection period (admin_protection_get, recovery_days) still holds stays and is counted in protected; only the operator, signed in to the panel, can delete that. "+
 		"Answers with the final counts when the purge finishes within a few seconds; otherwise 202 {running: true, total, purged, …} "+
 		"while it goes on in the background - follow it with admin_trash_empty_status.",
 		func(in adminBodyIn) reqSpec {
@@ -1060,7 +1084,7 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		func(_ adminVoidIn) reqSpec {
 			return reqSpec{handler: a.trash.EmptyStatus, method: http.MethodGet, path: "/api/ai/admin/trash/empty"}
 		})
-	regAdminTool(r, "admin_trash_purge", "Hard-delete a single trashed node by id. With queued: true it is a job of the operations queue - 202 {op}, follow it with op_get - as a large folder on an object store needs.",
+	regAdminTool(r, "admin_trash_purge", "Hard-delete a single trashed node by id. Refused (409 protected) while the protection period holds it. With queued: true it is a job of the operations queue - 202 {op}, follow it with op_get - as a large folder on an object store needs.",
 		func(in adminQueuedIDIn) reqSpec {
 			return reqSpec{handler: a.trash.Purge, method: http.MethodDelete, path: "/api/ai/admin/trash/" + itoa(in.ID),
 				urlParams: idParam(in.ID), query: queuedQuery(in.Queued)}
@@ -1095,7 +1119,7 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		func(in adminQueuedBodyIn) reqSpec {
 			return reqSpec{handler: a.trash.PurgeBatch, method: http.MethodPost, path: "/api/ai/admin/trash/purge", body: in.Body, query: queuedQuery(in.Queued)}
 		})
-	regAdminTool(r, "admin_trash_empty_preview", "What admin_trash_empty would delete, nothing deleted: filters {storage_id?, older_than_days?} -> {count, bytes, summary}, counted the way the purge counts, over the storages the token reaches.",
+	regAdminTool(r, "admin_trash_empty_preview", "What admin_trash_empty would delete, nothing deleted: filters {storage_id?, older_than_days?} -> {count, bytes, protected, summary}, counted the way the purge counts, over the storages the token reaches.",
 		func(in adminFiltersIn) reqSpec {
 			return reqSpec{handler: a.trash.EmptyPreview, method: http.MethodGet, path: "/api/ai/admin/trash/empty/preview", query: filtersToQuery(in.Filters)}
 		})
@@ -1337,7 +1361,7 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		})
 
 	// ── file activity (GitHub #191) ──
-	regAdminTool(r, "admin_file_activity_list", "List the file activity log: one row per file operation on every protocol (create, modify, delete, trash, rename, move, copy, mkdir, download, permission_set, permission_revoke, version_restore), newest first, with who (user, credential), from where (ip, protocol: web, api, mcp, webdav, s3, sftp, ftps, nfs, share, office, plugin), the storage, path and destination, size before and after, version and result. filters: {from, to (RFC 3339), user (part of the address), user_id, storage_id, path (part of the path), action, protocol (comma lists), result (ok|error), tenant_id (platform operator only), page, page_size}. A tenant administrator reads their tenant's rows only. stats counts the rows the writer dropped. Read-only: nothing changes or deletes a row.",
+	regAdminTool(r, "admin_file_activity_list", "List the file activity log: one row per file operation on every protocol (create, modify, delete, trash, rename, move, copy, mkdir, download, permission_set, permission_revoke, version_restore), newest first, with who (user, credential), from where (ip, protocol: web, api, mcp, webdav, s3, sftp, ftps, nfs, share, office, plugin, and client, the program: browser, desktop, mobile, mount, sync, cli), the storage, path and destination, size before and after, version and result. filters: {from, to (RFC 3339), user (part of the address), user_id, storage_id, path (part of the path), action, protocol, client (comma lists), result (ok|error), tenant_id (platform operator only), page, page_size}. A tenant administrator reads their tenant's rows only. stats counts the rows the writer dropped. Read-only: nothing changes or deletes a row.",
 		func(in adminFiltersIn) reqSpec {
 			return reqSpec{handler: a.activity.List, method: http.MethodGet, path: "/api/ai/admin/file-activity", query: filtersToQuery(in.Filters)}
 		})
@@ -1385,11 +1409,11 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		})
 
 	// ── protection and archive settings (validated, as on their pages) ──
-	regAdminTool(r, "admin_protection_get", "The Protection settings (Admin, Protection): trash_retention_days, versions_keep_n, share_max_ttl_days (with shares_over_max_ttl), drafts_limit (with its bounds), the antivirus status and file_check: the check that reads stored files again and compares them with their recorded SHA-256, its last pass and the damaged files it found. The platform operator's only in multi-tenant mode.",
+	regAdminTool(r, "admin_protection_get", "The Protection settings (Admin, Protection): trash_retention_days, versions_keep_n, recovery_days (the protection period: how long nothing deleted or replaced goes for good, 0 = off; recovery_days_choices), share_max_ttl_days (with shares_over_max_ttl), drafts_limit (with its bounds), the antivirus status and file_check: the check that reads stored files again and compares them with their recorded SHA-256, its last pass and the damaged files it found. The platform operator's only in multi-tenant mode.",
 		func(_ adminVoidIn) reqSpec {
 			return reqSpec{handler: a.protection.Get, method: http.MethodGet, path: "/api/ai/admin/protection"}
 		})
-	regAdminTool(r, "admin_protection_update", "Change Protection settings, validated as the page validates them (a value out of bounds is refused, not stored - unlike admin_settings_set's raw keys). body: any of {trash_retention_days (1-3650), versions_keep_n (0-1000, 0 = unlimited), share_max_ttl_days (0-3650), drafts_limit, file_check_enabled (off by default; reads every stored file), file_check_mb_per_second (1-1000), file_check_every_days (1-365), av_enabled, av_mode, av_clamd_addr, av_save_scan_window_minutes, av_max_scan_mb}; the three av_enabled/av_mode/av_clamd_addr take effect at the next restart (restart_pending).",
+	regAdminTool(r, "admin_protection_update", "Change Protection settings, validated as the page validates them (a value out of bounds is refused, not stored - unlike admin_settings_set's raw keys). body: any of {trash_retention_days (1-3650), versions_keep_n (0-1000, 0 = unlimited), recovery_days (30, 14 or 0 = off; costs disk space while it is on, and turning it off lets everything it held be deleted), share_max_ttl_days (0-3650), drafts_limit, file_check_enabled (off by default; reads every stored file), file_check_mb_per_second (1-1000), file_check_every_days (1-365), av_enabled, av_mode, av_clamd_addr, av_save_scan_window_minutes, av_max_scan_mb}; the three av_enabled/av_mode/av_clamd_addr take effect at the next restart (restart_pending).",
 		func(in adminBodyIn) reqSpec {
 			return reqSpec{handler: a.protection.Patch, method: http.MethodPatch, path: "/api/ai/admin/protection", body: in.Body}
 		})
@@ -1440,6 +1464,7 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 
 	registerPluginTools(r, a)
 	registerTenantTools(r, a)
+	registerQuotaTools(r, a)
 }
 
 // pluginModel is said in every plugin tool's description, so an agent learns

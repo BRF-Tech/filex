@@ -595,6 +595,17 @@ func (j *renameJudge) judgeOne(ctx context.Context, row *renameRow, exact, sourc
 			row.refuse(j.lang, "forbidden", nil)
 			return
 		}
+		// Nor put what is inside a folder where the account may not write it,
+		// nor take from its place what may not leave it.
+		kept, err := protoperm.TreeLandingRefused(ctx, j.drv, j.set, acl.CleanRel(row.src), j.set, acl.CleanRel(row.dst), false, perm.FilesRename)
+		if err != nil {
+			row.refuse(j.lang, "unchecked", nil)
+			return
+		}
+		if kept.Refused() {
+			row.refuse(j.lang, "forbidden", nil)
+			return
+		}
 	}
 	// A name that makes a file an encrypted one is the policy's to allow, and
 	// may use an approval up: that is one item's rename, not a rule's.

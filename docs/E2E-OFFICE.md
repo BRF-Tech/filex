@@ -257,7 +257,10 @@ phone - a frame narrower than 600 px on a touch screen - the app:
   the desktop editor **folded** - the ribbon's tabs only, no rulers, the
   side panel closed - with the document as it is;
 - and a **Reading view** button to go back: the changes are saved first (a
-  new version), then the document goes back to the phone app.
+  new version), then the document goes back to the phone app;
+- **follows in the reading view** while somebody else edits, on a computer or
+  another phone (0.76): what they write shows as it lands, in an encrypted
+  folder too. **Edit** joins them.
 
 What it opens with is decided at the opening (a phone turned sideways keeps
 it), and the phone app's own "switch to desktop" is off. The details, and
@@ -279,6 +282,66 @@ their source named, the editor's "About" left as it is, and the legal
 notice ONLYOFFICE's terms ask for. The app's name says what it is and
 ONLYOFFICE only what it is based on: "ONLYOFFICE" is Ascensio System SIA's
 trademark. The platform features above are filex's and stay MIT.
+
+## Texts
+
+A text (a note, Markdown, code) is edited together through the same relay,
+with the same keys, seals and reader, under `/api/files/coedit`
+([BACKEND.md](BACKEND.md)). What is its own is what an entry says. Its kind is
+`text`, it needs no lease, and its body is one change, which goes through the
+whole text from the start:
+
+```json
+[12, "new", -3, 40]
+```
+
+keep 12 characters, put in "new", take out 3, keep 40. A character is a Unicode
+code point, neither a byte nor a UTF-16 unit, and a line end written as CR LF is
+two. A change covers its text exactly; one that does not is refused, and with it
+the rest of the log.
+
+The base document is the file's bytes, read as UTF-8 with nothing done to them:
+a byte order mark and the line ends are part of the text. A file that is not
+UTF-8 is not edited together.
+
+A member whose change was refused its place reads what came in between, moves
+its own past it and seals it again. When both put something in at the same
+place, the one that is first in the log stands first. That rule is written
+twice, for the browser (`packages/core/src/lib/textOt.ts`) and for the command
+line (`backend/internal/textot`), and both are held to one file of cases and
+ten thousand random changes (`backend/internal/textot/testdata`). The command
+line's member ([`filex coedit edit`](CLI.md#filex-coedit---editing-a-file-together))
+is `backend/internal/coeditclient`: it opens what a browser
+sealed and a browser opens what it sealed. Given a folder key it refuses a
+server that answers with a key of its own. So does the browser's member.
+
+On the screen it is filex's own text editor, for one person as for several, in
+an ordinary folder and in an unlocked encrypted one (not in a vault):
+
+- The people in the file are in the bar, each with a colour, and their cursors
+  and selections are in the text. Who may only read the file watches while
+  somebody edits it. Undo takes back your own changes, not another person's.
+- The text is saved with **Save** or Ctrl+S, by the session every ten minutes
+  while there is something to save, and when the last person who writes leaves.
+  In an encrypted folder the page seals the file and the server stores what it
+  is given. Until then the editor says so: *Not saved yet* stands out in its
+  bar, and a dot stands before the file's name and in the title of a tab of
+  its own (`/files/edit`).
+- A browser tab with something unsaved asks before it closes. Closed all the
+  same, it loses nothing: what had reached the server is in the text for the
+  next person who opens it, for 30 days, and what had not is put back when the
+  file is opened again in that browser. The file itself has it once somebody
+  saves.
+- Without a connection the editor stays open: what is typed is kept in the
+  browser and put into the text once the connection is back, however long that
+  took.
+- When the folder gets a new key while the file is open, the text is saved and
+  the editor asks for the new password in place, keeping what is being typed
+  ([re-keying](E2E-ENCRYPTION.md#re-keying-a-folder-from-before-v031-or-on-purpose)).
+- Closing the viewer saves; it asks first when that did not work.
+- A byte order mark and the line ends stay as the file has them. A file above
+  5 MB, one that is not UTF-8 and a draft open in the editor for one person; in
+  an encrypted folder the first two are only shown.
 
 ## What is not built yet
 
@@ -302,6 +365,7 @@ In filex:
 
 - The platform features still marked planned in
   [What filex gives the app](#what-filex-gives-the-app).
+- Editing a text in a vault: it is only shown there.
 - The unsaved-session sign on a file, and the measurements of encrypted
   editing (a folder whose names are encrypted and a vault included):
   spreadsheets and presentations, large documents, Firefox and Safari,

@@ -57,7 +57,7 @@ export class SleepGuard {
   update(busy: boolean): boolean {
     if (busy && this.id === null) {
       this.id = this.blocker.start('prevent-app-suspension');
-      this.log('sync is moving files: the computer will not idle-sleep until it is done');
+      this.log('files are being moved: the computer will not idle-sleep until it is done');
       return true;
     }
     if (!busy && this.id !== null) {
@@ -92,9 +92,12 @@ export function quietMomentForUpdate(o: {
   idleSeconds: number;
   idleThreshold: number;
   syncBusy: boolean;
+  /** An encrypted folder is open on a drive, or something on one waits: the
+   *  restart would ask for its password again. */
+  driveInUse?: boolean;
 }): boolean {
   if (o.applying || !o.ready) return false;
   if (o.windowOpen) return false;
   if (o.idleSeconds < o.idleThreshold) return false;
-  return !o.syncBusy;
+  return !o.syncBusy && !o.driveInUse;
 }

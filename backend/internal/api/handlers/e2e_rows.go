@@ -10,6 +10,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -89,10 +90,7 @@ func (c *e2eRoots) find(ctx context.Context, storageID int64, nodePath string) e
 		return e2eRootAt{}
 	}
 	rel := strings.Trim(nodePath, "/")
-	parent := ""
-	if i := strings.LastIndex(rel, "/"); i >= 0 {
-		parent = rel[:i]
-	}
+	parent := leafname.Folder(rel)
 	key := strconv.FormatInt(storageID, 10) + "|" + parent
 	if v, ok := c.memo[key]; ok {
 		return v
@@ -301,4 +299,59 @@ func annotateRowsE2e(ctx context.Context, roots *e2eRoots, storageID int64, stor
 		p, _ := row["path"].(string)
 		roots.stampRow(ctx, storageID, storageName, strings.TrimPrefix(p, prefix), row)
 	}
+}
+
+// PlainMarker knows which files of encrypted folders are not encrypted
+// (plainmark.Checker). It answers from what is kept and never opens a file
+// while a listing waits.
+type PlainMarker interface {
+	Marks(ctx context.Context, nodes []*model.Node) map[int64]bool
+}
+
+// plaintextAmong is a row's `plaintext`: the ids of the nodes that lie in an
+// encrypted folder without being encrypted, because something wrote them past
+// the browser (WebDAV, SFTP, FTP, NFS, S3, the storage itself). `encrypted` on
+// such a row still says where it lies. A vault's own files are not judged: its
+// doors refuse such a write.
+func (c *e2eRoots) plaintextAmong(ctx context.Context, marker PlainMarker, nodes []*model.Node) map[int64]bool {
+	if c == nil || marker == nil {
+		return nil
+	}
+	var in []*model.Node
+	for _, n := range nodes {
+		if n == nil || n.Type != model.NodeTypeFile {
+			continue
+		}
+		if at := c.find(ctx, n.StorageID, n.Path); at.ok && !c.inVault(ctx, n.StorageID, at) {
+			in = append(in, n)
+		}
+	}
+	if len(in) == 0 {
+		return nil
+	}
+	return marker.Marks(ctx, in)
+}
+
+// stampPlaintext writes `plaintext: true` on the map-shaped rows whose id is in
+// plain. Every other row is left as it was.
+func stampPlaintext(rows []map[string]any, plain map[int64]bool) {
+	if len(plain) == 0 {
+		return
+	}
+	for _, row := range rows {
+		if id, ok := row["id"].(int64); ok && plain[id] {
+			row["plaintext"] = true
+		}
+	}
+}
+
+// stampListingPlaintext is stampPlaintext for a folder listing, by the
+// listing's own answer about the folder (stampListingEncrypted).
+func stampListingPlaintext(ctx context.Context, marker PlainMarker, files []map[string]any, nodes []*model.Node, resp map[string]any) {
+	folder, _ := resp["e2e_root"].(string)
+	vault, _ := resp["e2e_vault_root"].(string)
+	if marker == nil || folder == "" || vault != "" {
+		return
+	}
+	stampPlaintext(files, marker.Marks(ctx, nodes))
 }

@@ -128,6 +128,8 @@ export interface SettingsCapabilities {
   assistant?: AssistantCapability;
   /** This person may import from another cloud (the Import tab). */
   imports?: boolean;
+  /** Rules run on this server and this person may have some (the Rules tab). */
+  rules?: boolean;
 }
 
 /** The account's own endpoints — every one of them open to every signed-in
@@ -199,6 +201,8 @@ export interface UserSettingsApi {
    * importsClient does the rest). Absent: the Import tab is not drawn.
    */
   importsCall?: ImportsCall;
+  /** Rules, the same way (lib/rules rulesClient). Absent: no Rules tab. */
+  rulesCall?: ImportsCall;
   /**
    * The person's connected apps (DevicesPanel): the keys the desktop and phone
    * apps hold (`GET /api/tokens`, source `desktop`). Absent: the Devices tab is
@@ -386,6 +390,7 @@ export function userSettingsApi(
       await jsonFetch(`${root}/api/auth/uploaders/${id}`, json('DELETE'));
     },
     importsCall: importsCall(jsonFetch, `${root}/api/files/manager`),
+    rulesCall: importsCall(jsonFetch, `${root}/api/files/manager`),
     devices: async () => connectedApps((await jsonFetch<{ tokens: ApiToken[] }>(`${root}/api/tokens`)).tokens),
     disconnectDevice: async (id) => {
       await jsonFetch(`${root}/api/tokens/${id}`, json('DELETE'));

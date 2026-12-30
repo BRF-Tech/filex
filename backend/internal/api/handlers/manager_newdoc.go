@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/newdoc"
 	"github.com/brf-tech/filex/backend/internal/ops"
@@ -304,7 +306,8 @@ func (h *Manager) vfNewFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	started := time.Now()
-	if err := wr.Write(r.Context(), fullRel, bytes.NewReader(blob), size); err != nil {
+	wctx, err := filesum.Write(r.Context(), wr, fullRel, bytes.NewReader(blob), size)
+	if err != nil {
 		slog.Warn("newfile failed",
 			slog.Int64("storage", current.ID),
 			slog.String("path", fullRel),
@@ -336,7 +339,7 @@ func (h *Manager) vfNewFile(w http.ResponseWriter, r *http.Request) {
 			Mime:      mime,
 		}, writehook.OriginManager, writehook.Created)
 	} else {
-		h.mirrorNewDocNode(r, drv, current.ID, parentID, name, fullRel, clean, mime, size)
+		h.mirrorNewDocNode(wctx, drv, current.ID, parentID, name, fullRel, clean, mime, size)
 	}
 
 	emitFolderChange(current.ID, destRel, realtime.ChangeEvent{Action: "upload"})
@@ -476,8 +479,7 @@ func (h *Manager) planNewDoc(w http.ResponseWriter, r *http.Request, body vfNewF
 //
 // The row takes what landed (storage.Landed), or an empty etag when the backend
 // cannot say.
-func (h *Manager) mirrorNewDocNode(r *http.Request, drv storage.Driver, storageID int64, parentID *int64, name, rel, clean, mime string, size int64) {
-	ctx := r.Context()
+func (h *Manager) mirrorNewDocNode(ctx context.Context, drv storage.Driver, storageID int64, parentID *int64, name, rel, clean, mime string, size int64) {
 	hash := pathkey.Hash(storageID, clean)
 
 	if existing, _ := h.Store.GetNodeByPath(ctx, storageID, hash); existing != nil {
@@ -491,17 +493,20 @@ func (h *Manager) mirrorNewDocNode(r *http.Request, drv storage.Driver, storageI
 		return
 	}
 
+	lsize, etag, mtime := storage.Landed(ctx, drv, rel, size)
 	n := &model.Node{
-		StorageID:  storageID,
-		ParentID:   parentID,
-		Name:       name,
-		Path:       clean,
-		PathHash:   hash,
-		StorageKey: clean,
-		Type:       model.NodeTypeFile,
-		Size:       size,
-		Mime:       mime,
-		SyncState:  model.SyncStateSynced,
+		StorageID:    storageID,
+		ParentID:     parentID,
+		Name:         name,
+		Path:         clean,
+		PathHash:     hash,
+		StorageKey:   clean,
+		Type:         model.NodeTypeFile,
+		Size:         lsize,
+		Mime:         mime,
+		Etag:         etag,
+		BackendMtime: &mtime,
+		SyncState:    model.SyncStateSynced,
 	}
 	created, err := h.Store.CreateNode(ctx, n)
 	if err != nil {

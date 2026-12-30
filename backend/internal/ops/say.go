@@ -32,6 +32,8 @@ const (
 	ReasonNotFound = "not_found"
 	// ReasonForbidden: the caller may not do this to the entry.
 	ReasonForbidden = "forbidden"
+	// ReasonProtected: the protection period still holds the entry.
+	ReasonProtected = "protected"
 	// ReasonFailed: anything else.
 	ReasonFailed = "failed"
 )
@@ -66,6 +68,7 @@ var trashBatchWords = map[string]batchWords{
 		failed: map[string]string{
 			ReasonNotFound:  "server.trash.purge.failed.not_found",
 			ReasonForbidden: "server.trash.purge.failed.forbidden",
+			ReasonProtected: "server.trash.purge.failed.protected",
 			ReasonFailed:    "server.trash.purge.failed.other",
 		},
 	},
@@ -163,6 +166,19 @@ func SayTrashEmptyPreview(lang string, count int, bytes int64) string {
 	return counted(lang, "server.trash.empty.confirm_nosize", count, nil)
 }
 
+// SayTrashProtected adds to said that n entries stay in the trash because the
+// protection period still holds them; said alone for none.
+func SayTrashProtected(lang, said string, n int) string {
+	if n <= 0 {
+		return said
+	}
+	kept := counted(lang, "server.trash.empty.protected", n, nil)
+	if said == "" {
+		return kept
+	}
+	return said + " " + kept
+}
+
 // sayRow is a trash job's row summary, "" for every other kind and for a
 // restore or purge somebody cancelled (the operations centre says that).
 func sayRow(lang string, op *Op) string {
@@ -171,6 +187,8 @@ func sayRow(lang string, op *Op) string {
 		return SayTrashEmpty(lang, op)
 	case OpImport:
 		return SayImport(lang, op)
+	case OpRewind, OpRewindPreview:
+		return SayRewind(lang, op)
 	case OpRestore, OpPurge:
 	default:
 		return ""
@@ -258,7 +276,7 @@ func sayRows(ctx context.Context, rows []*Op) {
 		if op.WaitReason != "" {
 			op.WaitText = SayWait(say(), op.WaitReason)
 		}
-		if op.Kind != OpTrashEmpty && op.Kind != OpRestore && op.Kind != OpPurge && op.Kind != OpImport {
+		if op.Kind != OpTrashEmpty && op.Kind != OpRestore && op.Kind != OpPurge && op.Kind != OpImport && !isRewind(op.Kind) {
 			continue
 		}
 		op.Summary = sayRow(say(), op)

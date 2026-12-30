@@ -15,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/nodefilter"
 	"github.com/brf-tech/filex/backend/internal/ops"
@@ -64,6 +65,9 @@ func (h *AI) AttachSearchIndex(idx *search.Index) { h.ops.attachSearchIndex(idx)
 // AttachACL wires the RBAC resolver into the AI REST surface's ops core so
 // every /api/ai file op is gated by the bound user's grants + role ceiling.
 func (h *AI) AttachACL(r *acl.Resolver) { h.ops.acl = r }
+
+// AttachPlainMarks wires the `plaintext` an entry says (nil = none says it).
+func (h *AI) AttachPlainMarks(m PlainMarker) { h.ops.plainMarks = m }
 
 // AttachTenants wires the shared origin resolver (internal/tenanturl).
 func (h *AI) AttachTenants(rv tenanturl.Resolver) { h.ops.tenants = rv }
@@ -127,6 +131,7 @@ type aiUploadBody struct {
 	Path          string `json:"path"`
 	Content       string `json:"content,omitempty"`        // UTF-8 text
 	ContentBase64 string `json:"content_base64,omitempty"` // binary
+	Hash          string `json:"hash,omitempty"`           // sha256:<hex> of the bytes, checked before the write
 }
 
 // Upload → POST /api/ai/upload. Accepts JSON (base64/text) or multipart.
@@ -166,11 +171,16 @@ func (h *AI) Upload(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		declared, err := declaredBody(r)
+		if err != nil {
+			refuseChecksum(w, r, http.StatusUnprocessableEntity, err)
+			return
+		}
 		// multipart.File is an io.Seeker; passed straight through it stays one,
 		// which is what keeps the S3 SDK able to measure and replay the body.
-		e, err := h.ops.WriteStream(r.Context(), dest, f, fh.Size)
+		e, err := h.ops.WriteStream(filesum.WithDeclared(r.Context(), declared), dest, f, fh.Size)
 		if err != nil {
-			if writeE2ERefusal(w, r, err) {
+			if writeE2ERefusal(w, r, err) || refuseChecksum(w, r, http.StatusUnprocessableEntity, err) {
 				return
 			}
 			writeAIError(w, err)
@@ -198,9 +208,17 @@ func (h *AI) Upload(w http.ResponseWriter, r *http.Request) {
 		data = []byte(body.Content)
 	}
 
-	e, err := h.ops.Write(r.Context(), body.Path, data)
+	declared, err := filesum.Parse(body.Hash)
+	if err == nil && declared.None() {
+		declared, err = declaredBody(r)
+	}
 	if err != nil {
-		if writeE2ERefusal(w, r, err) {
+		refuseChecksum(w, r, http.StatusUnprocessableEntity, err)
+		return
+	}
+	e, err := h.ops.Write(filesum.WithDeclared(r.Context(), declared), body.Path, data)
+	if err != nil {
+		if writeE2ERefusal(w, r, err) || refuseChecksum(w, r, http.StatusUnprocessableEntity, err) {
 			return
 		}
 		writeAIError(w, err)

@@ -72,11 +72,17 @@ export interface ClickMod {
   touch?: boolean;
   /** The click was on the item's checkbox — the one click that selects. */
   check?: boolean;
+  /**
+   * When the person clicked: the event's own time (`Event.timeStamp`), not the
+   * moment this code ran. On a page busy drawing, a click waits its turn, and
+   * the second half of a double-click can be handled a second after it was made.
+   */
+  at?: number;
 }
 
 /** The one place a view turns a click on an item into a `ClickMod`. */
 export function clickMod(ev: MouseEvent, touch: boolean): ClickMod {
-  return { ctrl: ev.ctrlKey || ev.metaKey, shift: ev.shiftKey, touch };
+  return { ctrl: ev.ctrlKey || ev.metaKey, shift: ev.shiftKey, touch, at: ev.timeStamp };
 }
 
 /**
@@ -85,12 +91,13 @@ export function clickMod(ev: MouseEvent, touch: boolean): ClickMod {
  * passes through so a shift-tick still extends the range from the anchor.
  */
 export function checkMod(ev: MouseEvent): ClickMod {
-  return { ctrl: true, shift: ev.shiftKey, check: true };
+  return { ctrl: true, shift: ev.shiftKey, check: true, at: ev.timeStamp };
 }
 
 export interface RowTouchOptions<T> {
-  /** A tap on the item outside its controls: open it, before any click. */
-  onTap?: (item: T) => void;
+  /** A tap on the item outside its controls: open it, before any click. `at`
+   *  is the lift's own time (see ClickMod.at). */
+  onTap?: (item: T, at?: number) => void;
 }
 
 /** Whether the press started on one of the item's own controls. */
@@ -168,7 +175,7 @@ export function useRowTouch<T>(onLongPress: (item: T, at: TouchPoint) => void, o
     target = null;
     if (tapped && startedOnItem && options.onTap) {
       if (ev?.cancelable) ev.preventDefault();
-      options.onTap(item as T);
+      options.onTap(item as T, ev?.timeStamp);
     }
     if (held && ev?.cancelable) ev.preventDefault();
     startedOnItem = false;

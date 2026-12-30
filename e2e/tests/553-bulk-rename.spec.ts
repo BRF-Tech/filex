@@ -64,6 +64,7 @@ async function openDialog(page: Page) {
 }
 
 test('a hundred files are one job, and go back as one', async ({ page }) => {
+  test.setTimeout(120_000); // two jobs of a hundred, each waited for up to 30 s
   await loginAs(page);
   await mount(page, 'Photos');
   const before = names('Photos');

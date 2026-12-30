@@ -183,6 +183,41 @@ it. The same holds for the server side: a folder that could not be **listed**
 (a timeout, a proxy error) fails the run instead of reading as deleted - only a
 folder the server says does not exist is skipped.
 
+### Where a synced folder can be
+
+Not on a drive of `filex mount`, not in a vault `filex vault mount` opened, and not around
+one: an encrypted folder reads as plain text there, and syncing would put that on the
+server. `sync add` and `sync move` refuse such a folder. A pair whose folder comes to be in
+such a place later is refused at every pass: nothing is read, uploaded, moved or deleted on
+either side, its status says why, and it goes on as before once the drive is elsewhere.
+
+filex asks the system what the folder is on, the drives of `filex mount` whether it is
+theirs, and a WebDAV server of this computer whether it is filex. What one of them knows to
+be filex's is refused, always (`pass.on_drive`, `pass.drive_inside`).
+
+Two places **may** be one, and only you know: a drive that a program of this computer
+serves and that does not say it is filex, such as your own Samba or WebDAV share
+(`pass.place_served`, `pass.served_inside`), and a place the system does not describe, as in
+some sandboxes (`pass.place_unknown`). They are refused until you say that the folder is
+neither on a filex drive nor in an open vault:
+
+```bash
+filex sync add --not-filex /mnt/share docs://share   # a new pair
+filex sync allow pair-1                              # one that is refused
+```
+
+In the desktop app you are asked when you choose the folder, and a refused folder has the
+button **It is neither, sync it** in App settings. Your word is kept with the pair. It holds
+for that folder and for what is attached there now: when the pair moves (`sync move`, which
+takes `--not-filex` too) or something else is attached there, you are asked again. It never
+lifts the refusal of what is known to be filex's.
+
+`filex sync check-folder <folder> [--json]` says what filex makes of a folder without adding
+it.
+
+A program that passes a vault on under its own name, such as `rclone mount`, is not
+recognized.
+
 ### One engine per folder on this computer
 
 Two engines on the same pair at once - the desktop app and `filex sync run` in
@@ -297,15 +332,19 @@ server, to write outside the folder the user chose.
 ## Commands
 
 ```
-filex sync add <local-folder> <storage://path> [--account <label>] [--file]
+filex sync add <local-folder> <storage://path> [--account <label>] [--file] [--not-filex]
+filex sync allow <pair-id>
+filex sync check-folder <local-folder> [--file] [--json]
 filex sync add --on-demand <filex-folder> <storage://> [--account <label>]   # Windows, see below
 filex sync list [--json]
-filex sync move <pair-id> <new-local-path>
+filex sync move <pair-id> <new-local-path> [--not-filex]
 filex sync remove <pair-id>
 filex sync run [--pair <id>] [--account <label>] [--watch <interval>] [--live=false] [--dry-run] [--quiet] [--transfers <n>] [--paused]
                [--limit-down <KiB/s>] [--limit-up <KiB/s>] [--window HH:MM-HH:MM]
                [--watch-max <duration>] [--full-every <duration>] [--json] [--lang <tag>]
 filex sync window [HH:MM-HH:MM] [--json] [--lang <tag>]
+filex sync do <pair-id> [--json]                            # one change, from standard input
+filex sync pending [<pair-id>] [--account <label>] [--json]
 filex sync confirm <pair-id>
 filex sync discard <pair-id> [--json] [--lang <tag>]
 filex sync on-demand status [--json]
@@ -509,6 +548,7 @@ and the engine's errors reached a Turkish window in English.
 | `hold` | `hold` | `count` - items held for a decision (see `sync list --json` for the pair's numbers) |
 | `pass` | `pass.in_step`, `pass.done`, `pass.done_failed` | `planned`, `applied`, `uploaded`, `downloaded`, `removed_here`, `removed_server`, `conflicts`, `identical`, `held`, `failed`, `duration_ms` |
 | `error` | `pass.action_failed`, `pass.failed`, `lock.failed` | `error` - the engine's own words (English) |
+| `error` | `pass.on_drive`, `pass.drive_inside`, `pass.place_served`, `pass.served_inside`, `pass.place_unknown` | `path` - the folder that cannot be synced, or the drive inside it; `can_allow` - it is not known to be filex's, and `filex sync allow` lifts the refusal |
 | `error` | `pass.name.taken`, `pass.name.server_refuses`, `pass.name.image` | `name`, `reason`, `local` (the name here), `other` (the server item a copy here stands for) - one per item a pass could not sync because of its name, on every pass ([below](#names-your-computer-cannot-hold)) |
 | `note` | `pass.raced`, `pass.skipped`, `pass.removed` (0.57; was `pass.trashed`) | `detail`, `count`, `example` |
 | `note` | `pass.name.synced_as` | `name` (the server's path), `local` (the path here), `why` (`reserved`, `forbidden`, `trailing`, `too_long`, `twin`) - one per item kept here under a safe name, on every pass |
@@ -613,6 +653,58 @@ The tick stays at the `--watch` interval while the stream is live, and costs
 one local fingerprint per pair: the walk of a whole pair happens on the
 `--full-every` schedule whether the stream is up or down, so correctness
 never depends on the new path alone.
+
+### Changes made without the server
+
+A synced folder is an ordinary folder: whatever changes in it while the server
+is away is carried over when it is back. One thing a folder cannot say is that a
+file was **renamed**: a pass sees one file gone and another one there, deletes
+the first on the server and uploads the second, and the versions, share links,
+tags and comments stay with the deleted one.
+
+`filex sync do` is for a program that knows better, such as the
+[desktop app's window](DESKTOP.md#working-without-the-server). It makes one
+change in a pair's folder, given as a JSON object on standard input, and never
+asks the server:
+
+```
+echo '{"op":"move","path":"Reports/a.pdf","to":"Archive/b.pdf"}' | filex sync do pair-1 --json
+```
+
+| `op` | | |
+|---|---|---|
+| `mkdir` | `path` | make a folder |
+| `add` | `path`, `local`, `free` | copy a file or folder of this computer in; `free` takes the next free name when `path` is taken |
+| `move` | `path`, `to` | rename or move; `to` is the new path, name included |
+| `remove` | `path` | checks only, and answers with the file (`local`) to be deleted |
+| `dismiss` | `seq` | drop a problem from the list below; without `seq`, all of them |
+
+Paths are relative to the pair, in the server's names. With `--json` the answer
+is `{"ok":true,"path":…,"local":…}` or `{"ok":false,"code":…,"error":…}`, with
+one of `name_taken`, `name_invalid`, `not_here`, `encrypted`, `read_only`,
+`outside_pair`, `sync_running`, `disk_full`, `in_use`, `server_refused` and
+`failed`. When it is refused, nothing was changed.
+
+A move is written down before the disk is touched, and the next pass applies it
+on the server as a move **before** it compares anything. Before that it asks the
+server where the item is, so one that was cut off in the middle, by the network
+or by the computer going off, is finished once and not done twice. The item is
+recognized by its identity on the server: if somebody else moved it, or put
+another one in its place, that is respected and said. Everything else a pass
+decides by the table at the top.
+
+`filex sync pending` lists what the server does not have yet, and what ended
+otherwise than it was meant, with the reason as a code: `name_taken_there`,
+`gone_there`, `refused_there`, `folder_made_again`, `busy_there`, `in_use`,
+`both_kept`, `came_back`, `kept_edit`, `delete_refused`, `name_taken_undone`.
+
+`sync do` works beside a running watcher. While files of the pair are being
+transferred it is refused with `sync_running`; ask again. A watcher from before
+this version does not know of it, so the answer is the same as long as one runs.
+
+What the server last said about the account's rights is kept with the pair:
+nothing is changed in a folder that may only be read, and once the pair's own
+folder is refused, nothing is sent.
 
 ### When both sides change the same file at once
 

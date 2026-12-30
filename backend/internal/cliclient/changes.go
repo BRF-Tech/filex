@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -17,7 +18,7 @@ import (
 	"github.com/coder/websocket"
 )
 
-// ── the server's change stream, for `filex sync` ─────────────────────────
+// ── the server's change stream, for `filex sync` and `filex mount` ────────
 //
 // The server already tells open explorers the moment a folder changes (the
 // realtime hub behind /api/ws). ChangeStream subscribes the sync engine to the
@@ -58,7 +59,40 @@ type TreeChange struct {
 	Dirs     []string
 	Overflow bool
 	Action   string
-	Name     string
+	// Name and NewName are the item it was, and what a rename or a move made of
+	// its name; "" when the frame stands for several changes.
+	Name    string
+	NewName string
+}
+
+// E2EMember is one connection in an encrypted folder, as the server knows it.
+type E2EMember struct {
+	Conn int64  `json:"conn"`
+	User int64  `json:"user"`
+	UID  string `json:"uid"`
+	Name string `json:"name"`
+}
+
+// E2EJoined is the server's answer to joining an encrypted folder's channel
+// (#630). Now is the server's clock, Unix milliseconds (e2enote's
+// Channel.Joined). It comes again after every reconnect.
+type E2EJoined struct {
+	Path    string
+	Conn    int64
+	Now     int64
+	Members []E2EMember
+}
+
+// E2ENote is a sealed note in an encrypted folder's channel; e2enote seals and
+// opens the last four. From is the server's stamp on a received one and is not
+// sent.
+type E2ENote struct {
+	Path string
+	From E2EMember
+	Key  string
+	SN   string
+	Ctr  uint64
+	CT   string
 }
 
 // ChangeStream follows the server's change stream for a set of watch roots.
@@ -79,10 +113,23 @@ type ChangeStream struct {
 	// moment). The frame carries nothing else. Called from the reader
 	// goroutine; it must not block.
 	OnAccessChanged func(all bool)
+	// OnE2EJoined, OnE2ELeft and OnE2ENote are the encrypted folders' channel
+	// (SetE2EFolders). OnE2ELeft: the server refused the folder, or took the
+	// connection out of it, with why ("forbidden", "not_found",
+	// "not_encrypted", "unavailable", "too_many"); it is not joined again until
+	// the caller sets it again. A server older than the channel answers
+	// nothing. Called from the reader goroutine; they must not block.
+	OnE2EJoined func(E2EJoined)
+	OnE2ELeft   func(path, reason string)
+	OnE2ENote   func(E2ENote)
 	// OnUnauthorized is told when the server refuses the client's token
 	// (HTTP 401 on the ticket). The stream stops for good: retrying a
 	// revoked token only fills the server's log.
 	OnUnauthorized func(error)
+	// Where is what the server calls a root of SetRoots, when it is another
+	// name than the caller's; frames come with the server's. Asked for every
+	// subscribe.
+	Where func(ctx context.Context, root string) string
 
 	// Tunables. Zero values mean the production defaults; tests shrink them.
 	PingEvery        time.Duration // keep-alive + dead-connection detection
@@ -94,6 +141,8 @@ type ChangeStream struct {
 	roots   []string
 	rewatch chan struct{}
 	state   StreamState
+	e2e     map[string]bool
+	write   func(v any) error // the live connection's; nil while there is none
 }
 
 const (
@@ -129,6 +178,89 @@ func (s *ChangeStream) SetRoots(roots []string) {
 	select {
 	case ch <- struct{}{}:
 	default:
+	}
+}
+
+// SetE2EFolders replaces the encrypted folders ("docs://Muhasebe", each the
+// folder that holds the key file) whose channel this client is in. Safe to
+// call at any time; a live connection joins and leaves at once, a new one joins
+// them all. Setting a folder the server refused asks for it again.
+func (s *ChangeStream) SetE2EFolders(folders []string) {
+	want := make(map[string]bool, len(folders))
+	for _, f := range folders {
+		want[f] = true
+	}
+	s.mu.Lock()
+	had, write := s.e2e, s.write
+	s.e2e = maps.Clone(want) // the reader takes refused ones out of it
+	s.mu.Unlock()
+	if write == nil {
+		return
+	}
+	// A write that fails is a connection about to end, and the next one joins.
+	for f := range had {
+		if !want[f] {
+			_ = write(map[string]any{"type": "e2e.leave", "path": f})
+		}
+	}
+	for f := range want {
+		if !had[f] {
+			_ = write(map[string]any{"type": "e2e.join", "path": f})
+		}
+	}
+}
+
+// ErrNotLive: there is no connection to send a note on. Nothing is kept for
+// later; the others find out by asking the server.
+var ErrNotLive = errors.New("the change stream is not connected")
+
+// SendE2ENote sends a sealed note to the other members of its folder.
+func (s *ChangeStream) SendE2ENote(n E2ENote) error {
+	s.mu.Lock()
+	write, member := s.write, s.e2e[n.Path]
+	s.mu.Unlock()
+	if write == nil {
+		return ErrNotLive
+	}
+	if !member {
+		return fmt.Errorf("not in the channel of %s", n.Path)
+	}
+	return write(map[string]any{"type": "e2e.note", "path": n.Path, "key": n.Key, "sn": n.SN, "ctr": n.Ctr, "ct": n.CT})
+}
+
+func (s *ChangeStream) handleE2E(typ string, data []byte) {
+	var f struct {
+		Path    string      `json:"path"`
+		Conn    int64       `json:"conn"`
+		Now     int64       `json:"now"`
+		Members []E2EMember `json:"members"`
+		Error   string      `json:"error"`
+		From    E2EMember   `json:"from"`
+		Key     string      `json:"key"`
+		SN      string      `json:"sn"`
+		Ctr     uint64      `json:"ctr"`
+		CT      string      `json:"ct"`
+	}
+	if json.Unmarshal(data, &f) != nil {
+		return
+	}
+	// A frame about a folder left meanwhile is nobody's.
+	s.mu.Lock()
+	member := s.e2e[f.Path]
+	if member && typ == "e2e.left" {
+		delete(s.e2e, f.Path)
+	}
+	s.mu.Unlock()
+	if !member {
+		return
+	}
+	switch {
+	case typ == "e2e.joined" && s.OnE2EJoined != nil:
+		s.OnE2EJoined(E2EJoined{Path: f.Path, Conn: f.Conn, Now: f.Now, Members: f.Members})
+	case typ == "e2e.left" && s.OnE2ELeft != nil:
+		s.OnE2ELeft(f.Path, f.Error)
+	case typ == "e2e.note" && s.OnE2ENote != nil:
+		s.OnE2ENote(E2ENote{Path: f.Path, From: f.From, Key: f.Key, SN: f.SN, Ctr: f.Ctr, CT: f.CT})
 	}
 }
 
@@ -247,6 +379,7 @@ func (s *ChangeStream) session(ctx context.Context, onLive func()) error {
 				Overflow bool     `json:"overflow"`
 				Action   string   `json:"action"`
 				Name     string   `json:"name"`
+				NewName  string   `json:"new_name"`
 				Scope    string   `json:"scope"`
 			}
 			if json.Unmarshal(data, &f) != nil {
@@ -260,24 +393,38 @@ func (s *ChangeStream) session(ctx context.Context, onLive func()) error {
 				}
 			case "tree_change":
 				if s.OnChange != nil {
-					s.OnChange(TreeChange{Root: f.Root, Dirs: f.Dirs, Overflow: f.Overflow, Action: f.Action, Name: f.Name})
+					s.OnChange(TreeChange{Root: f.Root, Dirs: f.Dirs, Overflow: f.Overflow, Action: f.Action, Name: f.Name, NewName: f.NewName})
 				}
 			case "access.changed":
 				if s.OnAccessChanged != nil {
 					s.OnAccessChanged(f.Scope == "all")
 				}
+			case "e2e.joined", "e2e.left", "e2e.note":
+				s.handleE2E(f.Type, data)
 			}
 		}
 	}()
 
+	write := func(v any) error {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		wctx, wcancel := context.WithTimeout(sctx, 10*time.Second)
+		defer wcancel()
+		return conn.Write(wctx, websocket.MessageText, raw)
+	}
 	send := func(roots []string) error {
 		if roots == nil {
 			roots = []string{}
 		}
-		raw, _ := json.Marshal(map[string]any{"type": "watch", "paths": roots})
-		wctx, wcancel := context.WithTimeout(sctx, 10*time.Second)
-		defer wcancel()
-		return conn.Write(wctx, websocket.MessageText, raw)
+		if s.Where != nil {
+			roots = append([]string{}, roots...)
+			for i, r := range roots {
+				roots[i] = s.Where(sctx, r)
+			}
+		}
+		return write(map[string]any{"type": "watch", "paths": roots})
 	}
 
 	// Whatever SetRoots signalled before this point is covered by the roots
@@ -306,6 +453,24 @@ func (s *ChangeStream) session(ctx context.Context, onLive func()) error {
 		return ctx.Err()
 	}
 	onLive()
+	// From here SetE2EFolders and SendE2ENote write to this connection.
+	s.mu.Lock()
+	s.write = write
+	folders := make([]string, 0, len(s.e2e))
+	for f := range s.e2e {
+		folders = append(folders, f)
+	}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.write = nil
+		s.mu.Unlock()
+	}()
+	for _, f := range folders {
+		if err := write(map[string]any{"type": "e2e.join", "path": f}); err != nil {
+			return fmt.Errorf("join: %w", err)
+		}
+	}
 	s.setState(StreamLive, fmt.Sprintf("watching %d folder(s)", len(roots)))
 	if s.OnConnected != nil {
 		s.OnConnected()

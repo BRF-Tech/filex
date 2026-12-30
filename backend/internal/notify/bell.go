@@ -84,6 +84,11 @@ var personalEvents = []EventType{
 	EventFileDeleted,
 }
 
+// Personal reports whether an event is routine file activity (personalEvents):
+// without a person it rings no bell, and is kept in the history and sent to the
+// webhooks like any other.
+func Personal(event EventType) bool { return hasEvent(personalEvents, string(event)) }
+
 // everyoneEvents are the broadcasts meant for every person. When one names a
 // file (an app's notice about a document) it reaches only those who can see
 // that file, like any other; when it names nothing it reaches every bell that
@@ -219,7 +224,7 @@ const (
 	// AudienceAdmins — administrators only.
 	AudienceAdmins = "admins"
 	// AudienceNobody — no bell at all: routine file activity recorded without
-	// the person who did it. It is kept here, in the history, and nowhere else.
+	// the person who did it, or done by a rule. It is kept here, in the history, and nowhere else.
 	AudienceNobody = "nobody"
 )
 

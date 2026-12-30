@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/brf-tech/filex/backend/internal/netguard"
 )
 
 // ProviderError is a provider's refusal or failure, said without its key.
@@ -122,6 +124,11 @@ func (t *transport) do(ctx context.Context, kind Kind, build func() (*http.Reque
 				return nil, ctx.Err()
 			}
 			last = &ProviderError{Provider: kind, Message: t.redact(err.Error())}
+			// Our own guard refused the address: no request left, and the next
+			// attempt gets the same answer.
+			if errors.Is(err, netguard.ErrPrivateTarget) {
+				return nil, last
+			}
 			if attempt < t.retries {
 				if werr := t.wait(ctx, retryAfter(nil, attempt)); werr != nil {
 					return nil, werr

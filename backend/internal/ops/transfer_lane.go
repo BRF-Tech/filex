@@ -249,6 +249,9 @@ type fileStep struct {
 	State string `json:"s"`
 	Src   stamp  `json:"src"`
 	Dst   stamp  `json:"dst"`
+	// Sum is the SHA-256 of what was carried, for the row of a file a resumed
+	// job keeps instead of carrying it again.
+	Sum string `json:"sum,omitempty"`
 }
 
 // stamp is what a driver says about a file without reading it.
@@ -445,7 +448,13 @@ func (j *journal) carry(ctx context.Context, a, b storage.Driver, w storage.Writ
 				h.OnBytes(landed)
 			}
 			if h.OnFile != nil {
-				h.OnFile(src, dst, landed)
+				// Only while the file is still the one the record is about: a
+				// copy that was compared byte by byte has another stamp.
+				sum := rec.Sum
+				if landed != rec.Dst.Size {
+					sum = ""
+				}
+				h.OnFile(src, dst, landed, sum)
 			}
 			return nil
 		}
@@ -460,14 +469,14 @@ func (j *journal) carry(ctx context.Context, a, b storage.Driver, w storage.Writ
 	}
 	room, done := h.Quota.roomFor(ctx, src, st)
 	h.room = room
-	got, err := carryFile(ctx, a, b, w, src, dst, st, h, true)
+	got, sum, err := carryFile(ctx, a, b, w, src, dst, st, h, true)
 	release()
 	done()
 	if err != nil {
 		j.dropHalf(b, dst)
 		return err
 	}
-	return j.putStep(ctx, key, fileStep{State: stepVerified, Src: stampOf(st), Dst: stampOf(got)})
+	return j.putStep(ctx, key, fileStep{State: stepVerified, Src: stampOf(st), Dst: stampOf(got), Sum: sum})
 }
 
 // dropHalf removes the file a failed write left at dst: the journal names it

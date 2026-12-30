@@ -8,7 +8,9 @@
 # after "Keep online only", nothing downloaded twice). Once per answer to the
 # unkeep question (DESKTOP_UNKEEP, "1 0": leave the local copy, then move it
 # to the Trash), each against a server of its own. Then dragging files out
-# (dragout-e2e.mjs), the window without a server (offline-e2e.mjs) and
+# (dragout-e2e.mjs), the window without a server (offline-e2e.mjs,
+# offline-lang-e2e.mjs in a language pack's language, and
+# offline-kill-e2e.mjs: the app killed with work the server has not seen) and
 # "Send to filex" (send-e2e.mjs), each against one more (DESKTOP_SUITES: which
 # suites follow, empty for none). Playwright image: it has Electron's libraries
 # and xvfb-run.
@@ -51,7 +53,7 @@ SRC="${DESKTOP_SRC:-/w/src}"
 BIN="${DESKTOP_BIN:-$SRC/bin/filex}"
 PORT="${DESKTOP_PORT:-5290}"
 ANSWERS="${DESKTOP_UNKEEP-1 0}"
-SUITES="${DESKTOP_SUITES-dragout-e2e offline-e2e send-e2e}"
+SUITES="${DESKTOP_SUITES-dragout-e2e offline-e2e offline-kill-e2e offline-lang-e2e send-e2e}"
 WORK="${DESKTOP_WORK:-/tmp/desktop-$JOB}"
 
 if [ "$(id -u)" = 0 ] && [ "${DESKTOP_DROPPED:-}" != 1 ]; then
@@ -137,7 +139,7 @@ eval "$(dbus-launch --sh-syntax)"
 export $(printf '%s' desktop-throwaway-keyring | gnome-keyring-daemon --unlock --components=secrets 2> /dev/null | xargs) > /dev/null 2>&1 || true
 sleep 1
 echo "keyrings: $(ls "$HOME/.local/share/keyrings" 2> /dev/null | xargs)"
-cd "$SRC/desktop" && timeout 1500 node "scripts/$SUITE.mjs"
+cd "$SRC/desktop" && timeout 1500 node --experimental-strip-types "scripts/$SUITE.mjs"
 rc=$?
 kill "$DBUS_SESSION_BUS_PID" 2> /dev/null
 exit $rc
@@ -150,7 +152,7 @@ one() {
   mkdir -p "$run/data" "$run/storage-docs"
   pw="kp-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')-9z"
   FILEX_DATA_DIR="$run/data" FILEX_LISTEN="127.0.0.1:$PORT" FILEX_PUBLIC_URL="http://127.0.0.1:$PORT" \
-    FILEX_ADMIN_EMAIL=admin@example.com FILEX_ADMIN_PASSWORD="$pw" \
+    FILEX_ADMIN_EMAIL=admin@example.com FILEX_ADMIN_PASSWORD="$pw" FILEX_E2E_VAULT=1 \
     FILEX_SECRET_KEY="desktop-e2e-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
     "$BIN" serve > "$OUT/server-$name.log" 2>&1 &
   pid=$!
@@ -170,7 +172,7 @@ one() {
     kill "$pid" 2> /dev/null
     return 2
   fi
-  FILEX_SERVER="http://127.0.0.1:$PORT" FILEX_EMAIL=admin@example.com FILEX_PASSWORD="$pw" FILEX_STORAGE=docs \
+  FILEX_SERVER="http://127.0.0.1:$PORT" FILEX_EMAIL=admin@example.com FILEX_PASSWORD="$pw" FILEX_STORAGE=docs FILEX_STORE_DIR="$run/storage-docs" \
     FILEX_TEST_DIALOG_CHOICE="$answer" SRC="$SRC" SUITE="$suite" \
     xvfb-run -a bash "$WORK/session.sh" > "$OUT/$suite${answer:+-$answer}.out" 2>&1
   rc=$?

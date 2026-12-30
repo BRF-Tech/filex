@@ -3,9 +3,10 @@
  * host keeps on this computer (`desktopSync.offline`).
  *
  * The explorer draws it with its own listing, read only: the level is
- * `viewer`, so nothing that needs the server is offered. What this tab had
- * listed there before stays on screen beside it, marked as online only - in
- * memory, never written down.
+ * `viewer`, so nothing that needs the server is offered. The few changes this
+ * computer can make by itself (`desktopSync.offlineDo`) are offered by name,
+ * where `can_write` says so. What this tab had listed there before stays on
+ * screen beside it, marked as online only - in memory, never written down.
  */
 import type { ManagerResponse } from '../composables/useFileApi';
 import type { FileNode } from '../types/FileNode';
@@ -25,8 +26,63 @@ export interface OfflineItem {
   encrypted?: boolean;
 }
 
-/** `whole`: all of the folder is kept, so what is not listed is not there. */
-export type OfflineListing = { kind: 'here'; items: OfflineItem[]; whole: boolean } | { kind: 'encrypted' } | { kind: 'not_here' };
+/** `whole`: all of the folder is kept, so what is not listed is not there.
+ *  `can_write`: the server, last asked, let this account write into it. */
+export type OfflineListing = { kind: 'here'; items: OfflineItem[]; whole: boolean; can_write?: boolean } | { kind: 'encrypted' } | { kind: 'not_here' };
+
+/** One change in a kept folder, in wire paths. `add`: the file or folder of
+ *  this computer comes beside it. */
+export type OfflineOp =
+  | { op: 'mkdir'; path: string }
+  | { op: 'add'; path: string }
+  | { op: 'move'; path: string; to: string }
+  | { op: 'remove'; path: string }
+  | { op: 'dismiss'; pair: string; seq?: number };
+
+/** `code`: why not, one of OFFLINE_REFUSALS; nothing was changed then. */
+export type OfflineDone = { ok: true } | { ok: false; code: string };
+
+/** What was changed here and is not on the server yet, or ended otherwise
+ *  than it was meant (`problem`, one of OFFLINE_PROBLEMS). */
+export interface OfflineWaiting {
+  /** The kept folder it is in, by the host's name for it. */
+  pair: string;
+  path: string;
+  /** '' for a problem that is over: only to be read. */
+  kind: 'new' | 'changed' | 'move' | 'remove' | '';
+  /** Where a moved item was. */
+  from?: string;
+  /** Another name that matters to the problem. */
+  name?: string;
+  dir: boolean;
+  /** Unix milliseconds; absent when nobody knows. */
+  since?: number;
+  problem?: string;
+  /** Names the problem for `dismiss`; absent for one that goes by itself. */
+  seq?: number;
+}
+
+export interface OfflinePending {
+  items: OfflineWaiting[];
+  /** All of them; `items` can be cut. */
+  total: number;
+  /** The host's sync is paused: nothing is sent until it goes on. */
+  paused: boolean;
+}
+
+/** Each has a sentence, `offline.no.<code>`; an unknown one reads as `failed`. */
+export const OFFLINE_REFUSALS = [
+  'name_taken', 'name_invalid', 'not_here', 'encrypted', 'read_only', 'outside_pair', 'sync_running', 'disk_full', 'in_use', 'server_refused',
+  'signed_out', 'needs_server', 'failed',
+] as const;
+/** Each has a sentence, `offline.problem.<code>`. */
+export const OFFLINE_PROBLEMS = [
+  'name_taken_there', 'gone_there', 'refused_there', 'folder_made_again', 'busy_there', 'in_use', 'both_kept', 'came_back', 'kept_edit',
+  'delete_refused', 'name_taken_undone',
+] as const;
+
+export const refusalKey = (code: string): string => `offline.no.${(OFFLINE_REFUSALS as readonly string[]).includes(code) ? code : 'failed'}`;
+export const problemKey = (code: string): string => `offline.problem.${(OFFLINE_PROBLEMS as readonly string[]).includes(code) ? code : 'busy_there'}`;
 
 /** How opening a file with this computer's own program went. */
 export type OfflineOpened = 'opened' | 'shown' | 'encrypted' | 'not_here' | 'failed';

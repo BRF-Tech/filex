@@ -23,14 +23,17 @@ type Watcher struct {
 	// Eph gets the other members' cursors. A full buffer drops them: a
 	// cursor is worth nothing late.
 	Eph chan Eph
-	// Ended gets why the membership ended ("left", "timeout", "closed").
+	// Rekey gets until when (Unix ms) the members are asked to save: the
+	// folder's key is being changed (rekey.go).
+	Rekey chan int64
+	// Ended gets why the membership ended (Departure.Reason).
 	Ended chan string
 	h     *hub
 	once  sync.Once
 }
 
 func (h *hub) watch(sid, client string) *Watcher {
-	w := &Watcher{SID: sid, Client: client, Notify: make(chan struct{}, 1), Eph: make(chan Eph, 64), Ended: make(chan string, 1), h: h}
+	w := &Watcher{SID: sid, Client: client, Notify: make(chan struct{}, 1), Eph: make(chan Eph, 64), Rekey: make(chan int64, 1), Ended: make(chan string, 1), h: h}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	set := h.subs[sid]
@@ -92,6 +95,18 @@ func (h *hub) end(sid, client, reason string) {
 		}
 		select {
 		case w.Ended <- reason:
+		default:
+		}
+	}
+}
+
+// rekey tells every member's socket that the folder's key is being changed.
+func (h *hub) rekey(sid string, until int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for w := range h.subs[sid] {
+		select {
+		case w.Rekey <- until:
 		default:
 		}
 	}

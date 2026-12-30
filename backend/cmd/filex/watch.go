@@ -186,7 +186,7 @@ func (w *watchPlanner) ran(p filesync.Pair, at time.Time, cursor string, res fil
 		st.cursors = []string{cursor}
 	}
 	st.localFP = fp
-	st.clean = runErr == nil && len(res.Errors) == 0
+	st.clean = runErr == nil && len(res.Errors) == 0 && res.Waiting == 0
 	st.retry = nil
 	if runErr == nil {
 		st.retry = append([]string(nil), res.Retry...)
@@ -213,7 +213,7 @@ func (w *watchPlanner) ranTargeted(p filesync.Pair, at time.Time, dirs []string,
 	if fp != "" {
 		st.localFP = fp
 	}
-	failed := runErr != nil || len(res.Errors) > 0
+	failed := runErr != nil || len(res.Errors) > 0 || res.Waiting > 0
 	if !failed {
 		// The folders it just went through are fine now.
 		keep := st.retry[:0]
@@ -237,6 +237,16 @@ func (w *watchPlanner) ranTargeted(p filesync.Pair, at time.Time, dirs []string,
 	}
 	st.lastTry = at
 	w.backOff(st)
+}
+
+// reconnected has every pair whose last pass failed, or left something
+// waiting, tried again at once: what it lacked may well have been the server.
+func (w *watchPlanner) reconnected() {
+	for _, st := range w.state {
+		if !st.clean {
+			st.idle = 0
+		}
+	}
 }
 
 // backOff doubles the wait before the next unprompted walk or retry.

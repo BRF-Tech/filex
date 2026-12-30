@@ -163,3 +163,50 @@ describe('Users list: disabled accounts', () => {
     expect(document.body.querySelector('[data-testid="user-disabled-3"]')?.textContent?.trim()).toBe('Disabled');
   });
 });
+
+// Two-factor authentication (GitHub #210): the state is the server's, the list
+// says it and narrows to it.
+describe('Users list: two-factor', () => {
+  const people = [
+    { id: 1, email: 'admin@local', username: 'admin', role: 'admin', auth_source: 'local', two_factor: 'on' },
+    { id: 2, email: 'ada@local', username: 'ada', role: 'user', auth_source: 'local', two_factor: 'required' },
+    { id: 3, email: 'bob@local', username: 'bob', role: 'user', auth_source: 'local', two_factor: 'off' },
+    { id: 4, email: 'cem@local', username: 'cem', role: 'user', auth_source: 'sso', sso_linked: true, two_factor: 'off' },
+    // The server could not read the roles: not known is not "off".
+    { id: 5, email: 'eve@local', username: 'eve', role: 'user', auth_source: 'local' },
+  ];
+  const badge = (id: number) => document.body.querySelector(`[data-testid="user-two-factor-${id}"]`);
+  const emails = () => rowText().map((r) => r.match(/\w+@local/)?.[0]).filter(Boolean);
+
+  beforeEach(() => {
+    usersApi.list.mockResolvedValueOnce({ items: people, total: people.length, page: 1, page_size: 25 } as never);
+  });
+
+  it('says it for each account', async () => {
+    await mountUsers();
+    expect(badge(1)?.textContent?.trim()).toBe('On');
+    expect(badge(2)?.textContent?.trim()).toBe('Required, not set up');
+    expect(badge(3)?.textContent?.trim()).toBe('Off');
+    expect(badge(3)?.getAttribute('title')).toBe(en.users.twoFactor.offTitle);
+    expect(badge(4)?.getAttribute('title')).toBe(en.users.twoFactor.offSsoTitle);
+    expect(badge(5)).toBeNull();
+  });
+
+  it('narrows the list to one state', async () => {
+    await mountUsers();
+    const filter = document.body.querySelector('[data-testid="users-two-factor-filter"]')!;
+    expect(await optionLabels(filter)).toEqual(['Two-factor: all', 'Required, not set up', 'Two-factor off', 'Two-factor on']);
+    await pickOption(filter, 'required');
+    await flushPromises();
+    expect(emails()).toEqual(['ada@local']);
+    await pickOption(filter, 'off');
+    await flushPromises();
+    expect(emails().sort()).toEqual(['bob@local', 'cem@local']);
+  });
+
+  it('speaks Turkish', async () => {
+    await mountUsers('tr');
+    expect(badge(2)?.textContent?.trim()).toBe('Zorunlu, kurulmamış');
+    expect(document.body.querySelector('[data-testid="users-two-factor-filter"]')?.textContent).toContain('İki adımlı: tümü');
+  });
+});

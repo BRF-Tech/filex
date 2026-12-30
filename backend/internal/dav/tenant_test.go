@@ -12,7 +12,6 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth/drivers/apitoken"
-	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/storage"
@@ -106,7 +105,7 @@ func (ha *tenantHarness) addTenant(t *testing.T, slug, storageName, email string
 	require.NoError(t, ha.raw.LinkProviderStorage(ctx, p.ID, st.ID))
 
 	password := "TenantPass!1"
-	hash, err := local.HashPassword(password)
+	hash, err := dbtest.HashPassword(password)
 	require.NoError(t, err)
 	// role=admin on purpose: a multi-tenant deployment's tenant admins hold filex role admin,
 	// which is what made this reachable.
@@ -205,7 +204,7 @@ func TestDAV_UnresolvableProviderSeesNothing(t *testing.T) {
 
 	ctx := context.Background()
 	password := "Orphan!1"
-	hash, err := local.HashPassword(password)
+	hash, err := dbtest.HashPassword(password)
 	require.NoError(t, err)
 	u, err := ha.raw.CreateUser(ctx, "orphan@nowhere.test", hash, model.RoleAdmin, "en", "UTC")
 	require.NoError(t, err)
@@ -241,7 +240,7 @@ func TestDAV_NewUsersLandInTheSupertenant(t *testing.T) {
 
 	ctx := context.Background()
 	password := "Fresh!1"
-	hash, err := local.HashPassword(password)
+	hash, err := dbtest.HashPassword(password)
 	require.NoError(t, err)
 	u, err := ha.raw.CreateUser(ctx, "fresh@nowhere.test", hash, model.RoleAdmin, "en", "UTC")
 	require.NoError(t, err)

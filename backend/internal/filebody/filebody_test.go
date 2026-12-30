@@ -31,6 +31,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/staging"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/throughput"
 )
 
@@ -46,7 +47,7 @@ func newTestStore(t *testing.T) db.Store {
 	conn, err := drv.Open(context.Background(), dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	require.NoError(t, db.Migrate(context.Background(), drv, conn))
+	require.NoError(t, dbtest.LoadMigrated(conn))
 	return drv.NewStore(conn)
 }
 

@@ -34,6 +34,23 @@ type Stat struct {
 	IsDir   bool
 	ModTime time.Time
 	Mime    string
+	// ID is the server's catalogue id (ListEntry.ID), 0 when it is not known.
+	ID int64
+	// Stored is ListEntry.Stored.
+	Stored int64
+	// E2E: it is an encrypted folder. E2ERoot is the one it lies in, or "", and
+	// E2EUnknown says that the server could not tell (ListResult).
+	E2E        bool
+	E2ERoot    string
+	E2EUnknown bool
+	// Plaintext is ListEntry.Plaintext.
+	Plaintext bool
+}
+
+// Version is the version the listing described: what an upload's precondition
+// is made of (FileVersion.Expect).
+func (s *Stat) Version() FileVersion {
+	return FileVersion{Size: s.Size, Stored: s.Stored, ModTime: s.ModTime, Exact: !s.ModTime.IsZero()}
 }
 
 // StatPath returns metadata for one path.
@@ -57,21 +74,30 @@ func (c *Client) StatPath(ctx context.Context, remote string) (*Stat, error) {
 		return nil, err
 	}
 	want := rp.Base()
-	for _, f := range list.Files {
-		if f.Basename != want {
-			continue
+	for _, st := range list.Stats() {
+		if st.Name == want {
+			return st, nil
 		}
-		return entryStat(f), nil
 	}
 	return nil, &APIError{Status: http.StatusNotFound, Message: "no such path"}
 }
 
-func entryStat(f ListEntry) *Stat {
-	st := &Stat{Name: f.Basename, Size: f.Size, IsDir: f.Type == "dir", Mime: f.MimeType}
+func (r *ListResult) stat(f ListEntry) *Stat {
+	st := &Stat{Name: f.Basename, Size: f.Size, IsDir: f.Type == "dir", Mime: f.MimeType, ID: f.ID, Stored: f.Stored,
+		E2E: f.E2E, E2ERoot: r.E2ERoot, E2EUnknown: r.E2EUnknown, Plaintext: f.Plaintext}
 	if f.LastModified > 0 {
 		st.ModTime = time.UnixMilli(f.LastModified)
 	}
 	return st
+}
+
+// Stats is the listing's entries as stats.
+func (r *ListResult) Stats() []*Stat {
+	out := make([]*Stat, 0, len(r.Files))
+	for _, f := range r.Files {
+		out = append(out, r.stat(f))
+	}
+	return out
 }
 
 // ListStats returns one directory's entries as stats.
@@ -80,11 +106,7 @@ func (c *Client) ListStats(ctx context.Context, remote string) ([]*Stat, error) 
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*Stat, 0, len(list.Files))
-	for _, f := range list.Files {
-		out = append(out, entryStat(f))
-	}
-	return out, nil
+	return list.Stats(), nil
 }
 
 // ReadRange fetches [off, off+length) of a remote file.

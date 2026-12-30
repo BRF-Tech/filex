@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
+	"github.com/brf-tech/filex/backend/internal/testutil/wasmfixture"
 	"github.com/brf-tech/filex/backend/pkg/pluginkit/wire"
 )
 
@@ -62,6 +63,9 @@ func newPackRegistry(t *testing.T, opts func(*Options)) (*Registry, Options) {
 	o := Options{Store: store, Dir: filepath.Join(t.TempDir(), "app-plugins"), SecretKey: "0123456789abcdef0123456789abcdef"}
 	if opts != nil {
 		opts(&o)
+	}
+	if o.CacheDir == "" {
+		o.CacheDir = wasmfixture.CacheDir(t)
 	}
 	reg, err := New(o)
 	require.NoError(t, err)

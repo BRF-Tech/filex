@@ -25,7 +25,7 @@
  * branches are skipped — that's the happy path covered elsewhere.
  */
 import { test, expect, type APIRequestContext } from '@playwright/test';
-import { ADMIN_EMAIL, ADMIN_PASSWORD, loginAs } from '../helpers/auth';
+import { ADMIN_EMAIL, ADMIN_PASSWORD, openSignedIn } from '../helpers/auth';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
@@ -139,8 +139,6 @@ test.describe('Capability gating', () => {
       'OnlyOffice is configured in this env — gating branch only fires when the probe reports offline',
     );
 
-    await loginAs(page);
-
     // Watch for unexpected /onlyoffice/config network calls. The whole
     // point of the gate is to skip the round-trip when we know it would
     // 503 — so we assert by remembering whether one fired during the
@@ -165,8 +163,9 @@ test.describe('Capability gating', () => {
     // showing it — which depends on how many storages the rest of the suite
     // has left lying around at this moment. Deep-link instead, the way
     // 75-navigation does, so the test measures the gating branch and not
-    // the suite's storage census.
-    await page.goto(`/admin/explore?storage=${encodeURIComponent(STORAGE_NAME)}`);
+    // the suite's storage census. The onboarding tour stays away: it can open
+    // over the list a moment later.
+    await openSignedIn(page, `/admin/explore?storage=${encodeURIComponent(STORAGE_NAME)}`);
     await page.getByRole('row', { name: /gating\.docx/ }).dblclick();
 
     // ⚠ Asserted on the element, not on its words. This used to look for the

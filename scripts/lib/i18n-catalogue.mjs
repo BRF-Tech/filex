@@ -203,6 +203,7 @@ const DESKTOP_AREAS = {
   open: 'What the desktop app says while a file of this computer is open in filex ("Open with filex").',
   download: "The desktop app's notification after a download; the file's name is under it.",
   drag: "Why files dragged out of the desktop app could not be put where they were dropped; it goes into the app's notification about it.",
+  drivenote: 'What the desktop app says about the drive it attached (Mount as a drive): the titles and buttons of its notifications, and its messages.',
   store: "The title of the desktop app's window with the App store.",
   certificate: "The desktop app's switch for a server whose certificate is not checked.",
 };

@@ -96,6 +96,13 @@ func publicLinkRefusal(ctx context.Context, resolver *acl.Resolver, store db.Sto
 			return &linkRefusal{v: v}
 		}
 	}
+	// What a file request takes is added there as its creator's file:
+	// files.create, asked again on every visit too.
+	if resolver != nil && p == perm.ShareUploadLinks {
+		if v := aclCanID(ctx, resolver, store, storageID, rel, perm.FilesCreate); !v.ok {
+			return &linkRefusal{v: v}
+		}
+	}
 	if lk, ok := store.(e2e.NodeByPathLookup); ok {
 		root, enc, err := e2e.FindRootOrErr(ctx, lk, storageID, rel)
 		if err != nil {

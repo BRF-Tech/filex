@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/filebody"
@@ -75,6 +76,12 @@ func New(store db.Store, resolver StorageResolver) *Service {
 // itself fails (storage / DB error) the caller should NOT proceed with the
 // destructive write — losing version history is preferable to corruption.
 func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersion, error) {
+	return s.snapshot(ctx, nodeID, time.Time{})
+}
+
+// snapshot is Snapshot of a version that nothing trims until `until`, when
+// that is given: held from the moment it is there.
+func (s *Service) snapshot(ctx context.Context, nodeID int64, until time.Time) (*model.NodeVersion, error) {
 	if s == nil || s.Store == nil || s.Resolver == nil {
 		return nil, errors.New("versioning: service not initialised")
 	}
@@ -165,7 +172,7 @@ func (s *Service) Snapshot(ctx context.Context, nodeID int64) (*model.NodeVersio
 			v.SHA256 = node.SHA256
 		}
 	}
-	created, sure, err := s.record(ctx, v)
+	created, sure, err := s.record(ctx, v, until)
 	if err != nil {
 		// An orphan otherwise. ⚠ Only where it is sure that no row has it: a
 		// row without its content is a version that cannot be restored.
@@ -220,17 +227,22 @@ func (s *Service) List(ctx context.Context, nodeID int64) ([]*model.NodeVersion,
 	return s.Store.ListNodeVersions(ctx, nodeID)
 }
 
-// Cleanup deletes versions for a node beyond the keepN newest. It also tries
+// Cleanup deletes versions for a node beyond the keepN newest, except those the
+// protection period holds (Beyond). It also tries
 // to delete the underlying storage objects but tolerates per-object failures.
 // A version that is being restored stays (restore.go).
 func (s *Service) Cleanup(ctx context.Context, nodeID int64, keepN int) (int, error) {
+	return s.trim(ctx, nodeID, keepN, time.Time{})
+}
+
+func (s *Service) trim(ctx context.Context, nodeID int64, keepN int, from time.Time) (int, error) {
 	if keepN <= 0 {
 		keepN = DefaultRetention
 	}
 	if s == nil || s.Store == nil {
 		return 0, errors.New("versioning: service not initialised")
 	}
-	doomed, derr := s.dropOld(ctx, nodeID, keepN)
+	doomed, derr := s.dropOld(ctx, nodeID, keepN, from)
 	if derr != nil {
 		derr = fmt.Errorf("versioning: delete old: %w", derr)
 	}

@@ -161,6 +161,37 @@ func TestCoEdit_APersonWhoMayOnlyReadFollowsAlong(t *testing.T) {
 	}
 }
 
+// A reading view of somebody who may change the file (a phone's): it asks to
+// follow only, and is a watcher in every respect.
+func TestCoEdit_SomebodyWhoMayWriteMayAskOnlyToFollow(t *testing.T) {
+	f := newAppFixture(t, withLocks)
+	f.installCoEditApp(t)
+	f.writeFile(t, "doc.sketch", "v1")
+	watch := map[string]any{"path": "main://doc.sketch", "watch": true, "lock": true}
+
+	code, out := f.co(t, http.MethodPost, "join", jsonBody(watch))
+	assert.Equal(t, http.StatusConflict, code, out)
+	assert.Equal(t, "coedit_nothing_to_watch", out["error"], "it starts no session")
+
+	_, editor, _ := f.join(t, "main://doc.sketch")
+	require.Equal(t, http.StatusCreated, f.putBase(t, editor, "base"))
+	code, out = f.co(t, http.MethodPost, "join", jsonBody(watch))
+	require.Equal(t, http.StatusOK, code, out)
+	assert.Equal(t, editor.Session, out["session"])
+	assert.Equal(t, false, out["me"].(map[string]any)["can_edit"])
+	sid, client, token := memberOf(t, out)
+	code, a := f.co(t, http.MethodPost, sid+"/append", jsonBody(map[string]any{
+		"client": client, "token": token, "kind": "lock", "base": 1, "ctr": 1, "ct": []byte("sealed"),
+	}))
+	assert.Equal(t, http.StatusForbidden, code)
+	assert.Equal(t, "coedit_read_only", a["error"])
+
+	// The same person's editor beside it is a writer as before.
+	code, _, out = f.join(t, "main://doc.sketch")
+	require.Equal(t, http.StatusOK, code, out)
+	assert.Equal(t, true, out["me"].(map[string]any)["can_edit"])
+}
+
 // A member's page leaves as it goes away with navigator.sendBeacon (core
 // useFileApi coeditCall): the session cookie and nothing else - no
 // Accept-Language, no JSON content type, the browser's own fetch metadata -

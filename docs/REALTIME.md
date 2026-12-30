@@ -148,8 +148,8 @@ the same database) asks again when it reconnects, and an answer ages out after
 
 ## Editing together's socket
 
-An app's interface with `files:co-edit` (0.56) edits a file together through
-filex's relay, and each member's page has a socket of its own for it:
+An app's interface with `files:co-edit` (0.56), and filex's own text editor,
+edit a file together through filex's relay, and each member's page has a socket of its own for it:
 `GET /api/coedit/ws?ticket=…`, opened with the single-use ticket the join
 answered (`…/coedit/{sid}/ticket` mints another after a drop). It is not this
 socket: no rooms, no presence, nothing coalesced - every sealed entry of the
@@ -214,7 +214,8 @@ debounces 200 ms with a 2 s ceiling for exactly that reason.
 
 A room is one folder, and a connection sits in one room at a time - the right
 shape for an explorer, which shows one folder. A client that **mirrors** a tree
-(the desktop sync engine, `filex sync run --watch`) needs every change at any
+(the desktop sync engine, `filex sync run --watch`), or keeps up with it (`filex
+mount`), needs every change at any
 depth, for several trees at once, without appearing in anybody's presence
 strip. That is a watch:
 
@@ -271,6 +272,56 @@ the merge and retries until it is delivered or the client disconnects.
 ⚠ The size-column refresh (`modify`, above) is **not** delivered to watches: the
 real change already was, and a mirror obeying it would re-list every ancestor
 folder after every save - its own uploads included.
+
+## An encrypted folder's channel
+
+The computers that have an [encrypted folder](E2E-ENCRYPTION.md) open can tell
+each other what they do there - who is editing which file, what was saved or
+renamed - in notes sealed with a key the server does not have. The server
+decides who may be there and passes the notes on; it cannot read one.
+
+```json
+{"type":"e2e.join","path":"main://Accounts"}
+{"type":"e2e.leave","path":"main://Accounts"}
+{"type":"e2e.note","path":"main://Accounts","key":"…","sn":"…","ctr":12,"ct":"…"}
+```
+
+A join is always answered, with one of the first two; the third is another
+member's note:
+
+```json
+{"type":"e2e.joined","path":"main://Accounts","conn":71,"now":1798365600000,"members":[{"conn":64,"user":4,"uid":"4","name":"Ayşe"}]}
+{"type":"e2e.left","path":"main://Accounts","error":"forbidden"}
+{"type":"e2e.note","path":"main://Accounts","from":{"conn":64,"user":4,"uid":"4","name":"Ayşe"},"key":"…","sn":"…","ctr":12,"ct":"…"}
+```
+
+- **The folder is the encrypted one itself**, the one that holds the key file.
+  It is not a room: a browser that walks into a sub-folder stays a member, a
+  member is in nobody's presence strip, and a connection may be in up to 64.
+- **Joining is authorised like a subscribe** (the connection's own root, viewer
+  or more, the tenant boundary), and the folder must be encrypted.
+- **`e2e.left` is a refused join, or a membership that ended**: `forbidden`,
+  `not_found`, `not_encrypted`, `unavailable` (it could not be decided; try
+  later) or `too_many`. Each membership is asked again every 15 seconds, and at
+  once when [access changes](#when-access-changes), against the account, its
+  tenant, the token the connection came with and the folder as they are then.
+  A member that may no longer be there is taken out; the socket stays open.
+- **`from` is the server's stamp**, taken from the connection. Whatever a
+  client writes about who it is is ignored. `now` is the server's clock in Unix
+  milliseconds.
+- **Limits**: `ct` is at most 4096 bytes decoded, and a connection sends at most
+  10 notes a second over all its folders. A note that is not passed on is
+  answered with an `error` frame: `not_member`, `malformed`, `too_large` or
+  `rate_limited`.
+- **Nothing is kept.** A note goes to the members connected to the same filex
+  process at that moment, without blocking: one that is not reading misses it.
+  A note is news, never the truth; whoever acts on one asks the server for the
+  file.
+
+What is sealed, how, and what a reader must refuse is in
+[E2E-ENCRYPTION.md → Live notes](E2E-ENCRYPTION.md#live-notes). A server older
+than the channel answers a join with nothing, and its clients go on with
+`tree_change`.
 
 ## Presence
 

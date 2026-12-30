@@ -49,6 +49,11 @@ import { dropStorageByName, newAuthedRequest, seedLocalStorage, storageRoot } fr
 import { zip } from '../helpers/zip';
 import { APP_INSTALL_ALLOWANCE_MS, APP_REVIEW_ALLOWANCE_MS } from '../helpers/appPlugin';
 
+// This file waits for a quiet network. The panel's service worker fetches its
+// whole precache (some 500 files) behind the first page, and on a loaded
+// machine that alone outlasts the wait (202 in Chromium, 2026-12-29).
+test.use({ serviceWorkers: 'block' });
+
 const GH_DIR = process.env.E2E_FAKE_GITHUB_DIR ?? '';
 
 /* ── signing as a store must ─────────────────────────────────────────────── */
@@ -424,7 +429,19 @@ test.describe.serial('Installing from a store, and a paid app’s license', () =
     const seen: string[] = [];
     page.on('request', (r) => seen.push(r.url()));
     await page.goto(link('tok-notadmin-0001', '1.0.0', manifestBytes));
-    await page.waitForLoadState('networkidle');
+    // Where they land, drawn: whatever this page would ask, it has asked by then.
+    await page.waitForURL((u) => !u.pathname.endsWith('/store-install'));
+    await expect(page.locator('.fe-home')).toBeVisible();
+    // Quiet = no new request for half a second. Not `networkidle`: Chromium
+    // can leave the preferences PUT open for good when nobody reads its answer.
+    let asked = -1;
+    await expect
+      .poll(() => {
+        const quiet = seen.length === asked;
+        asked = seen.length;
+        return quiet;
+      }, { intervals: [500], timeout: 15_000 })
+      .toBe(true);
     expect(page.url()).not.toContain('tok-notadmin-0001');
     expect(page.url()).not.toContain('/admin/store-install');
     await expect(page.getByTestId('store-install-trust')).toHaveCount(0);

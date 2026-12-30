@@ -124,11 +124,16 @@ from that identity:
 | **Move between storages** | **nothing** if the row moves; a copy-then-delete nets to zero | the account stores it once either way |
 | **Copy** | counted **again** | a copy really is a second set of bytes on the disk |
 | **Purge / permanent delete** | subtracted | the bytes are gone |
+| **Storage removed from filex** | subtracted, for every account that had files on it (since 0.76) | filex no longer holds those files |
 | **A symlink the storage may not follow** | **not counted** | since v0.43.0 an out-of-root link is typed `symlink` rather than catalogued as a file, so it is not indexed, scanned, versioned or counted; switching *Follow symlinks that leave this folder* on for that storage brings its target's bytes back into the count ([STORAGE.md](STORAGE.md#symlinks)) |
 
-The purge is the **only** release point. That is what makes "delete does not
+For a file, the purge is the **only** release point. That is what makes "delete does not
 free space" true rather than aspirational, and it is why a user cannot get
 under their ceiling by filling the trash.
+
+Since 0.76 the release is part of the transaction that deletes the row, with the
+owner and the size the row had at that moment. When a purge and a scan delete the
+same file at once, only the one whose delete took the row gives the bytes back.
 
 ### Who the bytes belong to
 
@@ -188,12 +193,50 @@ The acting identity is resolved in this order:
 `POST /api/admin/users/{id}/quota/recompute` rebuilds `usage_bytes` from the
 node rows using exactly the identity above - **trashed rows included**. Run it
 if you have restored a database from an inconsistent backup, or after a bulk
-import that bypassed filex.
+import that bypassed filex, or for accounts that had files on a storage removed
+before 0.76: that did not give them their space back.
 
 > ⚠ Before v0.20 the reconciler filtered `deleted_at IS NULL`, so a recompute
 > silently forgave every trashed byte and the release at purge then subtracted
 > them a second time (clamped at zero, so the drift never showed up as an
 > error). Fixed; the two now agree by construction.
+
+## What fills a quota, and the open uploads
+
+**Admin → Storage space** (since 0.76,
+[GitHub #212](https://github.com/BRF-Tech/filex/issues/212)) shows what the
+figure is made of. A tenant's administrator sees their own tenant; the platform
+operator sees the whole server or picks a tenant; on a single-tenant install it
+is the whole server.
+
+| Line | Counts toward the quota | What it is |
+|---|---|---|
+| **Files** (`live_bytes`) | yes | files the accounts own, not in the trash |
+| **Trash** (`trash_bytes`) | yes | their files in the trash, until it is emptied or the retention ends, and not before the [protection period](TRASH-VERSIONING.md#the-protection-period) is over |
+| **Uploads in progress** (`pending_bytes`) | yes | the full declared size of every upload that is not a file yet, from the moment it starts |
+| **Total** (`counted_bytes`) | - | the three together: `used_bytes` + `pending_bytes`, the same two figures `GET /api/files/quota/me` reports for the tenant and a write is held to |
+| **Version history** (`version_bytes`) | **no** | the earlier versions kept of those files, trashed ones included, and those of files deleted on the storage itself, which are kept for the protection period (`gone_version_bytes`). They take up space on the storage, but no quota counts them |
+| **Files on shared storages** (`shared_storage_bytes`) | not toward the tenant's | the tenant's people's files on a storage linked to several tenants; they count toward their owner's own quota |
+| **Files without an owner** (`unowned_bytes`) | no | whole server only: what a sync found, or a deleted account left |
+
+`used_bytes` is always `live_bytes + trash_bytes + unmatched_bytes`. The last
+one is `0`, and has no line on the page, unless an account's usage counter
+disagrees with the files it owns ([Reconciling](#reconciling)): then it says by
+how much, and **Recompute usage** on the user's page corrects it.
+
+The figures are up to 30 seconds old and the version history up to 5 minutes;
+a write is always held to the live ones. They are read from the catalogue: no
+storage is listed for them.
+
+**Open uploads**, under it, lists every upload that has not finished: its owner
+and destination, the bytes it reserves and the bytes that have arrived, its
+last activity, and when an idle one is due to be removed. One that is still
+arriving can be cancelled there -
+[UPLOADS.md](UPLOADS.md#an-administrator-cancels-an-upload).
+
+The same is `GET /api/admin/quota/breakdown` and `/api/admin/quota/uploads`
+([BACKEND.md](BACKEND.md#quota-breakdown-and-open-uploads)), and the MCP tools
+`admin_quota_breakdown`, `admin_uploads_list` and `admin_upload_cancel`.
 
 ## Where it is enforced
 

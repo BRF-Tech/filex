@@ -51,6 +51,9 @@ var ErrNotFound = errors.New("ondemand: not on the server")
 // dropped, and the server's view puts the local tree back.
 var ErrRefused = errors.New("ondemand: refused by the server")
 
+// ErrTaken is the ErrRefused of a name that is taken.
+var ErrTaken = fmt.Errorf("%w: the name is taken", ErrRefused)
+
 // ErrChanged is what Remote.Upload returns when its precondition failed: the
 // server's file is no longer the one this computer last saw.
 var ErrChanged = errors.New("ondemand: the file changed on the server")
@@ -188,4 +191,6 @@ type Event struct {
 	Code   string
 	Path   string // local path, when there is one
 	Params map[string]any
+	// Err is the server's answer behind an "ondemand.op_dropped".
+	Err error `json:"-"`
 }

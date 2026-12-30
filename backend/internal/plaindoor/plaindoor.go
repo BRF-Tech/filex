@@ -1,6 +1,7 @@
 // Package plaindoor is the one rule about readable files and end-to-end
 // encrypted folders, for every door that takes a file: the file API, the files
-// the server writes itself (internal/api/handlers) and /dav (internal/dav).
+// the server writes itself (internal/api/handlers), and the protocols (Door:
+// WebDAV, SFTP, FTPS, NFS, S3).
 //
 // Only the client knows a folder's key, so a client encrypts before it sends.
 // What arrives is looked at all the same: a folder can become encrypted while a
@@ -19,6 +20,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/storage"
 )
 
@@ -151,7 +153,7 @@ func inVaultCopy(rel string) bool {
 }
 
 func refusedIn(ctx context.Context, store any, ask AskMarker, storageID int64, rel string) error {
-	_, enc, err := RootAt(ctx, store, ask, storageID, path.Dir(rel))
+	_, enc, err := RootAt(ctx, store, ask, storageID, leafname.Folder(rel))
 	if err != nil {
 		return err
 	}

@@ -60,11 +60,19 @@ import { draftFolderLabel, draftsClient, type DraftDto } from '../lib/drafts';
 import { useDraftSave, type SavedDraft } from '../composables/useDraftSave';
 import DraftCloseModal from './DraftCloseModal.vue';
 import AppFrame from '../components/plugin/AppFrame.vue';
+import TextTogether from '../components/TextTogether.vue';
+import { MAX_TOGETHER_BYTES } from '../lib/textSession';
 import type { PluginViewRow } from '../types/Plugins';
 import type { AppPlaintextDoor } from '../lib/appPlaintext';
-import type { FileApi } from '../composables/useFileApi';
+import type { FileApi, FileLockInfo } from '../composables/useFileApi';
+import { keepPlace } from '../lib/keepPlace';
+import { E2eDecryptError } from '../lib/e2ecrypto';
 import { labelOf as pluginLabelOf } from '../lib/pluginLabel';
 import { BUILTIN_VIEWER, openHandlerLabel, type OpenHandler } from '../lib/appViewer';
+import { documentPageUrl } from '../lib/documentPage';
+import { rowIsEncrypted } from '../lib/encryptedRow';
+import { editsAsText } from '../lib/textKinds';
+import { saveBytesFile } from '../lib/textOut';
 import VideoPreview, { type VideoOpener } from '../components/VideoPreview.vue';
 import DraftConflictModal from './DraftConflictModal.vue';
 import OutsideChangeModal from './OutsideChangeModal.vue';
@@ -234,6 +242,15 @@ const props = defineProps<{
    * (`e2ePlaintext`).
    */
   appE2e?: AppPlaintextDoor | null;
+  /** Opens that folder with its new password, when its key was changed meanwhile. */
+  appUnlock?: ((password: string) => Promise<string | null>) | null;
+  /**
+   * #630 - the file is in an encrypted folder this tab holds the key of, and
+   * filex's own text editor may read and write it here: the door that does
+   * it, and what takes the folder's new password when its key is changed
+   * while the file is open (null when it opened, else what to say).
+   */
+  textE2e?: { door: AppPlaintextDoor; unlock: (path: string, password: string) => Promise<string | null> } | null;
   /**
    * #145 - the handlers that open this file (lib/appViewer `openHandlersFor`
    * `.on`, what the file menu's Open with lists). A video this browser cannot
@@ -241,6 +258,18 @@ const props = defineProps<{
    * absent, or no app, it offers the download alone.
    */
   openHandlers?: OpenHandler[] | null;
+  /**
+   * #630 - `previewUrl` answers a copy the host decrypted, and the file has a
+   * new version: make the copy again. false: it cannot be made, and what is on
+   * screen stays. Absent: `previewUrl` is the server's own address.
+   */
+  refreshCopy?: ((path: string) => Promise<boolean>) | null;
+  /**
+   * #630 - somebody has this file open in another program: ask them to edit it
+   * together instead. `shown` is called with the name of the person who was
+   * shown it; false: it could not be sent. Absent: not offered.
+   */
+  invite?: ((shown: (name: string) => void) => Promise<boolean>) | null;
 }>();
 
 const emit = defineEmits<{
@@ -274,6 +303,9 @@ const emit = defineEmits<{
    *  (`ui.dirty`), each time it says it - a lock that closes the viewer
    *  tells the person what was lost, and a vault counts it as activity. */
   (e: 'app-dirty', dirty: boolean): void;
+  /** #630: the text in the editor holds something its file does not have yet:
+   *  a page that shows the document in its title marks it there. */
+  (e: 'text-unsaved', yes: boolean): void;
   /** #184: whether the office editor holds an edit of this session's (sticky
    *  from the first keystroke until the editor is reloaded). The desktop app
    *  reads it; nothing else has to. */
@@ -288,6 +320,24 @@ const emit = defineEmits<{
 
 const { t, formatSize, formatDate, nodeDisplayName } = useLocale(() => props.locale);
 const archivePreviewCache = createArchivePreviewCache();
+
+/* === #630 - a file another program holds ===
+ * It is shown here, not edited, until that program closes it (`onNotTogether`,
+ * `checkHeld`). `path`: whose lock it is about - another file in view is not. */
+interface Held {
+  path: string;
+  free: boolean;
+  mine: boolean;
+  /** Asked to edit it together: no answer yet, none in time, or shown. */
+  asked: '' | 'waiting' | 'away' | 'shown';
+  shownTo: string;
+}
+const held = ref<Held | null>(null);
+const heldHere = computed(() => (props.open && held.value && held.value.path === props.file?.path ? held.value : null));
+/** How the file is open now: as the host asked, or to look at while it is held. */
+const modeNow = computed(() => (heldHere.value ? 'view' : props.openMode));
+/** Counts the versions of the file in view that were loaded in its place. */
+const srcRev = ref(0);
 
 /**
  * The extension that picks the viewer.
@@ -457,7 +507,7 @@ const kind = computed<PreviewKind>(() => {
   // list (#211) - opens in the text editor; anything else nameless is 'other'.
   if (!e) {
     if (!isTextEditable({ basename: props.file?.basename, extension: '' })) return 'other';
-    return props.openMode !== 'view' ? 'code' : 'text';
+    return modeNow.value !== 'view' ? 'code' : 'text';
   }
   // 0.51 - ONLYOFFICE, when the host opens the file there (a .csv).
   if (props.inOffice) return 'office';
@@ -470,7 +520,7 @@ const kind = computed<PreviewKind>(() => {
   if (e === 'pdf') return inlinePdfViewer() || pdfGaveUpOn.value === src.value ? 'pdf' : 'viewer';
   // Markdown stays in its own branch (gets the split view in edit mode);
   // plain text → code editor in edit mode, raw <pre> in view mode.
-  const wantEdit = props.openMode !== 'view';
+  const wantEdit = modeNow.value !== 'view';
   if (e === 'md' || e === 'markdown') return 'markdown';
   if (e in CODE_LANGS) return 'code';
   // A diagram drawn from its text (Mermaid): Edit opens that text in the text
@@ -546,13 +596,13 @@ const viewerProps = computed(() => {
     base.drawioUrl = props.drawioUrl ?? undefined;
     base.canConfigure = props.canConfigure === true;
     base.saveUrl = props.saveTextEndpoint ?? undefined;
-    base.readOnly = props.openMode === 'view';
+    base.readOnly = modeNow.value === 'view';
   }
   // The model's own element cannot carry the sign-in either (#494).
   if (MODEL_3D.includes(e)) base.fetchMedia = props.fetchMedia === true;
   if (e === 'pdf') {
     base.pdfWorkerUrl = props.pdfWorkerUrl ?? undefined;
-    base.pdfSaveUrl = (props.openMode !== 'view' && props.pdfSaveUrl) || undefined;
+    base.pdfSaveUrl = (modeNow.value !== 'view' && props.pdfSaveUrl) || undefined;
   }
   return base;
 });
@@ -576,20 +626,11 @@ function buildAndOpenStandalone(mode: 'view' | 'edit'): void {
   // under a sub-path; embedders override via viewerBaseUrl when they mount us
   // elsewhere.
   const base = props.viewerBaseUrl || withAppBase('/files/edit');
-  const sep = base.includes('?') ? '&' : '?';
   // The app's interface it is open in goes along (`app=plugin/view`): the
   // tab opens it in the same app, whatever else opens the type. So does
   // ONLYOFFICE (0.51, `app=onlyoffice`).
-  const app = appView.value
-    ? `&app=${encodeURIComponent(`${appView.value.plugin}/${appView.value.id}`)}`
-    : props.inOffice
-      ? '&app=onlyoffice'
-      : '';
-  const url =
-    `${base}${sep}path=${encodeURIComponent(props.file.path)}` +
-    `&type=${encodeURIComponent(e)}` +
-    `&mode=${encodeURIComponent(mode)}` +
-    app;
+  const app = appView.value ? `${appView.value.plugin}/${appView.value.id}` : props.inOffice ? 'onlyoffice' : null;
+  const url = documentPageUrl(base, props.file, { mode, type: e, app });
   window.open(url, '_blank', 'noopener');
 }
 
@@ -613,6 +654,10 @@ const EDITING_VIEWERS = new Set(['drawio', 'dio']);
 const canEditKind = computed<boolean>(() => {
   const f = props.file;
   if (!f) return false;
+  // An encrypted file is edited by an app or, a text of a folder that is open
+  // here, by filex's text editor, which seals it (`textE2e`). Anything else
+  // would save through the server, in the clear.
+  if (rowIsEncrypted(f) && !appView.value) return !!props.textE2e && editsAsText(f);
   if (props.inOffice === true) return true;
   const e = ext(f);
   if (isOfficeExt(e)) return true;
@@ -625,7 +670,7 @@ const canEditKind = computed<boolean>(() => {
  * and what it does not, before anything is saved. ONLYOFFICE says it too, in
  * English only and under its own tips (measured on Docs 9.4).
  */
-const csvOfficeNote = computed(() => kind.value === 'office' && ext(props.file) === 'csv' && props.openMode !== 'view');
+const csvOfficeNote = computed(() => kind.value === 'office' && ext(props.file) === 'csv' && modeNow.value !== 'view');
 
 /**
  * The Edit button of a document whose editor is an optional service that is
@@ -649,7 +694,14 @@ const editTitle = computed(() =>
 
 // Keep adapter prefix so backend resolves the right storage — stripping
 // it defaults to storages[0] and 404s on any non-default adapter.
-const src = computed(() => (props.file ? props.previewUrl(props.file.path) : ''));
+const src = computed(() => {
+  if (!props.file) return '';
+  const rev = srcRev.value;
+  const url = props.previewUrl(props.file.path);
+  // A new version of the file in view: an address the browser has no copy of.
+  if (!rev || /^(blob|data):/.test(url)) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}_rev=${rev}`;
+});
 /* Drafts: after its Save the draft is a file somewhere else — the download
    is of THAT file (livePath); the preview source is left alone, because
    changing it would reload the editor that is still open on the document. */
@@ -660,9 +712,18 @@ const download = computed(() => (props.file ? props.downloadUrl(livePath.value) 
    asks the host first; a host that signs in with a key in a header cannot
    have the link followed (lib/hostDownload). */
 function onViewerClick(e: MouseEvent) {
-  if (!props.takeDownload || !download.value || e.defaultPrevented) return;
+  if (!download.value || e.defaultPrevented) return;
   const a = (e.target as Element | null)?.closest?.('a[href]');
   if (!a || a.getAttribute('href') !== download.value) return;
+  // A text of an encrypted folder: `download` is the copy decrypted when it
+  // was opened, and the text on screen has gone on since.
+  const now = props.textE2e ? togetherRef.value?.bytes() : null;
+  if (now) {
+    e.preventDefault();
+    saveBytesFile(props.file?.basename ?? '', now);
+    return;
+  }
+  if (!props.takeDownload) return;
   if (props.takeDownload(livePath.value)) e.preventDefault();
 }
 
@@ -782,7 +843,7 @@ const starNodeId = computed(() =>
  */
 const FILL_KINDS = new Set(['pdf', 'markdown', 'code', 'text', 'office', 'viewer', 'app']);
 const stageModifier = computed(() =>
-  FILL_KINDS.has(kind.value) ? 'fe-preview--fill' : 'fe-preview--center',
+  FILL_KINDS.has(kind.value) || togetherOn.value ? 'fe-preview--fill' : 'fe-preview--center',
 );
 
 /* --- Zoom (image only) ----------------------------------------------
@@ -1117,6 +1178,7 @@ async function sendText(job: TextJob): Promise<void> {
       answer = null;
     }
     s.version = versionSaid(answer?.expect);
+    if (!s.version) shownVersion = null; // asked for again (checkShown)
     s.saved = job.text;
     s.conflict = false;
     noteSaved(s.path, utf8Size(job.text));
@@ -1468,7 +1530,7 @@ async function tryMountMonaco(text: string, extension: string): Promise<boolean>
   if (!monaco || !monacoEl.value) return false;
   try {
     disposeMonaco();
-    const editable = !!props.saveTextEndpoint && props.openMode !== 'view';
+    const editable = !!props.saveTextEndpoint && modeNow.value !== 'view';
     // Honour the explicit theme prop when set; fall back to the OS
     // preference otherwise. Without this the Monaco editor stays on
     // vs-dark on OS-dark systems even when the host admin shell is
@@ -1483,6 +1545,8 @@ async function tryMountMonaco(text: string, extension: string): Promise<boolean>
       monacoEl.value,
       monacoEditorOptions({ value: text, language: monacoLanguageFor(extension), readOnly: !editable, dark: !!dark }),
     );
+    if (keptView) monacoEditor.restoreViewState?.(keptView);
+    keptView = null;
     if (editable) {
       monacoEditor.addCommand(
         monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS,
@@ -1517,7 +1581,7 @@ function saveCode(): Promise<void> {
 }
 async function codeSave(manual: boolean): Promise<void> {
   if (!props.saveTextEndpoint || !props.file) return;
-  if (props.openMode === 'view') return;
+  if (modeNow.value === 'view') return;
   const s = textSession;
   // ⚠⚠ #190: no editor, no save. This read `monacoEditor ? getValue() : ''`,
   // and an autosave that went off after the editor was disposed saved an
@@ -1543,13 +1607,155 @@ async function codeSave(manual: boolean): Promise<void> {
 /** Each orchestration; one that a newer one overtook stops where it is. */
 let orchGen = 0;
 
+/* === #630 - a text edited together (components/TextTogether) ===
+ *
+ * Every text the editor opens for editing goes through its session: alone or
+ * with others, in an ordinary folder and in an encrypted one. A look (`view`)
+ * joins one only while somebody is in it. What the session does not take - a
+ * draft, a host without the address, an older server, a file over the limit
+ * or not in UTF-8 - is read and edited here as before. */
+const togetherOn = ref(false);
+/** `fallback` said no for this opening. */
+let togetherRefused = '';
+const togetherMessage = ref('');
+const togetherRef = ref<InstanceType<typeof TextTogether> | null>(null);
+/** One opening, one session: the editor is not carried over to another. */
+const togetherKey = ref(0);
+
+async function mayBeTogether(k: string): Promise<boolean> {
+  const f = props.file;
+  const api = props.api;
+  if (!f || !api?.textTogether || f.type === 'dir' || togetherRefused === f.path) return false;
+  if (k !== 'markdown' && k !== 'code' && k !== 'text') return false;
+  if ((f.size ?? 0) > MAX_TOGETHER_BYTES || draftKeyOf(f.path)) return false;
+  // An encrypted file without its key here is ciphertext; a stored name that
+  // is not the server's to read goes the same way.
+  if (f.encrypted && f.encrypted !== 'folder') return false;
+  if (!props.textE2e && (!props.saveTextEndpoint || f.encrypted)) return false;
+  if (modeNow.value !== 'view') return !f.read_only && f.perm !== 'viewer' && f.perm !== 'none' ? true : somebodyIn(f.path);
+  return somebodyIn(f.path);
+}
+async function somebodyIn(path: string): Promise<boolean> {
+  try {
+    const s = await props.api!.textTogether!.status(path);
+    return s.active && s.app === 'filex-text';
+  } catch {
+    return false;
+  }
+}
+async function loadOriginal(path: string): Promise<Blob> {
+  const { blob, url } = await props.api!.fetchBlob(path, { fresh: true });
+  URL.revokeObjectURL(url);
+  return blob;
+}
+function onNotTogether(why: string, message: string): void {
+  togetherRefused = props.file?.path ?? '';
+  // Who has the file, or why an encrypted one is only shown. An older server,
+  // or one without the relay, is nothing to tell a person.
+  togetherMessage.value = why === 'coedit_locked' || props.textE2e ? message : '';
+  const was = [kind.value, modeNow.value].join();
+  if (why === 'coedit_locked' && props.file && modeNow.value !== 'view') {
+    held.value = { path: props.file.path, free: false, mine: false, asked: '', shownTo: '' };
+    void checkHeld();
+  }
+  // Shown instead of edited: the watch below starts it.
+  if ([kind.value, modeNow.value].join() === was) void runOrchestration(props.open, src.value, kind.value);
+}
+
+/** Is the file still held? Once it is not, editing starts here: by itself for
+ *  somebody who asked for it, else with a button - a person who is reading is
+ *  not put into an editor. */
+async function checkHeld(): Promise<void> {
+  const h = heldHere.value;
+  if (!h || h.free || !props.api?.fileLock) return;
+  let lock: FileLockInfo | null;
+  try {
+    lock = await props.api.fileLock(h.path);
+  } catch {
+    return; // no answer: asked again in a while
+  }
+  if (heldHere.value?.path !== h.path || held.value?.free) return;
+  const now = held.value!;
+  if (lock) {
+    held.value = { ...now, mine: lock.mine };
+    if (lock.message) togetherMessage.value = lock.message;
+    return;
+  }
+  if (now.asked) {
+    editFreed();
+    return;
+  }
+  held.value = { ...now, free: true };
+  togetherMessage.value = t('locked.free');
+}
+function editFreed(): void {
+  togetherRefused = '';
+  togetherMessage.value = '';
+  held.value = null;
+}
+/** How long an answer may take before it reads as nobody being there. */
+const INVITE_ANSWER_MS = 10_000;
+let inviteTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(inviteTimer));
+/** Who holds it is asked to edit it together; not oneself. */
+const mayInvite = computed(() => !!props.invite && !!heldHere.value && !heldHere.value.free && !heldHere.value.mine);
+async function askTogether(): Promise<void> {
+  const h = heldHere.value;
+  if (!h || !props.invite || h.asked === 'waiting') return;
+  const now = (more: Pick<Held, 'asked'> & Partial<Held>) => {
+    if (heldHere.value?.path === h.path && !heldHere.value.free) held.value = { ...heldHere.value, ...more };
+  };
+  const nobody = () => {
+    if (heldHere.value?.asked === 'waiting') now({ asked: 'away' });
+  };
+  now({ asked: 'waiting' });
+  clearTimeout(inviteTimer);
+  inviteTimer = setTimeout(nobody, INVITE_ANSWER_MS);
+  // An answer that comes later still counts: they may have been away.
+  const sent = await props.invite((name) => now({ asked: 'shown', shownTo: name })).catch(() => false);
+  if (!sent) nobody();
+}
+const askedText = computed(() => {
+  switch (heldHere.value?.asked) {
+    case 'waiting':
+      return t('locked.asking');
+    case 'away':
+      return t('locked.away');
+    case 'shown':
+      return t('locked.shown', { name: heldHere.value.shownTo });
+    default:
+      return '';
+  }
+});
+function onTogetherSaved(r: { path: string; size?: number }): void {
+  if (props.file && typeof r.size === 'number') noteSaved(props.file.path, r.size);
+}
+const textUnsaved = ref(false);
+function onTogetherUnsaved(yes: boolean): void {
+  if (textUnsaved.value === yes) return;
+  textUnsaved.value = yes;
+  emit('text-unsaved', yes);
+}
+function onTogetherText(text: string): void {
+  rawText.value = text;
+  if (kind.value === 'markdown') void renderMarkdown(text);
+}
+
 async function runOrchestration(open: boolean, url: string, k: string): Promise<void> {
   // ⚠ First: what the editor holds goes to the file it came from, before
   // anything below empties it (#190).
   leaveText();
   const og = ++orchGen;
+  // The same file's new version, in place (`takeShown`).
+  const again = keepingPlace;
+  keepingPlace = false;
   // Another opening: a picture allowed for the last file is asked about again.
-  remoteImages.reset();
+  if (!again) {
+    remoteImages.reset();
+    keptView = null;
+    shownVersion = null;
+    changedNote.value = '';
+  }
   rawText.value = '';
   markdownHtml.value = '';
   codeHtml.value = '';
@@ -1563,14 +1769,30 @@ async function runOrchestration(open: boolean, url: string, k: string): Promise<
   viewerLoadError.value = null;
   /* gorunum:v1-viewer — a new file starts at 100%. Carrying 400% over from
    * the previous photo means the next one opens mid-crop with no hint why. */
-  zoom.value = 1;
-  fitWidth.value = 0;
-  naturalWidth.value = 0;
-  imageMode.value = 'fit';
+  if (!again) {
+    zoom.value = 1;
+    fitWidth.value = 0;
+    naturalWidth.value = 0;
+    imageMode.value = 'fit';
+  }
   disposeOnlyOfficeEditor();
   disposeMonaco();
+  togetherOn.value = false;
+  if (!open || togetherRefused !== props.file?.path) {
+    togetherRefused = '';
+    togetherMessage.value = '';
+    held.value = null;
+  }
   if (!open) pdfGaveUpOn.value = '';
   if (!open || !url) return;
+  // (Asked only where there is one: the other viewers start at once.)
+  if (props.api?.textTogether && (await mayBeTogether(k))) {
+    if (og !== orchGen) return;
+    togetherKey.value++;
+    togetherOn.value = true;
+    return;
+  }
+  if (og !== orchGen) return;
   if (k === 'viewer') {
     await loadViewerFor(ext(props.file));
     return;
@@ -1616,7 +1838,7 @@ async function runOrchestration(open: boolean, url: string, k: string): Promise<
 }
 
 watch(
-  () => [props.open, src.value, kind.value, props.openMode] as const,
+  () => [props.open, src.value, kind.value, modeNow.value] as const,
   ([open, url, k]) => {
     void runOrchestration(open, url, k);
   },
@@ -1718,7 +1940,9 @@ async function mountOnlyOfficeEditor(): Promise<void> {
    * request go out and put the server's 503 on screen. No base means no
    * document server, whatever else is configured. */
   if (!props.onlyOfficeConfigEndpoint || !props.onlyOfficeBase) {
-    officeError.value = officeUnconfigured();
+    // Set up or not, it never gets an encrypted document: setting it up is
+    // no way to open this one.
+    officeError.value = rowIsEncrypted(props.file) ? t('viewer.office_encrypted') : officeUnconfigured();
     return;
   }
   if (!officeEl.value) return;
@@ -1747,7 +1971,7 @@ async function mountOnlyOfficeEditor(): Promise<void> {
         // the desktop app put on a new working copy (#184), the document is
         // there and no longer where the viewer was opened.
         path: livePath.value || props.file.path,
-        mode: props.openMode || 'edit',
+        mode: modeNow.value || 'edit',
       }),
     });
     if (!res.ok) {
@@ -2015,8 +2239,159 @@ const sessionEndpoint = computed(() =>
  */
 const docWatch = useDocumentWatch({
   ticket: async () => (props.api?.wsTicket ? props.api.wsTicket() : null),
-  onMaybeChanged: () => void checkOutsideOnServer(),
+  onMaybeChanged: () => {
+    if (kind.value === 'office') void checkOutsideOnServer();
+    else lookAgain();
+  },
+  every: { ms: 30_000, ask: () => lookAgain() },
 });
+
+/* === #630 - a file that is only shown follows its new versions ===
+ *
+ * A picture, a PDF, a text somebody reads: when the file changes, the new
+ * version takes the place of the old, where the reader was. What is not saved
+ * is never replaced: an editor for one person says that the file changed, and
+ * its next save asks. Editors that keep their own document (ONLYOFFICE, an app,
+ * a text edited together, a diagram, a PDF being annotated) are not touched. */
+
+/** The version on screen, as the server names it ("<size>:<ms>"); null: not
+ *  known yet, and the next answer is taken to be it. */
+let shownVersion: string | null = null;
+let checkingShown = false;
+/** `runOrchestration` is loading a new version of the same file. */
+let keepingPlace = false;
+/** Where the reader was in the code editor. */
+let keptView: unknown = null;
+const changedNote = ref('');
+let changedNoteTimer: ReturnType<typeof setTimeout> | undefined;
+let followTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Where the draft went when it was saved — it is a file there now. */
+const draftSaved = ref<SavedDraft | null>(null);
+/**
+ * #184: where the desktop app put the version of the document the office
+ * editor now shows, after an outside change it took in (a new working copy
+ * each time). null: where it was opened.
+ */
+const outsidePath = ref<string | null>(null);
+/** The path the file is at NOW: the draft's, where its Save put it, or the
+ *  working copy an outside change moved the editor to (#184). */
+const livePath = computed(() => draftSaved.value?.path ?? outsidePath.value ?? props.file?.path ?? '');
+
+const follows = computed(() => {
+  const f = props.file;
+  if (!props.open || !f || !props.api?.fileRow || f.type === 'dir' || togetherOn.value) return false;
+  if (kind.value === 'office' || kind.value === 'app' || draftKeyOf(f.path)) return false;
+  // Opened with a password of its own, or a vault's: not the server's to say.
+  if (f.fxe_name || f.vault_root) return false;
+  if (kind.value !== 'viewer' || modeNow.value === 'view') return true;
+  const e = ext(f);
+  return !(e === 'drawio' || e === 'dio' || (e === 'pdf' && props.pdfSaveUrl));
+});
+watch(
+  () => (follows.value ? livePath.value : ''),
+  (path) => {
+    clearTimeout(followTimer);
+    if (!path) {
+      if (kind.value !== 'office') docWatch.stop();
+      return;
+    }
+    // Not for one that is only passed by with the arrows.
+    followTimer = setTimeout(() => {
+      docWatch.watch(path);
+      void checkShown();
+    }, 1500);
+  },
+  { immediate: true, flush: 'post' },
+);
+onBeforeUnmount(() => {
+  clearTimeout(followTimer);
+  clearTimeout(changedNoteTimer);
+  docWatch.stop();
+});
+
+function sayChanged(text: string, stays = false): void {
+  changedNote.value = text;
+  clearTimeout(changedNoteTimer);
+  if (!stays) changedNoteTimer = setTimeout(() => (changedNote.value = ''), 8000);
+}
+
+/** Is what is on screen still the file? `by`: somebody said they saved it. */
+async function checkShown(by?: string): Promise<void> {
+  if (!follows.value || checkingShown || textQueue.busy()) return;
+  const path = livePath.value;
+  const gen = orchGen;
+  const known = () => textSession?.version ?? shownVersion;
+  const before = known();
+  checkingShown = true;
+  let now: string;
+  try {
+    const row = (await props.api!.fileRow(path)).files?.[0];
+    now = row ? `${row.size ?? 0}:${row.last_modified ?? 0}` : 'gone';
+  } catch {
+    return; // no answer: asked again in a while
+  } finally {
+    checkingShown = false;
+  }
+  if (gen !== orchGen || !follows.value || path !== livePath.value || textQueue.busy() || before !== known()) return;
+  if (now === before || (before === null && !by && now !== 'gone')) {
+    if (shownVersion === 'gone') changedNote.value = '';
+    shownVersion = now;
+    return;
+  }
+  if (now === 'gone') {
+    if (shownVersion !== now) sayChanged(t('viewer.gone'), true);
+    shownVersion = now;
+    return;
+  }
+  if (codeDirty.value || mdDirty.value) {
+    const s = textSession;
+    if (!s || s.conflict) return;
+    clearTextTimers();
+    s.conflict = true;
+    saveConflict.value = true;
+    if (codeDirty.value) saveError.value = t('viewer.save_conflict');
+    else showFetchError({ text: t('viewer.save_conflict') });
+    return;
+  }
+  await takeShown(now, by);
+}
+
+async function takeShown(version: string, by?: string): Promise<void> {
+  const path = livePath.value;
+  const gen = orchGen;
+  const back = keepPlace(viewerEl.value);
+  const view = monacoEditor?.saveViewState?.() ?? null;
+  if (props.refreshCopy) {
+    const made = await props.refreshCopy(path).catch((err: unknown) => {
+      // It does not open with this key: the same version is not read again.
+      if (err instanceof E2eDecryptError) shownVersion = version;
+      return false;
+    });
+    if (!made || gen !== orchGen || path !== livePath.value || codeDirty.value || mdDirty.value) return;
+  }
+  keptView = view;
+  keepingPlace = true;
+  shownVersion = version;
+  archivePreviewCache.clear();
+  const gaveUp = !!pdfGaveUpOn.value && pdfGaveUpOn.value === src.value;
+  srcRev.value++;
+  if (gaveUp) pdfGaveUpOn.value = src.value;
+  sayChanged(by ? t('viewer.changed_by', { name: by }) : t('viewer.changed'));
+  await nextTick();
+  const mine = orchGen;
+  await back(() => mine !== orchGen || !props.open);
+}
+
+/** The host heard that the file may have changed. */
+function lookAgain(by?: string): void {
+  void checkHeld();
+  void checkShown(by);
+}
+/** A text session is open: it holds what was typed, and asks for a new folder
+ *  password by itself. */
+const inSession = () => togetherOn.value;
+defineExpose({ lookAgain, inSession });
 
 async function checkOutsideOnServer(): Promise<void> {
   const key = officeKey;
@@ -2061,7 +2436,7 @@ const outsideNoteText = computed(() => {
     case 'both':
       return t('outside.note.both');
     default:
-      return '';
+      return changedNote.value;
   }
 });
 
@@ -2253,8 +2628,6 @@ const draftsApi = computed(() =>
 );
 const draftKey = computed(() => (props.draftsEndpoint && props.file ? draftKeyOf(props.file.path) : ''));
 const draft = ref<DraftDto | null>(null);
-/** Where the draft went when it was saved — it is a file there now. */
-const draftSaved = ref<SavedDraft | null>(null);
 /** Edits were made to the draft in this editor (the leave-page question). */
 const draftTouched = ref(false);
 const draftActive = computed(() => !!draft.value && !draftSaved.value);
@@ -2267,15 +2640,6 @@ const draftBusy = ref(false);
 const draftError = ref<string | null>(null);
 const showDraftClose = ref(false);
 
-/**
- * #184: where the desktop app put the version of the document the office
- * editor now shows, after an outside change it took in (a new working copy
- * each time). null: where it was opened.
- */
-const outsidePath = ref<string | null>(null);
-/** The path the file is at NOW: the draft's, where its Save put it, or the
- *  working copy an outside change moved the editor to (#184). */
-const livePath = computed(() => draftSaved.value?.path ?? outsidePath.value ?? props.file?.path ?? '');
 /** Still a draft: opened on a draft's path and not saved yet. Share and the
  *  star are a file's, not a draft's - and after the Save it IS a file, at
  *  `livePath`, the same row (the Save moves it), so they come back (#85).
@@ -2347,6 +2711,7 @@ async function requestClose(): Promise<void> {
     return;
   }
   if (kind.value === 'app' && appFrameRef.value && !(await appFrameRef.value.confirmClose())) return;
+  if (togetherRef.value && !(await togetherRef.value.confirmClose())) return;
   emit('close');
 }
 
@@ -2446,6 +2811,12 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
     e.returnValue = '';
     return;
   }
+  // A text that is not in its file yet, with nobody left in it to save it.
+  if (togetherRef.value?.asks()) {
+    e.preventDefault();
+    e.returnValue = '';
+    return;
+  }
   if (!draftActive.value) return;
   const edited = draftTouched.value || mdDirty.value || codeDirty.value || textQueue.busy() || appDirty.value;
   if (!edited) return;
@@ -2456,7 +2827,10 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
 
 /** On the way out: what the text editors hold, sent with `keepalive` so the
  *  request outlives the page. */
-function onPageHide(): void {
+function onPageHide(e?: PageTransitionEvent): void {
+  // A page kept for the back button comes back as it was; its session goes on
+  // or is joined again.
+  if (!e?.persisted) togetherRef.value?.leaveNow();
   const s = textSession;
   if (!props.open || !props.saveTextEndpoint || !props.file || !s) return;
   let content: string | null = null;
@@ -2526,7 +2900,12 @@ onBeforeUnmount(() => {
         <div class="fe-viewer__ident">
           <span class="fe-viewer__tile" aria-hidden="true" v-html="tileHtml"></span>
           <span class="fe-viewer__idcol">
-            <span class="fe-viewer__name" :title="visibleName(file.path)">{{ displayName }}</span>
+            <span
+              class="fe-viewer__name"
+              :class="{ 'fe-viewer__name--unsaved': textUnsaved }"
+              :title="visibleName(file.path)"
+              :aria-label="textUnsaved ? t('together.unsaved_name', { name: displayName }) : undefined"
+            >{{ displayName }}</span>
             <span v-if="metaLine" class="fe-viewer__meta">{{ metaLine }}</span>
           </span>
         </div>
@@ -2571,12 +2950,13 @@ onBeforeUnmount(() => {
             @change="(v: boolean) => emit('starred', v)"
           />
           <button
-            v-if="openMode === 'view' && canEditKind && newTabEnabled !== false /* wiring:e2 */ && (!editNeeds || canConfigure)"
+            v-if="modeNow === 'view' && canEditKind && newTabEnabled !== false /* wiring:e2 */ && (!editNeeds || canConfigure)"
             type="button"
             class="fe-viewer__act"
             :disabled="!!editNeeds"
             :title="editTitle"
             :aria-label="editTitle"
+            data-testid="viewer-edit"
             @click="openEditInNewTab"
           ><span class="fe-icon" aria-hidden="true" v-html="actionIconSvg('rename')"></span></button>
           <button
@@ -2659,6 +3039,20 @@ onBeforeUnmount(() => {
           {{ t('outside.choose') }}
         </button>
       </p>
+      <p v-else-if="file && togetherMessage" class="fe-officenote" role="status" :class="{ 'fe-officenote--outside': heldHere }" data-testid="together-refused">
+        <span>{{ togetherMessage }}</span>
+        <button v-if="heldHere?.free" type="button" class="fe-btn fe-btn--sm" data-testid="held-edit" @click="editFreed">
+          {{ t('locked.start') }}
+        </button>
+        <span v-if="askedText && !heldHere?.free" data-testid="held-asked">{{ askedText }}</span>
+        <button
+          v-if="mayInvite && (!heldHere?.asked || heldHere.asked === 'away')"
+          type="button"
+          class="fe-btn fe-btn--sm"
+          data-testid="held-ask"
+          @click="askTogether"
+        >{{ t('locked.ask') }}</button>
+      </p>
       <p v-else-if="file && outsideNoteText" class="fe-officenote" role="status" data-testid="outside-note">
         {{ outsideNoteText }}
       </p>
@@ -2723,13 +3117,49 @@ onBeforeUnmount(() => {
             </object>
           </template>
 
+          <template v-else-if="togetherOn && api?.textTogether">
+            <TextTogether
+              ref="togetherRef"
+              :key="togetherKey"
+              :path="file.path"
+              :transport="api.textTogether"
+              :load="loadOriginal"
+              :e2e="textE2e?.door ?? null"
+              :unlock="textE2e ? (pw: string) => textE2e!.unlock(file!.path, pw) : null"
+              :read-only="modeNow === 'view'"
+              :language="monacoLanguageFor(ext(file))"
+              :label="kind === 'markdown' ? 'markdown' : codeLanguageLabel"
+              :name="displayName"
+              :locale="locale"
+              :theme="theme"
+              @fallback="onNotTogether"
+              @text="onTogetherText"
+              @saved="onTogetherSaved"
+              @unsaved="onTogetherUnsaved"
+            >
+              <template v-if="kind === 'markdown'" #default>
+                <div v-if="markdownUnavailable" class="fe-preview__md-split-output fe-preview__md">{{ t('viewer.peer_not_installed') }}</div>
+                <div
+                  v-else
+                  ref="markdownEl"
+                  class="fe-preview__md-split-output fe-preview__md"
+                  dir="auto"
+                  data-testid="together-preview"
+                  @click="remoteImages.onClick"
+                  @keydown="remoteImages.onKeydown"
+                  v-html="markdownHtml"
+                ></div>
+              </template>
+            </TextTogether>
+          </template>
+
           <template v-else-if="kind === 'markdown'">
             <div v-if="loading" class="fe-preview__fallback">{{ t('viewer.loading') }}</div>
             <div v-else-if="tooLarge" class="fe-preview__fallback">
               {{ t('viewer.too_large') }} <a :href="download" class="fe-btn">{{ t('viewer.download') }}</a>
             </div>
             <div
-              v-else-if="openMode === 'edit' && saveTextEndpoint"
+              v-else-if="modeNow === 'edit' && saveTextEndpoint"
               class="fe-preview__md-split"
             >
               <div class="fe-preview__md-split-bar">
@@ -2815,12 +3245,13 @@ onBeforeUnmount(() => {
               :storages="storages"
               :start-at="draft?.target_dir || undefined /* a draft's save-as opens where it will go */"
               :save-path="livePath"
-              :read-only="openMode === 'view'"
+              :read-only="modeNow === 'view'"
               :locale="locale"
               :theme="theme"
               :user-name="userName"
               :title="appLabel"
               :e2e="appE2e"
+              :unlock="appUnlock"
               @dirty="onAppDirty"
               @saved="onAppSaved"
               @toast="(m) => emit('toast', m.text)"
@@ -2907,7 +3338,7 @@ onBeforeUnmount(() => {
                   <span class="fe-icon" aria-hidden="true" v-html="actionIconSvg('close')"></span>
                   {{ t('viewer.save_error') }}
                 </span>
-                <span v-if="openMode === 'view'" class="fe-preview__code-status">{{ t('viewer.read_only') }}</span>
+                <span v-if="modeNow === 'view'" class="fe-preview__code-status">{{ t('viewer.read_only') }}</span>
                 <button
                   v-else-if="saveTextEndpoint && monacoReady && !draftActive"
                   type="button"

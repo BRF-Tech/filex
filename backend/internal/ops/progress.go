@@ -44,9 +44,20 @@ func (s *Service) liveFor(id int64) *liveProgress {
 }
 
 // attachLive copies a running op's byte counters onto the row being returned.
+//
+// ⚠ Not onto a row that says it is over: the worker ends the row first and
+// lets go of its counters after, and a reader between the two saw a finished
+// job with bytes still to go. An emptied trash keeps its counters: what it
+// freed is part of its answer (say.go), and nothing is left to go.
 func (s *Service) attachLive(op *Op) {
 	if op == nil {
 		return
+	}
+	switch op.Status {
+	case StatusOK, StatusFailed, StatusPartial, StatusCancelled:
+		if op.Kind != OpTrashEmpty {
+			return
+		}
 	}
 	if lp := s.liveFor(op.ID); lp != nil {
 		op.BytesDone = lp.done.Load()

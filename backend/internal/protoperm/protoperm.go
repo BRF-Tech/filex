@@ -81,6 +81,169 @@ func TreeDownloadLifted(ctx context.Context, drv storage.Driver, srcSet *acl.Set
 	return "", false, nil
 }
 
+// Refusal is the first path a folder's change was refused at, the permission
+// it lacks there and the set that said so (the source's or the destination's).
+// The zero value refuses nothing.
+type Refusal struct {
+	Set   *acl.Set
+	At    string
+	Lacks perm.Perm
+}
+
+// Refused reports whether there is a refusal.
+func (r Refusal) Refused() bool { return r.Lacks != "" }
+
+// TreeLandingRefused asks, for a folder src on drv (the source's driver) that
+// a copy, a move or a rename puts at dst, the caller's right to write every
+// file below it at its own place below dst.
+//
+// src and dst themselves are the door's to ask, before this: a door that asks
+// only the folders lets a role's part for some folders or names (or a file
+// type it blocks) be stepped over by what is inside.
+//
+// copied: every file is a new one, so each is asked in full, as an upload of
+// it would be. Otherwise everything below src leaves its place, so each file
+// and folder is asked there too (TreeRefused); a file of a blocked type is
+// there already and may change place under its name.
+//
+// It walks only when the answer can differ below the folder. App locks are not
+// asked here (writegate is).
+func TreeLandingRefused(ctx context.Context, drv storage.Driver, srcSet *acl.Set, src string, dstSet *acl.Set, dst string, copied bool, needs ...perm.Perm) (Refusal, error) {
+	blocks := copied && blocksTypes(dstSet)
+	if !blocks && !varies(dstSet, needs) && (copied || !varies(srcSet, needs)) {
+		return Refusal{}, nil
+	}
+	files, dirs, err := below(ctx, drv, src)
+	if err != nil {
+		return Refusal{}, err
+	}
+	if !copied {
+		if r := firstHeld(srcSet, src, append(dirs, files...), needs); r.Refused() {
+			return r, nil
+		}
+	}
+	for _, rel := range files {
+		to := path.Join(dst, rel)
+		for _, p := range needs {
+			ok := dstSet.CanIgnoringLocks(to, p)
+			if !ok && !copied && srcSet.BlockedExtension(path.Join(src, rel)) != "" {
+				ok = holds(dstSet, to, p)
+			}
+			if !ok {
+				return Refusal{Set: dstSet, At: to, Lacks: p}, nil
+			}
+		}
+	}
+	return Refusal{}, nil
+}
+
+// TreeRefused asks needs of everything below the folder rel, where it stands:
+// a delete, a move or a rename of a folder takes what is in it along, so a
+// role's part that keeps a subfolder or a name inside in its place holds for
+// the folder around it too. rel itself is the door's to ask. A file type the
+// role blocks is no reason here: what is there may leave.
+func TreeRefused(ctx context.Context, drv storage.Driver, set *acl.Set, rel string, needs ...perm.Perm) (Refusal, error) {
+	if !varies(set, needs) {
+		return Refusal{}, nil
+	}
+	files, dirs, err := below(ctx, drv, rel)
+	if err != nil {
+		return Refusal{}, err
+	}
+	return firstHeld(set, rel, append(dirs, files...), needs), nil
+}
+
+// TreeRestoreRefused asks, for a folder at key in the trash that a restore
+// puts at place, files.create for every file and folder below it where it goes
+// back to. set is the caller's as acl.Set.ForTrashed gives it. A blocked file
+// type is not asked: the file was there before.
+func TreeRestoreRefused(ctx context.Context, drv storage.Driver, set *acl.Set, key, place string) (Refusal, error) {
+	needs := []perm.Perm{perm.FilesCreate}
+	if !varies(set, needs) {
+		return Refusal{}, nil
+	}
+	files, dirs, err := below(ctx, drv, key)
+	if err != nil {
+		return Refusal{}, err
+	}
+	return firstHeld(set, place, append(dirs, files...), needs), nil
+}
+
+// firstHeld is the first of rels, below root, where set lacks one of needs.
+func firstHeld(set *acl.Set, root string, rels []string, needs []perm.Perm) Refusal {
+	for _, rel := range rels {
+		for _, p := range needs {
+			if at := path.Join(root, rel); !holds(set, at, p) {
+				return Refusal{Set: set, At: at, Lacks: p}
+			}
+		}
+	}
+	return Refusal{}
+}
+
+// holds is acl.Set.CanIgnoringLocks without the blocked file types.
+func holds(set *acl.Set, rel string, p perm.Perm) bool {
+	return set.EffectiveIgnoringLocks(rel) >= acl.NeedLevel(p) && set.AllowsAt(rel, p)
+}
+
+// below lists what is in the folder root, relative to it: every file, and
+// every folder, the empty ones included. Nothing for a file, and for what is
+// not there. A folder that cannot be read is an error, never an empty one.
+func below(ctx context.Context, drv storage.Driver, root string) (files, dirs []string, err error) {
+	if drv == nil {
+		return nil, nil, nil
+	}
+	st, err := drv.Stat(ctx, root)
+	switch {
+	case storage.Gone(err):
+		return nil, nil, nil
+	case err != nil:
+		return nil, nil, err
+	case st.Kind != storage.KindDirectory:
+		return nil, nil, nil
+	}
+	held, empty, err := sharezip.CollectTree(ctx, drv, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	seen := map[string]bool{"": true, ".": true}
+	folder := func(rel string) {
+		for ; !seen[rel]; rel = path.Dir(rel) {
+			seen[rel] = true
+			dirs = append(dirs, rel)
+		}
+	}
+	for _, f := range held {
+		files = append(files, f.Rel)
+		folder(path.Dir(f.Rel))
+	}
+	for _, f := range empty {
+		folder(f.Rel)
+	}
+	return files, dirs, nil
+}
+
+// varies reports whether one of needs can be answered differently for what is
+// inside a folder than for the folder. (A level cannot: grants only add.)
+func varies(set *acl.Set, needs []perm.Perm) bool {
+	res := set.Perms()
+	if res == nil {
+		return false
+	}
+	for _, p := range needs {
+		if res.VariesByFolder().Has(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// blocksTypes reports whether set's role blocks file types.
+func blocksTypes(set *acl.Set) bool {
+	res := set.Perms()
+	return res != nil && len(res.Settings.BlockedExtensions) > 0
+}
+
 // downloadVaries reports whether set's files.download can differ by path.
 func downloadVaries(set *acl.Set) bool {
 	p := set.Perms()

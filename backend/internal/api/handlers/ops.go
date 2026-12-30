@@ -230,7 +230,11 @@ func (o *Ops) submitChecked(w http.ResponseWriter, r *http.Request, req opsReque
 	if writesDest && !o.opAllow(w, r, destID, drel, opDestPerm(req.Kind), "insufficient permission (dest)") {
 		return
 	}
-	if writesDest && o.refuseDownloadLifts(w, r, req.StorageID, rels, destID, req.Dest) {
+	if req.Kind == ops.OpDelete && o.refuseRemovals(w, r, req.StorageID, rels) {
+		return
+	}
+	if writesDest && (o.refuseDownloadLifts(w, r, req.StorageID, rels, destID, req.Dest) ||
+		o.refuseLandings(w, r, req.Kind, req.StorageID, rels, destID, req.Dest)) {
 		return
 	}
 
@@ -346,6 +350,9 @@ func (o *Ops) submitPerVerb(w http.ResponseWriter, r *http.Request, kind string)
 			return
 		}
 	}
+	if kind == ops.OpDelete && o.refuseRemovals(w, r, storageID, sources) {
+		return
+	}
 
 	dest := ""
 	if req.Target != "" {
@@ -447,7 +454,8 @@ func (o *Ops) submitPerVerb(w http.ResponseWriter, r *http.Request, kind string)
 		if !o.opAllow(w, r, destStorageID, strings.Trim(dest, "/"), opDestPerm(kind), "insufficient permission (dest)") {
 			return
 		}
-		if o.refuseDownloadLifts(w, r, storageID, sources, destStorageID, dest) {
+		if o.refuseDownloadLifts(w, r, storageID, sources, destStorageID, dest) ||
+			o.refuseLandings(w, r, kind, storageID, sources, destStorageID, dest) {
 			return
 		}
 	}
@@ -620,6 +628,36 @@ func (o *Ops) refuseDownloadLifts(w http.ResponseWriter, r *http.Request, storag
 	}
 	for _, src := range sources {
 		if refuseDownloadLift(w, r, o.ACL, o.Store, o.StorageResolver, storageID, bareRel(src), destStorageID, opLandsAt(dest, src)) {
+			return true
+		}
+	}
+	return false
+}
+
+// refuseLandings asks the permission a queued copy or move needs at its
+// destination at the path every source lands at, and for a folder at every
+// file's own place inside it (landing_rule.go): the destination FOLDER, asked
+// before, says nothing of a name or a subfolder the caller's role keeps
+// closed. Asked before anything is queued, as refuseDownloadLifts is, and one
+// refusal refuses the batch. It reports true when it answered the request.
+func (o *Ops) refuseLandings(w http.ResponseWriter, r *http.Request, kind string, storageID int64, sources []string, destStorageID int64, dest string) bool {
+	if destStorageID == 0 {
+		destStorageID = storageID
+	}
+	for _, src := range sources {
+		if refuseLanding(w, r, o.ACL, o.Store, o.StorageResolver, storageID, bareRel(src), destStorageID, opLandsAt(dest, src), kind == ops.OpCopy, opDestPerm(kind)) {
+			return true
+		}
+	}
+	return false
+}
+
+// refuseRemovals asks files.delete of what is in every folder a queued delete
+// takes (landing_rule.go), before anything is queued. It reports true when it
+// answered the request.
+func (o *Ops) refuseRemovals(w http.ResponseWriter, r *http.Request, storageID int64, sources []string) bool {
+	for _, src := range sources {
+		if refuseRemoval(w, r, o.ACL, o.Store, o.StorageResolver, storageID, bareRel(src)) {
 			return true
 		}
 	}

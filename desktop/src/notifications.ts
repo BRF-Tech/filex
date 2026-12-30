@@ -299,3 +299,22 @@ export class DesktopNotifier {
     }
   }
 }
+
+// ── what a drive says ──
+//
+// The sentence is the drive's own (`filex mount`, in the account's language).
+// This decides what a press on it does.
+
+/** What this app can do about a drive's notice, in the order they are offered. */
+export const DRIVE_ACTIONS = ['unlock', 'edit_together', 'open_new', 'open_in_filex', 'recover'] as const;
+export type DriveAction = (typeof DRIVE_ACTIONS)[number];
+
+/**
+ * The actions of a notice this app has something behind. ⚠ A press on the
+ * notification itself does the first one: many Linux desktops draw no buttons,
+ * and the sentence alone would tell somebody a folder is locked and leave them
+ * looking for where to unlock it.
+ */
+export function driveActions(n: { actions: readonly string[]; file: string; folder: string }): DriveAction[] {
+  return DRIVE_ACTIONS.filter((a) => n.actions.includes(a) && (a === 'recover' || (a === 'unlock' ? n.folder !== '' : n.file !== '')));
+}

@@ -16,6 +16,8 @@ const props = defineProps<{
    *  the words say so. They said "will be moved to trash" about items that
    *  were there. */
   permanent?: boolean;
+  /** One more sentence, when the delete is not the usual one. */
+  note?: string;
 }>();
 
 const emit = defineEmits<{
@@ -40,6 +42,7 @@ function confirm() {
     @close="emit('close')"
   >
     <p>{{ permanent ? t('modal.delete.permanent_message', { count }) : t('modal.delete.message', { count }) }}</p>
+    <p v-if="note">{{ note }}</p>
     <p v-if="error" class="fe-form__error" role="alert">{{ error }}</p>
     <template #actions>
       <button type="button" class="fe-btn" :disabled="busy" @click="emit('close')">

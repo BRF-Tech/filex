@@ -5,8 +5,12 @@ package model
 
 // CoEditSession is one file being edited together.
 type CoEditSession struct {
-	SID       string
+	SID string
+	// DocKey finds the session by its file, and follows the file when it is
+	// renamed. ScopeDoc is the key it began under, '' while that is DocKey
+	// (migration 00165): what the members bind into the sealed key.
 	DocKey    string
+	ScopeDoc  string
 	StorageID int64
 	Path      string
 	App       string
@@ -38,6 +42,21 @@ type CoEditSession struct {
 	LeaseUntilMs int64
 	CreatedMs    int64
 	ActiveMs     int64
+	// SavedMs and SavedBy are the last save: when, and the name of the member
+	// who made it.
+	SavedMs int64
+	SavedBy string
+	// RekeyUntilMs: nobody joins before then, the key of the encrypted folder
+	// the file is in is being changed.
+	RekeyUntilMs int64
+}
+
+// Scope is the document key the session's members know.
+func (s *CoEditSession) Scope() string {
+	if s.ScopeDoc != "" {
+		return s.ScopeDoc
+	}
+	return s.DocKey
 }
 
 // CoEditMember is one connection in a session.
@@ -54,6 +73,10 @@ type CoEditMember struct {
 	JoinSeq   int64
 	LastCtr   int64
 	SeenMs    int64
+	// StorageID and Path are the file as the member joined it. The session's
+	// own may differ since: it follows a rename.
+	StorageID int64
+	Path      string
 }
 
 // CoEditEntry is one place in a session's log. CT is a member's sealed

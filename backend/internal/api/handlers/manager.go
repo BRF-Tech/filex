@@ -29,6 +29,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/nodefilter"
 	"github.com/brf-tech/filex/backend/internal/ops"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/quotastore"
@@ -69,6 +70,9 @@ type Manager struct {
 	// ThumbRefresh draws in the background what a listing found missing or
 	// stale (hydrateThumbs). Nil: nothing is drawn from a listing.
 	ThumbRefresh ThumbRefresher
+	// PlainMarks says which files of encrypted folders are not encrypted
+	// (`plaintext` on a row). Nil: no row says so.
+	PlainMarks PlainMarker
 	// FolderPreviews says whether folders show their pictures in a listing
 	// (thumb.FolderPreviewsSetting, cached by the pipeline). Nil: on.
 	FolderPreviews FolderPreviewSwitch
@@ -556,6 +560,9 @@ func (h *Manager) listVuefinder(w http.ResponseWriter, r *http.Request, action s
 	case "index", "subfolders":
 		h.vfIndex(w, r, current, rel, storageNames, action == "subfolders")
 		return
+	case "file":
+		h.vfFile(w, r, current, rel, storageNames)
+		return
 	case "changes":
 		h.vfChanges(w, r, current, rel)
 		return
@@ -981,15 +988,61 @@ func (h *Manager) vfIndex(w http.ResponseWriter, r *http.Request, s *model.Stora
 	if h.folderPreviewsOn() {
 		annotateFolderPreviews(r.Context(), h.Store, h.ThumbRefresh, h.ThumbSigner, s.ID, nodes, set, files)
 	}
-	h.respondIndex(w, r, s, rel, dirname, storageNames, dirsOnly, set, files, nil)
+	h.respondIndex(w, r, s, rel, dirname, storageNames, dirsOnly, set, files, nodes, nil)
+}
+
+// vfFile answers `action=file&path=<file>`: the file's own row, as its
+// folder's listing would send it, and what that listing says of the folder
+// (`e2e_root`, `e2e_vault_root`, `perm`, `read_only`). A page opened on one
+// document asks it before it reads a byte: is this ciphertext, whose key file
+// opens it, may this person write it. The folder is not listed for it.
+//
+// `files` is empty when nothing is there. Inside a vault that is every
+// document: its tree is in the vault's encrypted index, not on the storage.
+func (h *Manager) vfFile(w http.ResponseWriter, r *http.Request, s *model.Storage, rel string, storageNames []string) {
+	rel = strings.Trim(rel, "/")
+	if rel == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad path"})
+		return
+	}
+	set, err := h.aclSet(r.Context(), s)
+	if err != nil {
+		writeInternal(w, r, "vfFile", err)
+		return
+	}
+	if set != nil && !set.CanSee(rel) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+		return
+	}
+	dir := path.Dir(rel)
+	if dir == "." {
+		dir = ""
+	}
+	files, nodes := []map[string]any{}, []*model.Node(nil)
+	if n, err := h.Store.GetNodeByPath(r.Context(), s.ID, pathkey.Hash(s.ID, "/"+rel)); err == nil && n != nil && n.DeletedAt == nil {
+		if n.Type != model.NodeTypeDirectory {
+			nodes = []*model.Node{n}
+			files = projectFileNodes(s.Name, nodes, false, set, h.ThumbSigner, h.hydrateOwnerNames(r.Context(), nodes))
+		}
+	} else if h.StorageResolver != nil {
+		// Not catalogued yet (written seconds ago, a folder nobody opened).
+		if drv, derr := h.StorageResolver(s.ID); derr == nil {
+			if o, serr := drv.Stat(r.Context(), rel); serr == nil && o.Kind != storage.KindDirectory {
+				o.Name, o.Path = path.Base(rel), rel
+				files = projectDriverObjects(s.Name, dir, []storage.Object{o}, false, set)
+			}
+		}
+	}
+	h.respondIndex(w, r, s, dir, dir, storageNames, false, set, files, nodes, nil)
 }
 
 // respondIndex writes the listing response every index path shares — from
-// the catalogue, from the driver, or merged. objs is the driver listing when
+// the catalogue, from the driver, or merged. nodes are the catalogue rows
+// behind files (nil from the driver); objs is the driver listing when
 // there was one (nil from the catalogue): its encrypted-folder marker flags a
 // folder whose marker row does not exist yet.
 func (h *Manager) respondIndex(w http.ResponseWriter, r *http.Request, s *model.Storage, rel, dirname string,
-	storageNames []string, dirsOnly bool, set *acl.Set, files []map[string]any, objs []storage.Object) {
+	storageNames []string, dirsOnly bool, set *acl.Set, files []map[string]any, nodes []*model.Node, objs []storage.Object) {
 	// ONE order, whichever path built the rows (filex 0.54, audit Y3): the
 	// catalogue said `ORDER BY type DESC, name` (files first), the merged and
 	// driver paths their own. `?sort=` picks another key (listorder).
@@ -1032,6 +1085,7 @@ func (h *Manager) respondIndex(w http.ResponseWriter, r *http.Request, s *model.
 	h.annotateE2e(r.Context(), s, rel, files, objs, resp)
 	annotateVaults(set, s.Name, rel, files, resp)
 	stampListingEncrypted(files, resp)
+	stampListingPlaintext(r.Context(), h.PlainMarks, files, nodes, resp)
 	/* /wiring:e2 */
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -1173,7 +1227,7 @@ func (h *Manager) vfIndexFromDriver(w http.ResponseWriter, r *http.Request, s *m
 	if objs == nil {
 		objs = []storage.Object{} // read from the driver, and empty
 	}
-	h.respondIndex(w, r, s, clean, clean, storageNames, dirsOnly, set, files, objs)
+	h.respondIndex(w, r, s, clean, clean, storageNames, dirsOnly, set, files, nil, objs)
 	return true
 }
 
@@ -1506,7 +1560,9 @@ func (h *Manager) vfSearch(w http.ResponseWriter, r *http.Request, s *model.Stor
 	annotateFolderLooks(r.Context(), h.Store, files)
 	// wiring:e2 names — a hit inside an encrypted folder says which one, so
 	// the client can name it (or say it is locked) rather than show ciphertext.
-	annotateRowsE2e(r.Context(), h.e2eRoots(), s.ID, s.Name, files)
+	roots := h.e2eRoots()
+	annotateRowsE2e(r.Context(), roots, s.ID, s.Name, files)
+	stampPlaintext(files, roots.plaintextAmong(r.Context(), h.PlainMarks, nodes))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"adapter":      s.Name,
 		"storages":     storageNames,
@@ -1614,6 +1670,9 @@ type e2eNodeRow struct {
 	ShownSize shownSize `json:"size,omitzero"`
 	E2eRoot   string    `json:"e2e_root,omitempty"`
 	Encrypted string    `json:"encrypted,omitempty"`
+	// Plaintext: the file lies in an encrypted folder and is not encrypted
+	// (plaintextAmong).
+	Plaintext bool `json:"plaintext,omitempty"`
 }
 
 // e2eNodeRows wraps the nodes of one storage (nil stays nil: the body is
@@ -1627,12 +1686,14 @@ func (h *Manager) e2eNodeRows(ctx context.Context, storageID int64, nodes []*mod
 		name = st.Name
 	}
 	roots := h.e2eRoots()
+	plain := roots.plaintextAmong(ctx, h.PlainMarks, nodes)
 	out := make([]e2eNodeRow, 0, len(nodes))
 	for _, n := range nodes {
 		row := e2eNodeRow{Node: n, ShownSize: shownSize{n}}
 		if n != nil {
 			row.E2eRoot = roots.of(ctx, n.StorageID, name, n.Path)
 			row.Encrypted = roots.encryptedOf(ctx, n.StorageID, n.Path, n.Type != model.NodeTypeDirectory)
+			row.Plaintext = plain[n.ID]
 		}
 		out = append(out, row)
 	}
@@ -2006,6 +2067,8 @@ func projectFileNodes(adapter string, nodes []*model.Node, dirsOnly bool, set *a
 		unavailableFields(entry, n)
 		if n.SHA256 != "" {
 			entry["sha256"] = n.SHA256
+		} else if n.SHA256State != "" {
+			entry["sha256_state"] = n.SHA256State
 		}
 		if n.Etag != "" {
 			entry["etag"] = n.Etag

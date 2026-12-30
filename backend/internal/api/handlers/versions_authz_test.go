@@ -36,13 +36,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/api"
-	"github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	localdrv "github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/versioning"
 )
 
@@ -140,7 +140,7 @@ func newVZFixtureWith(t *testing.T, conf func(*config.Config), deps func(*api.De
 // asRole seeds an account with `role` and returns a logged-in client.
 func (f *vzFixture) asRole(t *testing.T, role, email string) *http.Client {
 	t.Helper()
-	hash, err := local.HashPassword(vzUserPW)
+	hash, err := dbtest.HashPassword(vzUserPW)
 	require.NoError(t, err)
 	_, err = f.store.CreateUser(context.Background(), email, hash, role, "en", "UTC")
 	require.NoError(t, err)

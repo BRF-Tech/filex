@@ -143,6 +143,7 @@ func TestFileLockTakeRenewRelease(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, "%v", got)
 	require.Equal(t, float64(180), got["lease_seconds"])
 	require.Equal(t, float64(60), got["renew_seconds"])
+	require.Equal(t, float64(30), got["release_seconds"])
 	token := got["token"]
 	require.NotEmpty(t, token)
 

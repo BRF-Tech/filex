@@ -82,6 +82,8 @@ type Op struct {
 	transfer *transferRun
 	// mayTransfer is the encryption boundary for this run (guardTransfers).
 	mayTransfer func(src string) error
+	// mayChange is the account's permissions for this run (guardPermissions).
+	mayChange func(src, dst string) error
 
 	ID        int64  `json:"id"`
 	Kind      string `json:"kind"`
@@ -240,7 +242,9 @@ type Service struct {
 	// wired by the router; nil judges names only (writegate.Check).
 	locks func(ctx context.Context, storageID int64) writegate.Locks
 	// transferGuard is the encryption boundary (SetTransferGuard).
-	transferGuard   func(ctx context.Context, srcStorageID, dstStorageID int64) func(src, dstDir string) error
+	transferGuard func(ctx context.Context, srcStorageID, dstStorageID int64) func(src, dstDir string) error
+	// permissionGuard is the account's permissions (SetPermissionGuard).
+	permissionGuard func(ctx context.Context, op *Op) func(src, dst string) error
 	uploadCommitter UploadCommitter
 	pluginRunner    PluginRunner
 	decorator       func(ctx context.Context, rows []*Op)
@@ -308,6 +312,8 @@ type Service struct {
 
 	// Imports from another cloud (import_run.go).
 	imports importLane
+	// rewinds go back to an earlier moment (rewind_run.go).
+	rewinds rewindLane
 
 	// restorer brings a trash entry back for an OpRestore (rename_restore.go).
 	restorer Restorer
@@ -467,6 +473,76 @@ func refuseTransfer(op *Op, src string) error {
 		return nil
 	}
 	return op.mayTransfer(src)
+}
+
+// SetPermissionGuard wires what the account a job runs for may do (its role,
+// the parts of it for some folders or names): fn is called once for every run
+// of a copy, a move, a delete, a rename or a restore, and what it returns
+// answers whether src may be changed that way; dst is where it lands ("" for a
+// delete or a restore, whose src is the entry's id). It may be asked from
+// several goroutines at once.
+//
+// ⚠ The door asks it before it queues the work; it is asked again for every
+// item as its turn comes. Meanwhile a file may have been put into the folder
+// where the account may not take it from, or into a place it may not write.
+func (s *Service) SetPermissionGuard(fn func(ctx context.Context, op *Op) func(src, dst string) error) {
+	s.permissionGuard = fn
+}
+
+// guardPermissions sets op.mayChange for this run of op. A job without an
+// account behind it (a schedule's, a boot's) is asked nothing.
+func (s *Service) guardPermissions(ctx context.Context, op *Op) {
+	op.mayChange = nil
+	if s.permissionGuard == nil || op.ActorID == nil || *op.ActorID <= 0 {
+		return
+	}
+	switch op.Kind {
+	case OpCopy, OpMove, OpDelete, OpRename, OpRenameBatch, OpRestore:
+		op.mayChange = s.permissionGuard(ctx, op)
+	}
+}
+
+// refuseChange is SetPermissionGuard's answer for one item of op.
+//
+// ⚠ Not for an item an earlier run had begun: an object store changes a folder
+// one object at a time, and refusing the rest would leave it in two places.
+func (s *Service) refuseChange(ctx context.Context, drv storage.Driver, op *Op, src string) error {
+	if op.mayChange == nil {
+		return nil
+	}
+	dst, begun := "", false
+	switch op.Kind {
+	case OpRename:
+		dst = normOpPath(op.Dest)
+		begun = op.resumed && storage.Exists(ctx, drv, dst)
+	case OpRestore:
+		if p, ok := s.restorer.(RestorePlacer); ok && op.resumed {
+			if ids, err := trashIDs([]string{src}); err == nil {
+				place := p.RestorePlace(ctx, op.StorageID, ids[0])
+				begun = place != "" && storage.Exists(ctx, drv, place)
+			}
+		}
+	default:
+		key := trashKey(src)
+		if op.Kind != OpDelete {
+			dst, key = joinIntoDir(op.Dest, src), itemKey(op.item)
+		}
+		var step string
+		var err error
+		if s.isCross(op) && op.Kind != OpDelete {
+			step, err = (&journal{s: s, op: op}).get(ctx, "root:"+src)
+		} else {
+			step, err = s.itemStep(ctx, op, key)
+		}
+		if err != nil {
+			return err
+		}
+		begun = step != ""
+	}
+	if begun {
+		return nil
+	}
+	return op.mayChange(src, dst)
 }
 
 func (s *Service) lockView(ctx context.Context, storageID int64) writegate.Locks {
@@ -1188,6 +1264,7 @@ func (s *Service) Run(ctx context.Context) {
 	// does a thumbnail repair.
 	s.resumeTrashEmpties(ctx)
 	s.resumeThumbRepairs(ctx)
+	s.resumeRewinds(ctx)
 	s.resumeImports(ctx)
 
 	// Archive jobs have their own lane beside this one (runArchiveLane), and
@@ -1390,7 +1467,7 @@ func (s *Service) drainLane(ctx context.Context, condition string, wake func()) 
 }
 
 // mainLaneCond selects the main worker's rows (claimNext says which).
-const mainLaneCond = `NOT (` + transferCond + `) AND kind <> 'trash-empty' AND kind <> 'thumb-repair' AND kind <> 'import' AND kind NOT IN (` + archiveKinds + `) AND kind NOT IN (` + finishingKinds + `)`
+const mainLaneCond = `NOT (` + transferCond + `) AND kind <> 'trash-empty' AND kind <> 'thumb-repair' AND kind <> 'import' AND kind <> 'rewind' AND kind <> 'rewind-preview' AND kind NOT IN (` + archiveKinds + `) AND kind NOT IN (` + finishingKinds + `)`
 
 // claimNext atomically picks the oldest pending row and marks it running.
 //
@@ -1619,6 +1696,13 @@ func (s *Service) execute(ctx context.Context, op *Op) {
 		s.live.Store(op.ID, lp)
 		defer s.live.Delete(op.ID)
 		ctx = storage.WithTally(ctx, &lp.objects)
+	}
+
+	if finishesOnceStarted(op.Kind) {
+		// Not stopped once started (rename_restore.go), its questions neither.
+		s.guardPermissions(context.WithoutCancel(ctx), op)
+	} else {
+		s.guardPermissions(ctx, op)
 	}
 
 	if op.Kind == OpRenameBatch {
@@ -1992,7 +2076,7 @@ func (s *Service) executeJob(ctx context.Context, op *Op, ch *cancelHandle) {
 		var partial interface{ Skips() int }
 		if errors.As(err, &partial) {
 			progress(op.Total)
-			s.settle(op, `status=?, error=?, skipped=?, finished_at=CURRENT_TIMESTAMP`, StatusPartial, err.Error(), partial.Skips())
+			s.settle(op, `status=?, error=?, skipped=?, finished_at=CURRENT_TIMESTAMP`, StatusPartial, encodeFailure(err, ""), partial.Skips())
 			return
 		}
 		op.Failed = 1
@@ -2008,6 +2092,9 @@ func (s *Service) runOne(ctx context.Context, drv, dstDrv storage.Driver, op *Op
 	// the job meanwhile: a Cancel or a stop between the two left a row over
 	// bytes that had gone, and an item in the trash nothing could restore.
 	rows := context.WithoutCancel(ctx)
+	if err := s.refuseChange(ctx, drv, op, src); err != nil {
+		return err
+	}
 	switch op.Kind {
 	case OpRename:
 		return s.runRename(ctx, drv, op, src)
@@ -2083,6 +2170,11 @@ func (s *Service) runOne(ctx context.Context, drv, dstDrv storage.Driver, op *Op
 				s.dbsync.SyncHardDelete(rows, op.StorageID, src)
 			}
 			return nil
+
+		case errors.Is(terr, trash.ErrUnsupported) && activity.SourceFrom(ctx).Rule > 0:
+			// ⚠⚠ A rule puts files in the trash and nowhere else: nobody is
+			// there to say that this one may go for good.
+			return ErrRuleNoTrash
 
 		case errors.Is(terr, trash.ErrUnsupported):
 			// Driver can neither move nor copy — nothing can be preserved, so

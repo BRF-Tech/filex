@@ -5,6 +5,9 @@ Nextcloud, choose a folder there and a folder here, and filex copies the files
 while you do something else. You do not need an administrator, and nothing is
 changed or deleted in your Nextcloud.
 
+Coming from Google Drive, Dropbox, OneDrive or another place? See
+[Move to filex](MIGRATE.md).
+
 - [What moves and what does not](#what-moves-and-what-does-not)
 - [Import your files](#import-your-files)
 - [When a file is already there](#when-a-file-is-already-there)
@@ -95,8 +98,9 @@ the end with the reason: **Actions → Files not copied**. The usual reasons:
 - the folder has more in it than filex lists at once (some thirty thousand
   entries);
 - you may not write in that folder, or something else has the name;
-- the folder here is end-to-end encrypted, which only a browser can write to, or
-  filex could not find out whether it is because the storage did not answer.
+- the folder here is end-to-end encrypted: the server that copies has no key to
+  write into it. Or filex could not find out whether it is, because the storage did
+  not answer.
 
 A file gets its name here only when all of it has arrived; until then it is
 beside it as `.filex-import-….part`, which filex does not list. If the storage then refuses the name, the

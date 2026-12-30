@@ -197,6 +197,7 @@ func (p *Pipeline) AttachStorage(id int64, drv storage.Driver) {
 // process's: every caller - the upload's goroutine, the backfill and repair
 // walkers, an ops job - comes through here.
 func (p *Pipeline) GenerateThumb(ctx context.Context, node *model.Node) (out error) {
+	ctx = db.Together(ctx)
 	defer p.survive(ctx, node, &out)
 	if node == nil || node.Type != model.NodeTypeFile {
 		return ErrSkipped

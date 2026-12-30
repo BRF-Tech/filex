@@ -160,6 +160,10 @@ func (s *Service) tellEnded(ctx context.Context) {
 			worker = s.uploadCommitter
 		case OpPluginAction:
 			worker = s.pluginRunner
+		case OpRewind, OpRewindPreview:
+			if r := s.rewinds.rewinder; r != nil {
+				r.RewindEnded(ctx, op.ID, op.Status, failureOf(op))
+			}
 		case OpImport:
 			if i := s.imports.importer; i != nil {
 				i.ImportEnded(ctx, op.ID, op.Status, ImportCounts{Done: op.Done, Failed: op.Failed, Skipped: op.Skipped}, failureOf(op))

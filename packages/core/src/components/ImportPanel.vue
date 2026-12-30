@@ -55,6 +55,9 @@ const emit = defineEmits<{ (e: 'started', op: Record<string, unknown>): void }>(
 
 const { t, formatDate, formatSize } = useLocale(() => props.locale);
 
+/** The guides for the services filex does not connect to by itself. */
+const guidesUrl = 'https://docs.filex.sh/MIGRATE';
+
 type Step = 'home' | 'address' | 'allow' | 'password' | 'folder' | 'target' | 'problems';
 const step = ref<Step>('home');
 const state = ref<ImportsState | null>(null);
@@ -398,6 +401,12 @@ const stepNo = computed(() => ({ address: 1, allow: 1, password: 1, folder: 2, t
 
     <template v-if="step === 'home'">
       <p class="fx-im__lead">{{ t('imports.lead') }}</p>
+      <p class="fx-im__hint">
+        {{ t('imports.elsewhere') }}
+        <a :href="guidesUrl" target="_blank" rel="noopener noreferrer" data-testid="import-guides">{{
+          t('imports.elsewhereLink')
+        }}</a>
+      </p>
       <p v-if="blocked" class="fx-im__note" data-testid="import-blocked">{{ blocked }}</p>
       <div class="fx-im__bar">
         <button

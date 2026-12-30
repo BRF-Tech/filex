@@ -34,6 +34,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	syncpkg "github.com/brf-tech/filex/backend/internal/sync"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // aiFixture spins up the full router backed by an in-memory store + a
@@ -382,7 +383,7 @@ func TestAI_Move_DeCollisionStaysInsideTheCallersGrants(t *testing.T) {
 
 	// A plain user with exactly two FILE-scoped grants: the file it moves and
 	// the name it aims at. Nothing covers `docs/`, so nothing covers a sibling.
-	hash, err := authlocal.HashPassword("TestGranteePass!1")
+	hash, err := dbtest.HashPassword("TestGranteePass!1")
 	require.NoError(t, err)
 	u, err := store.CreateUser(ctx, "grantee@test.local", hash, model.RoleUser, "en", "UTC")
 	require.NoError(t, err)

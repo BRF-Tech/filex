@@ -371,7 +371,8 @@ type phraseKey struct {
 // phraseKeys picks the keys an event is said with - ok=false when the
 // catalogue has no phrase for it. The one variant that applies, if any:
 // words the server phrased per language when it wrote the row (`noticed`), a
-// NO (`rejected`), an app let into the account rather than a device (`app`), a
+// NO (`rejected`), files a rule could not deal with, beside others (`partly`)
+// or alone (`failed`), an app let into the account rather than a device (`app`), a
 // single encrypted file (`file`); a variant field the
 // catalogue lacks falls back to the plain one.
 func (c *composer) phraseKeys(event string, meta map[string]any) (phraseKey, phraseKey, bool) {
@@ -387,6 +388,11 @@ func (c *composer) phraseKeys(event string, meta map[string]any) (phraseKey, phr
 		variant = "rejected"
 	case str(meta["source"]) == model.TokenSourceConnect && srvtext.Has(base+".title_app"):
 		variant = "app"
+	case intOf(meta["failed_count"]) > 0 && srvtext.Has(base+".title_partly"):
+		variant = "partly"
+		if intOf(meta["count"]) == 0 {
+			variant = "failed"
+		}
 	case str(meta["kind"]) == "file" && srvtext.Has(base+".title_file"):
 		variant = "file"
 	}
@@ -517,6 +523,7 @@ func (c *composer) vars(event, title, body string, meta map[string]any, target r
 		// install id): a row from before the labels has none, and then the
 		// "label:" prefix is left out.
 		"plugin":       noticeText(meta, "plugin_label_", c.lang),
+		"rule":         oneLine(str(meta["rule"])),
 		"notice_title": noticeTitle,
 		"notice_body":  first(noticeText(meta, "body_", c.lang), body),
 		// ⚠ Never a person's e-mail address: it is an identity, and a toast

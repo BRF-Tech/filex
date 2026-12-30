@@ -40,6 +40,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/rowgate"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/syspath"
@@ -74,9 +76,11 @@ type TransferHooks struct {
 	room func(more int64) error
 	// Quota holds the transfer to somebody's quota (a job of the queue: its
 	// transferRun's). nil asks nothing.
-	Quota  *TransferQuota
-	OnDir  func(src, dst string)
-	OnFile func(src, dst string, size int64)
+	Quota *TransferQuota
+	OnDir func(src, dst string)
+	// sum is the SHA-256 of the bytes that were carried, computed while they
+	// were (internal/filesum); "" when it is not known.
+	OnFile func(src, dst string, size int64, sum string)
 	// OnBytes is told how many new bytes were read from a source file, while
 	// they stream (issue #27). Unlike the two above it fires before
 	// verification — it measures motion, not completion.
@@ -423,12 +427,15 @@ func (s *Service) crossTransfer(ctx context.Context, srcDrv, dstDrv storage.Driv
 	if s.dbsync != nil {
 		// On the job's context, not the pool's: a file that landed is
 		// mirrored even when a sibling's failure has ended the pool's.
-		hooks.OnDir = func(a, b string) {
+		mirror := func(ctx context.Context, a, b string) {
 			op.transfer.mirror.Lock()
 			defer op.transfer.mirror.Unlock()
 			s.dbsync.SyncCopyAcross(ctx, op.StorageID, a, op.DestStorageID, b)
 		}
-		hooks.OnFile = func(a, b string, _ int64) { hooks.OnDir(a, b) }
+		hooks.OnDir = func(a, b string) { mirror(ctx, a, b) }
+		hooks.OnFile = func(a, b string, size int64, sum string) {
+			mirror(db.WithWrittenDigest(ctx, b, size, sum), a, b)
+		}
 	}
 	if lp := s.liveFor(op.ID); lp != nil {
 		hooks.OnBytes = func(n int64) { lp.done.Add(n) }
@@ -653,7 +660,7 @@ func transferFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage
 			report(n)
 		}
 	}
-	_, err = carryFile(ctx, srcDrv, dstDrv, wr, src, dst, stat, hooks, false)
+	_, _, err = carryFile(ctx, srcDrv, dstDrv, wr, src, dst, stat, hooks, false)
 	release()
 	done()
 	if err == nil {
@@ -683,35 +690,38 @@ func dropPartial(ctx context.Context, drv storage.Driver, dst string) {
 
 // carryFile is transferFile returning what the destination says about the
 // file it wrote. With restat it asks again once the file's timestamp is set,
-// so the journal records what a later Stat will answer.
-func carryFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Writer, src, dst string, stat storage.Object, hooks TransferHooks, restat bool) (storage.Object, error) {
+// so the journal records what a later Stat will answer. sum is the SHA-256 of
+// what it carried.
+func carryFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Writer, src, dst string, stat storage.Object, hooks TransferHooks, restat bool) (got storage.Object, sum string, err error) {
 	rc, err := srcDrv.Read(ctx, src)
 	if err != nil {
-		return storage.Object{}, fmt.Errorf("read %q: %w", src, err)
+		return storage.Object{}, "", fmt.Errorf("read %q: %w", src, err)
 	}
 	rc = CountBytes(boundSource(rc, stat.Size, hooks.room), hooks.OnBytes)
-	werr := storage.WriteWithMime(ctx, wr, dst, rc, stat.Size, stat.Mime)
+	wctx, werr := filesum.WriteWithMime(ctx, wr, dst, rc, stat.Size, stat.Mime)
 	cerr := rc.Close()
 	if werr != nil {
-		return storage.Object{}, fmt.Errorf("write %q: %w", dst, werr)
+		return storage.Object{}, "", fmt.Errorf("write %q: %w", dst, werr)
 	}
 	if cerr != nil && !errors.Is(cerr, io.EOF) {
-		return storage.Object{}, fmt.Errorf("read %q: %w", src, cerr)
+		return storage.Object{}, "", fmt.Errorf("read %q: %w", src, cerr)
 	}
 
 	// Verify before anyone deletes anything. A driver that accepted the write
 	// and stored fewer bytes is exactly the failure a move must not turn into
 	// data loss, and it is cheap to catch: one Stat.
-	got, serr := dstDrv.Stat(ctx, dst)
-	if serr != nil {
-		return storage.Object{}, fmt.Errorf("wrote %q but could not verify it: %w", dst, serr)
+	var serr error
+	if got, serr = dstDrv.Stat(ctx, dst); serr != nil {
+		return storage.Object{}, "", fmt.Errorf("wrote %q but could not verify it: %w", dst, serr)
 	}
 	// ⚠ Only a size the source declared. A source that does not know its
 	// size says 0 (a WebDAV server that sends no getcontentlength), and the
 	// bytes it then streams are what the file is.
 	if stat.Size > 0 && got.Size != stat.Size {
-		return storage.Object{}, fmt.Errorf("destination %q is %d bytes, source is %d - transfer incomplete", dst, got.Size, stat.Size)
+		return storage.Object{}, "", fmt.Errorf("destination %q is %d bytes, source is %d - transfer incomplete", dst, got.Size, stat.Size)
 	}
+
+	sum = db.WrittenDigest(wctx, dst, got.Size)
 
 	// Carry the file's own timestamp where the target can hold one. Best
 	// effort by design: a driver without SetMtime is not a failed transfer.
@@ -725,9 +735,9 @@ func carryFile(ctx context.Context, srcDrv, dstDrv storage.Driver, wr storage.Wr
 
 	hooks.Quota.landedOwn(ctx, src, got.Size)
 	if hooks.OnFile != nil {
-		hooks.OnFile(src, dst, got.Size)
+		hooks.OnFile(src, dst, got.Size, sum)
 	}
-	return got, nil
+	return got, sum, nil
 }
 
 func queueFile(ctx context.Context, a, b storage.Driver, w storage.Writer, src, dst string, st storage.Object, h TransferHooks) error {

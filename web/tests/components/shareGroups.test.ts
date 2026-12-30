@@ -180,3 +180,35 @@ describe('the access level: three buttons side by side, each saying what it mean
     w.unmount();
   });
 });
+
+describe('access taken away in an encrypted folder', () => {
+  async function removeAda(encryptedFolder?: string) {
+    const api = fakeApi();
+    const w = mount(PermissionsModal, {
+      props: { api: api as unknown as FileApi, path: 'depo://Projeler', isDir: true, locale: 'en', initialTab: 'perms', encryptedFolder },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    expect(w.find('[data-testid="share-key-offer"]').exists()).toBe(false);
+    await w.findAll('.fe-share__row--grant')[1].get('.fe-share__del').trigger('click');
+    await flushPromises();
+    expect(api.deletePermission).toHaveBeenCalledWith(5);
+    return w;
+  }
+
+  it('offers a new key for the folder too', async () => {
+    const w = await removeAda('Projeler');
+    expect(w.get('[data-testid="share-key-offer"]').text()).toContain('Ada');
+    await w.get('[data-testid="share-key-change"]').trigger('click');
+    expect(w.emitted('change-key')).toHaveLength(1);
+    await w.get('[data-testid="share-key-later"]').trigger('click');
+    expect(w.find('[data-testid="share-key-offer"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('and nothing in an ordinary one', async () => {
+    const w = await removeAda();
+    expect(w.find('[data-testid="share-key-offer"]').exists()).toBe(false);
+    w.unmount();
+  });
+});

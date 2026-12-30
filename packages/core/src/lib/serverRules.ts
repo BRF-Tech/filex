@@ -129,7 +129,7 @@ function baseOf(name: string): string {
 
 /** The extension after the last dot, the way the server reads it (Go's
  *  `path.Ext`): `.gitignore` has the extension `gitignore`. */
-function extOfName(base: string): string {
+export function extOfName(base: string): string {
   const dot = base.lastIndexOf('.');
   return dot >= 0 ? base.slice(dot + 1) : '';
 }

@@ -31,8 +31,10 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/realtime"
 	"github.com/brf-tech/filex/backend/internal/search"
@@ -332,6 +334,12 @@ func (h *Versions) Restore(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, versioning.ErrVersionNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "version not found"})
 		return
+	case plaindoor.Refused(err):
+		writeError(w, r, http.StatusConflict, "version_not_encrypted", nil, "code", codeE2EPlaintextRefused)
+		return
+	case errors.Is(err, e2e.ErrUnknown):
+		refuseEncryptionUnknown(w, r, err)
+		return
 	case errors.Is(err, versioning.ErrNotKept):
 		writeSnapshotFailed(w, r, "version restore: snapshot", err,
 			slog.Int64("storage", node.StorageID), slog.Int64("node", node.ID))
@@ -346,43 +354,70 @@ func (h *Versions) Restore(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	r = r.WithContext(ctx)
 	auditVersionTarget(r.Context(), node, req.VersionID)
-	if fresh, gerr := h.Store.GetNode(r.Context(), req.NodeID); gerr == nil && fresh != nil {
-		prev := node.Size
-		fresh.PrevSize = &prev
-		protocolsync.New(h.Store, h.Index, nil, "").IndexNode(r.Context(), fresh)
-		dispatchThumb(h.Thumbs, fresh)
-		// ⚠⚠ The bytes in `.versions/` were never scanned. queue's Eligible()
-		// skips that prefix outright, deliberately: snapshotting is now what
-		// every destructive write does, so scanning each snapshot would
-		// multiply the scan load by the edit rate for bytes nobody can
-		// execute. Restoring is the moment they become live again, and it is
-		// rare — so the scan happens HERE. Without it, overwriting an
-		// infected file with a clean one and then rolling back was a way to
-		// put an infected file live on an install where every upload is
-		// scanned.
-		//
-		// Asynchronous, exactly like an upload: the file is live and
-		// unscanned until the verdict lands. That window is not a compromise
-		// specific to restore — it is the same window every uploaded file
-		// has, and the queue is what makes a slow scanner unable to stall a
-		// write. Blocking here would make restore the one write surface in
-		// filex that waits on ClamAV.
-		//
-		// ⚠ Through writehook, not a bare enqueueAntivirusScan: the gate is
-		// the single post-write seam, and routing the scan through it is also
-		// what finally makes a restore emit `file.updated`. It did not before
-		// — the bytes of a file changed and no webhook subscriber was told.
-		writehook.OnFileWritten(r.Context(), fresh.StorageID, fresh,
-			writehook.OriginManager, writehook.Replaced,
-			map[string]any{"restored_version_id": req.VersionID})
-		emitFolderChange(fresh.StorageID, path.Dir(fresh.Path), realtime.ChangeEvent{
-			Action: "upload", Name: fresh.Name,
-		})
-	}
+	h.Restored(r.Context(), req.NodeID, node.Size, req.VersionID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// Restored is what follows once a file's content was replaced by a version:
+// the index, the thumbnail, the scan, the webhooks and the open listings hear
+// of it. sizeBefore is what the file held. Restore's, and a rewind's
+// (internal/rewind) for each file.
+func (h *Versions) Restored(ctx context.Context, nodeID, sizeBefore, versionID int64) {
+	if fresh := h.replaced(ctx, nodeID, sizeBefore, versionID); fresh != nil {
+		dispatchThumb(h.Thumbs, fresh)
+	}
+}
+
+// RestoredByRun is Restored for one of the many files of a rewind. Its
+// thumbnail is drawn when a listing shows the file (thumb.Refresher sees that
+// the content is another one), as after a storage scan: drawing thousands
+// that nobody looks at takes longer than putting the files back.
+func (h *Versions) RestoredByRun(ctx context.Context, nodeID, sizeBefore, versionID int64) {
+	h.replaced(ctx, nodeID, sizeBefore, versionID)
+}
+
+func (h *Versions) replaced(ctx context.Context, nodeID, sizeBefore, versionID int64) *model.Node {
+	fresh, err := h.Store.GetNode(ctx, nodeID)
+	if err != nil || fresh == nil {
+		return nil
+	}
+	fresh.PrevSize = &sizeBefore
+	protocolsync.New(h.Store, h.Index, nil, "").IndexNode(ctx, fresh)
+	// ⚠⚠ The bytes in `.versions/` were never scanned. queue's Eligible()
+	// skips that prefix outright, deliberately: snapshotting is now what
+	// every destructive write does, so scanning each snapshot would
+	// multiply the scan load by the edit rate for bytes nobody can
+	// execute. Restoring is the moment they become live again, and it is
+	// rare — so the scan happens HERE. Without it, overwriting an
+	// infected file with a clean one and then rolling back was a way to
+	// put an infected file live on an install where every upload is
+	// scanned.
+	//
+	// Asynchronous, exactly like an upload: the file is live and
+	// unscanned until the verdict lands. That window is not a compromise
+	// specific to restore — it is the same window every uploaded file
+	// has, and the queue is what makes a slow scanner unable to stall a
+	// write. Blocking here would make restore the one write surface in
+	// filex that waits on ClamAV.
+	//
+	// ⚠ Through writehook, not a bare enqueueAntivirusScan: the gate is
+	// the single post-write seam, and routing the scan through it is also
+	// what finally makes a restore emit `file.updated`. It did not before
+	// — the bytes of a file changed and no webhook subscriber was told.
+	writehook.OnFileWritten(ctx, fresh.StorageID, fresh,
+		writehook.OriginManager, writehook.Replaced,
+		map[string]any{"restored_version_id": versionID})
+	emitFolderChange(fresh.StorageID, path.Dir(fresh.Path), realtime.ChangeEvent{
+		Action: "upload", Name: fresh.Name,
+	})
+	return fresh
+}
+
 // HardDelete erases a version row + its storage object (admin only).
+//
+// Refused (409, `code: PROTECTED`) while the protection period holds the
+// version, unless the platform's operator gives an `override_reason` (query;
+// protected.go).
 func (h *Versions) HardDelete(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
@@ -404,6 +439,10 @@ func (h *Versions) HardDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := h.authorizedNode(w, r, v.NodeID, 0, perm.FilesPurge, "version not found"); !ok {
+		return
+	}
+	over, ok := override(w, r, r.URL.Query().Get("override_reason"))
+	if !ok || (!over && stillProtected(w, r, h.Store, v.CreatedAt)) {
 		return
 	}
 	if err := h.Service.HardDeleteVersion(r.Context(), id); err != nil {

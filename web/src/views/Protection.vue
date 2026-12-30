@@ -55,6 +55,17 @@ const loadError = ref<string | null>(null);
 
 const trashDays = ref<number>(30);
 const versionsKeepN = ref<number>(0);
+/** The protection period; null on a server from before it: no card. */
+const recoveryDays = ref<number | null>(null);
+const recoveryChoices = ref<number[]>([30, 14, 0]);
+const savingRecovery = ref(false);
+const errRecovery = ref<string | null>(null);
+const recoveryOptions = computed(() =>
+  recoveryChoices.value.map((n) => ({
+    value: n,
+    label: n === 0 ? t('protection.recovery.off') : t('protection.recovery.days', { n }, n),
+  })),
+);
 const shareMaxTtl = ref<number>(7);
 // The three numbers' bounds, as the server sends them with the values (it
 // refuses anything outside them, in words, and the page shows its sentence).
@@ -129,6 +140,8 @@ async function load() {
     const s = await ProtectionApi.get();
     trashDays.value = s.trash_retention_days;
     versionsKeepN.value = s.versions_keep_n;
+    recoveryDays.value = s.recovery_days ?? null;
+    if (s.recovery_days_choices?.length) recoveryChoices.value = s.recovery_days_choices;
     trashMin.value = s.trash_retention_days_min;
     trashMax.value = s.trash_retention_days_max;
     keepMin.value = s.versions_keep_n_min;
@@ -203,6 +216,12 @@ async function saveNumber(
 function saveTrash() {
   return saveNumber({ trash_retention_days: trashDays.value }, savingTrash, errTrash, (s) => {
     trashDays.value = s.trash_retention_days;
+  });
+}
+
+function saveRecovery() {
+  return saveNumber({ recovery_days: recoveryDays.value ?? 0 }, savingRecovery, errRecovery, (s) => {
+    recoveryDays.value = s.recovery_days ?? null;
   });
 }
 
@@ -338,6 +357,38 @@ function saveVersions() {
     </div>
 
     <template v-else>
+      <!-- The protection period: until it is over, nothing deleted or replaced
+           goes for good. First: the two cards below it are read against it. -->
+      <form
+        v-if="recoveryDays !== null"
+        id="recovery-period"
+        class="card card-body space-y-3"
+        data-testid="protection-recovery"
+        novalidate
+        @submit.prevent="saveRecovery"
+      >
+        <h2 class="flex items-center gap-2 text-base font-semibold">
+          <Shield class="h-4 w-4" /> {{ t('protection.recovery.title') }}
+        </h2>
+        <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ t('protection.recovery.desc') }}</p>
+        <Select
+          :model-value="recoveryDays"
+          :options="recoveryOptions"
+          :label="t('protection.recovery.label')"
+          :error="errRecovery"
+          class="max-w-xs"
+          data-testid="protection-recovery-days"
+          @update:model-value="(v) => ((recoveryDays = Number(v)), (errRecovery = null))"
+        />
+        <p class="text-xs text-amber-600 dark:text-amber-500">{{ t('protection.recovery.disk') }}</p>
+        <div class="flex justify-end pt-1">
+          <Button type="submit" :loading="savingRecovery">
+            <Save class="h-4 w-4" />
+            {{ t('common.save') }}
+          </Button>
+        </div>
+      </form>
+
       <!-- Trash retention. `novalidate` so our under-field i18n errors
            render instead of the browser's native min/step bubbles. -->
       <form class="card card-body space-y-3" novalidate @submit.prevent="saveTrash">

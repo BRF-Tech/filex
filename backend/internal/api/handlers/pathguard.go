@@ -1,6 +1,6 @@
 package handlers
 
-import "strings"
+import "github.com/brf-tech/filex/backend/internal/leafname"
 
 // pathHasDotDot reports whether any SEGMENT of a relative path is "..".
 // Traversal needs a whole ../ segment; a bare substring test also rejected
@@ -16,13 +16,5 @@ import "strings"
 // trims trailing dots and spaces from a component, so ".. " could reach the
 // filesystem as "..". No real file is named that way.
 func pathHasDotDot(rel string) bool {
-	for _, seg := range strings.FieldsFunc(rel, func(r rune) bool { return r == '/' || r == '\\' }) {
-		if seg == ".." {
-			return true
-		}
-		if strings.Contains(seg, "..") && strings.Trim(seg, ". ") == "" {
-			return true
-		}
-	}
-	return false
+	return leafname.Climbs(rel)
 }

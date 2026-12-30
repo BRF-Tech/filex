@@ -26,9 +26,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 type tagWire struct {
@@ -335,7 +335,7 @@ func TestTags_OnlyNamedToWhoCanSeeTheFile(t *testing.T) {
 func (f *mtFix) seedViewer(t *testing.T, email string) *http.Client {
 	t.Helper()
 	ctx := context.Background()
-	hash, err := authlocal.HashPassword(mtUserPass)
+	hash, err := dbtest.HashPassword(mtUserPass)
 	require.NoError(t, err)
 	u, err := f.Store.CreateUser(ctx, email, hash, model.RoleViewer, "tr", "UTC")
 	require.NoError(t, err)

@@ -26,14 +26,10 @@ package handlers
 
 import (
 	"context"
-	"crypto/md5"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"log/slog"
 	"net/http"
@@ -52,6 +48,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/keylock"
 	"github.com/brf-tech/filex/backend/internal/metrics"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -255,8 +252,8 @@ func (h *StagedUpload) reserve(w http.ResponseWriter, r *http.Request, req begin
 		return nil, false
 	}
 	if req.Hash != "" {
-		if _, _, err := parseDeclaredHash(req.Hash); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		if _, err := filesum.Parse(req.Hash); err != nil {
+			refuseChecksum(w, r, http.StatusUnprocessableEntity, err)
 			return nil, false
 		}
 	}
@@ -535,12 +532,24 @@ func (h *StagedUpload) placeChunk(
 	// link, not a broken server, and the two get very different responses.
 	_, resent := m.Part(partNo)
 
-	pending, err := h.Area.StagePart(id, partNo, r.Body, length, true)
+	// The part's own digest, when the client sent one: a part that arrived
+	// damaged is refused here, before it takes its place, and is sent again
+	// alone rather than the whole file after the commit.
+	declared, err := filesum.FromRequest(r)
+	if err != nil {
+		refused(w, r, err)
+		return nil, true
+	}
+	pending, err := h.Area.StagePart(id, partNo, r.Body, length, true, declared.NewHash())
 	if err != nil {
 		refused(w, r, err)
 		return nil, true
 	}
 	defer pending.Discard()
+	if err := declared.Match(pending.Sum()); err != nil {
+		refused(w, r, err)
+		return nil, true
+	}
 	unlock := h.sessions.Lock(id)
 	defer unlock()
 	if !stillOpen(w) {
@@ -619,7 +628,13 @@ func (h *StagedUpload) Status(w http.ResponseWriter, r *http.Request) {
 		resp["chunkSize"] = m.ChunkSize
 		parts := make([]map[string]any, 0, len(m.Parts))
 		for _, p := range m.Parts {
-			parts = append(parts, map[string]any{"n": p.N, "size": p.Size, "md5": p.MD5})
+			part := map[string]any{"n": p.N, "size": p.Size}
+			if p.SHA256 != "" {
+				part["sha256"] = p.SHA256
+			} else {
+				part["md5"] = p.MD5
+			}
+			parts = append(parts, part)
 		}
 		resp["parts"] = parts
 		resp["complete"] = m.Complete()
@@ -644,7 +659,7 @@ func (h *StagedUpload) Commit(w http.ResponseWriter, r *http.Request) {
 
 // commitRow is the commit of an upload the caller authorized, with the
 // session's lock held: the answer to give, or ok=false with the refusal
-// written. The request's query carries `expect` and `e2e_convert`.
+// written. The request's query carries `expect`, `e2e_key` and `e2e_convert`.
 func (h *StagedUpload) commitRow(w http.ResponseWriter, r *http.Request, row *model.StagedUpload) (answer map[string]any, ok bool) {
 	switch row.State {
 	case model.StagedUploadStaging, model.StagedUploadFailed:
@@ -676,9 +691,7 @@ func (h *StagedUpload) commitRow(w http.ResponseWriter, r *http.Request, row *mo
 	}
 	digest, err := h.commitDigest(r.Context(), row, m)
 	if err != nil {
-		var refused *hashRefusal
-		if errors.As(err, &refused) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": refused.Error()})
+		if refuseChecksum(w, r, http.StatusUnprocessableEntity, err) {
 			return nil, false
 		}
 		writeInternal(w, r, "staged commit: hash", err, slog.String("id", row.ID))
@@ -712,7 +725,11 @@ func (h *StagedUpload) commitRow(w http.ResponseWriter, r *http.Request, row *mo
 	}
 	// Not at begin, where there are no bytes to look at. Refused here, the
 	// session and its bytes stay as after any refused commit.
-	if refuseUpload(w, r, h.uploadRefusal(r.Context(), st, row)) {
+	judge := h.contentRefusal
+	if row.TotalSize > commitLooksAt {
+		judge = h.uploadRefusal
+	}
+	if refuseUpload(w, r, judge(r.Context(), st, row)) {
 		return nil, false
 	}
 
@@ -745,10 +762,14 @@ func (h *StagedUpload) commitRow(w http.ResponseWriter, r *http.Request, row *mo
 	// upload it can be minutes after the client last looked. A failed row stays
 	// committable, so a refusal here costs no bytes.
 	done, err := writehook.Accept(guardCtx, row.StorageID, row.StorageKey,
-		expectStill(h.Store, h.Manager.StorageResolver, row.StorageID, row.StorageKey, r.URL.Query().Get("expect")))
+		expectStill(h.Store, h.Manager.StorageResolver, row.StorageID, row.StorageKey, r.URL.Query().Get("expect")),
+		keyStill(h.Store, h.Manager.uploadAsk(r.Context(), st), drv, row.StorageID, row.StorageKey, r.URL.Query().Get(uploadKeyParam)))
 	defer done()
 	if errors.Is(err, errChanged) {
 		writePreconditionFailed(w)
+		return nil, false
+	}
+	if err != nil && refuseKeyStill(w, r, err) {
 		return nil, false
 	}
 	if err != nil {
@@ -765,6 +786,10 @@ func (h *StagedUpload) commitRow(w http.ResponseWriter, r *http.Request, row *mo
 	}
 
 	node, err := h.publishStagedNode(r.Context(), row, mime, m, digest)
+	if errors.Is(err, errUploadCancelled) {
+		notFound(w, "upload")
+		return nil, false
+	}
 	if err != nil {
 		writeInternal(w, r, "node", err)
 		return nil, false
@@ -1014,6 +1039,26 @@ func (h *StagedUpload) uploadRefusal(ctx context.Context, st *model.Storage, row
 	return uploadRefusal(ctx, h.Store, h.Manager.uploadAsk(ctx, st), st.ID, row.StorageKey, h.stagedHead(row))
 }
 
+// commitLooksAt is the largest upload that is read through while the client
+// waits for its commit's answer. A larger one is judged by its first bytes
+// there, and whole by the transfer, whose failure the client hears as any
+// other's.
+const commitLooksAt = 64 << 20
+
+// contentRefusal judges a staged upload by all of it.
+func (h *StagedUpload) contentRefusal(ctx context.Context, st *model.Storage, row *model.StagedUpload) error {
+	rd, err := h.Area.Open(row.ID)
+	if err != nil {
+		return h.uploadRefusal(ctx, st, row) // the caller's own open says it
+	}
+	defer rd.Close()
+	drv, err := h.Manager.StorageResolver(st.ID)
+	if err != nil {
+		return encryptionUnknown(err)
+	}
+	return contentRefusal(ctx, h.Store, h.Manager.uploadAsk(ctx, st), drv, st.ID, row.StorageKey, rd)
+}
+
 func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, progress func(done, total int64)) error {
 	drv, err := h.Manager.StorageResolver(row.StorageID)
 	if err != nil {
@@ -1036,10 +1081,6 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, pr
 		return err
 	}
 	defer rd.Close()
-	digest, stopDigest := h.stagedDigest(ctx, row, known)
-	// Every way out waits for the computation, which reads the staging too:
-	// Windows cannot remove a file that is still open.
-	defer stopDigest()
 
 	if err := storage.EnsureFileTarget(ctx, drv, row.StorageKey); err != nil {
 		return err
@@ -1057,7 +1098,7 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, pr
 	if err != nil {
 		return fmt.Errorf("storage row: %w", err)
 	}
-	if err := h.uploadRefusal(ctx, st, row); err != nil {
+	if err := h.contentRefusal(ctx, st, row); err != nil {
 		return err
 	}
 
@@ -1115,6 +1156,15 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, pr
 		progress(0, row.TotalSize)
 		var copied atomic.Int64
 		body = ops.CountBytes(rd, func(n int64) { progress(copied.Add(n), row.TotalSize) })
+	}
+
+	// Known already when the parts came in order (or the commit read them);
+	// otherwise the digest is computed from the bytes the driver takes now.
+	digest := func() string { return known }
+	if known == "" {
+		hashing, sum := filesum.NewReader(body)
+		body = hashing
+		digest = func() string { got, _ := sum.Sum(row.TotalSize); return got }
 	}
 
 	// An S3-style backend gets a real multipart upload — no 5 GB single-PUT
@@ -1253,7 +1303,6 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, pr
 			slog.Warn("staged upload: row demote", slog.String("id", row.ID), slog.String("err", err.Error()))
 		}
 	}
-	stopDigest()
 	if err := h.Area.Remove(row.ID); err != nil {
 		slog.Warn("staged upload: staging cleanup", slog.String("id", row.ID), slog.String("err", err.Error()))
 	}
@@ -1478,7 +1527,12 @@ func (h *StagedUpload) publishStagedNode(ctx context.Context, row *model.StagedU
 			return err
 		}
 		published = node
-		return h.Store.AttachStagedUploadTarget(ctx, row.ID, node.ID, 0)
+		here, err := h.Store.PublishStagedUpload(ctx, row.ID, node.ID)
+		if err == nil && !here && row.NodeID == nil {
+			// Cancelled on another instance while this one was checking it.
+			return errUploadCancelled
+		}
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -1917,36 +1971,6 @@ func parseChunkRange(header string, m *staging.Manifest) (int64, int64, error) {
 	return start, end - start + 1, nil
 }
 
-// parseDeclaredHash splits "<algo>:<hex>" into a fresh hasher and the expected
-// digest. sha256 and md5 only — the two every client already has.
-func parseDeclaredHash(declared string) (hash.Hash, string, error) {
-	algo, want, found := strings.Cut(strings.TrimSpace(declared), ":")
-	if !found {
-		// Bare hex: treat as sha256, the only sensible default in 2026.
-		algo, want = "sha256", declared
-	}
-	want = strings.ToLower(strings.TrimSpace(want))
-	if _, err := hex.DecodeString(want); err != nil || want == "" {
-		return nil, "", errors.New("hash must be hex")
-	}
-	switch strings.ToLower(algo) {
-	case "sha256":
-		return sha256.New(), want, nil
-	case "md5":
-		return md5.New(), want, nil
-	default:
-		return nil, "", fmt.Errorf("unsupported hash algorithm %q (sha256, md5)", algo)
-	}
-}
-
-// hashRefusal is a commit refused for the client's declared hash: one that
-// cannot be parsed, or that the staged bytes do not match. Its text is the
-// client's own input and the digest of its own bytes, so it is answered as
-// is; any other error reading the staging is the server's and goes to the log.
-type hashRefusal struct{ msg string }
-
-func (e *hashRefusal) Error() string { return e.msg }
-
 // commitDigest is the upload's SHA-256 as far as the commit can know it
 // without reading the file, which on a file of several gigabytes would take
 // longer than a reverse proxy waits for the answer:
@@ -1965,66 +1989,32 @@ func (h *StagedUpload) commitDigest(ctx context.Context, row *model.StagedUpload
 	if row.Hash == "" {
 		return digest, nil
 	}
-	check, want, err := parseDeclaredHash(row.Hash)
-	if err != nil {
-		return "", &hashRefusal{msg: err.Error()}
-	}
-	if digest != "" && check.Size() == sha256.Size {
-		if digest != want {
-			return "", &hashRefusal{msg: fmt.Sprintf("hash mismatch: declared %s, staged %s", want, digest)}
-		}
-		return digest, nil
-	}
-	return h.verifyHash(ctx, row)
-}
-
-// verifyHash reads the staged bytes once: their SHA-256, checked against the
-// client's declared hash (a legacy md5 included) in the same pass.
-func (h *StagedUpload) verifyHash(ctx context.Context, row *model.StagedUpload) (string, error) {
-	sum := sha256.New()
-	var out io.Writer = sum
-	var check hash.Hash
-	var want string
-	if row.Hash != "" {
-		var err error
-		check, want, err = parseDeclaredHash(row.Hash)
-		if err != nil {
-			return "", &hashRefusal{msg: err.Error()}
-		}
-		if check.Size() == sha256.Size {
-			check = sum
-		} else {
-			out = io.MultiWriter(sum, check)
-		}
-	}
-	digest, err := h.hashStaging(ctx, row, out, sum)
+	declared, err := filesum.Parse(row.Hash)
 	if err != nil {
 		return "", err
 	}
-	if check != nil {
-		if got := hex.EncodeToString(check.Sum(nil)); got != want {
-			return "", &hashRefusal{msg: fmt.Sprintf("hash mismatch: declared %s, staged %s", want, got)}
+	if same, known := declared.Is(digest); digest != "" && known {
+		if !same {
+			return "", &filesum.MismatchError{Declared: declared, Got: digest}
 		}
+		return digest, nil
 	}
-	return digest, nil
+	return h.verifyHash(ctx, row, declared)
 }
 
-// hashStaging copies an upload's staged bytes into out and returns sum's
-// digest of them.
-func (h *StagedUpload) hashStaging(ctx context.Context, row *model.StagedUpload, out io.Writer, sum hash.Hash) (string, error) {
+// verifyHash reads the staged bytes once: their SHA-256, checked against the
+// client's declared digest (an md5 included) in the same pass.
+func (h *StagedUpload) verifyHash(ctx context.Context, row *model.StagedUpload, declared filesum.Declared) (string, error) {
 	rd, err := h.Area.Open(row.ID)
 	if err != nil {
 		return "", err
 	}
 	defer rd.Close()
-	n, err := io.Copy(out, ctxReader{ctx: ctx, r: rd})
+	digest, err := filesum.Verify(declared, ctxReader{ctx: ctx, r: rd})
 	if err != nil {
 		return "", fmt.Errorf("hash staging: %w", err)
 	}
-	if n != row.TotalSize {
-		return "", fmt.Errorf("hash staging: expected %d bytes, got %d", row.TotalSize, n)
-	}
-	return hex.EncodeToString(sum.Sum(nil)), nil
+	return digest, nil
 }
 
 // ctxReader stops a long read once its context ends.
@@ -2040,43 +2030,13 @@ func (c ctxReader) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-// stagedDigest is an upload's own SHA-256 for its transfer. Known without
-// reading (sealed by the commit, or the running digest of parts that came in
-// order), it is returned at once; otherwise it is computed from the staged
-// bytes beside the driver write, and wait() blocks until it is (task #283: the
-// file's digest then appears a moment after the upload is stored). stop()
-// abandons the computation. Both are safe to call more than once.
-func (h *StagedUpload) stagedDigest(ctx context.Context, row *model.StagedUpload, known string) (wait func() string, stop func()) {
-	if known != "" {
-		return func() string { return known }, func() {}
-	}
-	hctx, cancel := context.WithCancel(ctx)
-	ch := make(chan string, 1)
-	go func() {
-		sum := sha256.New()
-		digest, err := h.hashStaging(hctx, row, sum, sum)
-		if err != nil {
-			if hctx.Err() == nil {
-				slog.Warn("staged upload: digest", slog.String("id", row.ID), slog.String("err", err.Error()))
-			}
-			digest = ""
-		}
-		ch <- digest
-	}()
-	var got string
-	done := false
-	wait = func() string {
-		if !done {
-			got, done = <-ch, true
-		}
-		return got
-	}
-	return wait, func() { cancel(); wait() }
-}
-
 // errUploadGone ends the transfer of an upload whose file was deleted for
 // good while it was queued or moving (dropGoneUpload).
 var errUploadGone = errors.New("staged upload: the file was deleted while it was being stored")
+
+// errUploadCancelled refuses a commit whose upload was cancelled meanwhile
+// (cancelOpen).
+var errUploadCancelled = errors.New("staged upload: cancelled before it became a file")
 
 // nodeGone reports whether the error of loading an upload's node says the
 // row no longer exists.
@@ -2132,6 +2092,10 @@ func (h *StagedUpload) sniffMime(row *model.StagedUpload) string {
 
 // writeStagingErr maps a staging error onto a status code.
 func (h *StagedUpload) writeStagingErr(w http.ResponseWriter, r *http.Request, err error) {
+	// 400 for a part that arrived damaged, as for a short one: send it again.
+	if refuseChecksum(w, r, http.StatusBadRequest, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, staging.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})

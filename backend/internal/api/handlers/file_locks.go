@@ -53,6 +53,10 @@ type FileLocks struct {
 	// Enabled is FILEX_FILE_LOCKS. Off, every route answers 501: a client
 	// then opens files without asking, as with a filex that has no locks.
 	Enabled bool
+	// ReleaseSeconds is how long a client keeps a lock once the file is
+	// closed there (FILEX_FILE_LOCKS_RELEASE_SECONDS). 0 leaves it to the
+	// client.
+	ReleaseSeconds int
 }
 
 // placeOf resolves a wire path (`docs://a/b.txt`) to its storage and clean
@@ -258,12 +262,16 @@ func (h *FileLocks) Take(w http.ResponseWriter, r *http.Request) {
 		h.unavailable(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"token":         token,
 		"lease_seconds": int(filelock.Lease / time.Second),
 		"renew_seconds": int(filelock.RenewEvery / time.Second),
 		"expires_at":    time.UnixMilli(l.LeaseMs).UTC().Format(time.RFC3339),
-	})
+	}
+	if h.ReleaseSeconds > 0 {
+		out["release_seconds"] = h.ReleaseSeconds
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // whatIsThere answers what a lock on rel asks of its taker - to change the

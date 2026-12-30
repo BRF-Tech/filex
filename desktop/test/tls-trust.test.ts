@@ -109,10 +109,10 @@ test('the warning is the admin panel\'s, in both languages', () => {
   assert.equal(TLS_WORDS.label[1], tr.storages.fields.insecureSkipTlsVerify);
 });
 
-test('the engine is started with the switch, in both places that give it an account', () => {
+test('the engine is started with the switch, in each place that gives it an account', () => {
   const sync = readFileSync(path.join(here, '..', 'src', 'sync.ts'), 'utf8');
   const lines = sync.split('\n').filter((l) => l.includes('FILEX_TOKEN:'));
-  assert.equal(lines.length, 2, 'a third place that hands the engine an account has to say the switch too');
+  assert.equal(lines.length, 3, 'a new place that hands the engine an account has to say the switch too');
   for (const l of lines) assert.match(l, /engineTlsEnv\(/);
 });
 

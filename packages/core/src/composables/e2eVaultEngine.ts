@@ -17,6 +17,7 @@
 import type { FileNode } from '../types/FileNode';
 import { markerIsVault, vaultIdOf, type E2eMarker } from '../lib/e2ecrypto';
 import { e2eMimeForExt } from '../lib/e2emime';
+import { conflictCopyName } from '../lib/appSaveAside';
 import { numberedName } from '../lib/e2enamepass';
 import { SaveCancelled, SaveNeedsGesture, SaveTooLarge, pickSaveTarget, type SaveTarget } from '../lib/e2esave';
 import { createZipStream, type ZipEntry } from '../lib/zipstream';
@@ -1235,27 +1236,34 @@ export function createVaultEngine(host: VaultHost, shared: VaultShared) {
    * (`expect`): a file another writer changed meanwhile is not overwritten,
    * and one that is gone is not made again. A write lock lost before the
    * commit saves nothing, and the person is told in the server's words.
+   * `copy`: a changed file is left alone and the save goes beside it, as a
+   * conflict copy (lib/appSaveAside).
    */
-  async function saveForApp(wire: string, bytes: Uint8Array, expect: string | undefined): Promise<VaultAppSaved> {
+  async function saveForApp(wire: string, bytes: Uint8Array, expect: string | undefined, opts: { copy?: boolean } = {}): Promise<VaultAppSaved> {
     const s = sessionOf(wire);
     if (!s) return { ok: false, why: 'locked' };
     touch(wire);
     const rel = relOf(s.root, wire);
     const label = baseName(wire);
     let why = 'failed' as VaultAppRefusal;
+    let to = rel;
     const ok = await change(
       s,
       [label],
       async (ctx) => {
         const n = ctx.tree().get(rel);
         if (!n || n.kind === VAULT_ENTRY_FOLDER) throw new VaultWriteError('not_found', rel);
-        if (!isVersion(n, expect)) throw new VaultWriteError('changed', rel);
-        await ctx.apply({ op: 'write', path: rel, mtime: clock.now(), content: bytes });
+        if (!isVersion(n, expect)) {
+          if (!opts.copy) throw new VaultWriteError('changed', rel);
+          const dir = rel.slice(0, rel.length - label.length);
+          for (let i = 1; ctx.tree().get(to); i++) to = dir + conflictCopyName(label, clock.now(), i);
+        }
+        await ctx.apply({ op: 'write', path: to, mtime: clock.now(), content: bytes });
       },
       { failed: (err) => void (why = refusalOf(s, err)) },
     );
-    const n = ok ? s.state.tree.get(rel) : undefined;
-    if (ok && n) return { ok: true, size: n.size, sig: appSig(n) };
+    const n = ok ? s.state.tree.get(to) : undefined;
+    if (ok && n) return { ok: true, size: n.size, sig: appSig(n), ...(to !== rel ? { copy: wire.slice(0, wire.length - rel.length) + to } : {}) };
     if (why === 'lock_lost') {
       // change() lists it on the strip, which the app's frame covers: said
       // here too, in the server's sentence for why the lock ended.

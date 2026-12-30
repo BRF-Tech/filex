@@ -67,6 +67,11 @@ const props = defineProps<{
    * password slot changes, and "re-key on purpose" is not offered.
    */
   vault?: boolean;
+  /**
+   * #630 - opened because somebody's access was taken away: replacing the
+   * folder key, which is what closes the folder to them, starts out chosen.
+   */
+  suggestKey?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -84,6 +89,7 @@ const rotate = ref(false);
 const ack = ref(false);
 const err = ref<string | null>(null);
 
+const isFile = computed(() => props.subject === 'file');
 watch(
   () => props.open,
   (v) => {
@@ -93,13 +99,12 @@ watch(
     recovery.value = '';
     pw1.value = '';
     pw2.value = '';
-    rotate.value = false;
+    rotate.value = props.suggestKey === true && !props.vault && !isFile.value;
     ack.value = false;
     err.value = null;
   },
 );
 
-const isFile = computed(() => props.subject === 'file');
 /** A re-key is what this change will be. */
 const rekey = computed(() => !isFile.value && !props.vault && (props.needsRekey || rotate.value));
 const title = computed(() =>

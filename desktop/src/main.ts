@@ -74,24 +74,25 @@ import {
   type DefaultHandlerRoute,
 } from './channel.js';
 import { FolderAccess, foldersInUse, unusedBookmarks } from './mas-folders.js';
-import {
-  mount as mountDrive,
-  unmount as unmountDrive,
-  type DrivePlatform,
-  type MountResult,
-} from './drive.js';
+import { Drives, driveId, driveRefusal, freeLetters, type DriveView } from './drive.js';
+import { DriveControlError, RECOVER_ACTIONS, type DriveNotice, type RecoverAction } from './drive-control.js';
+import { openWithProgram, programName } from './other-program.js';
+import { UNLOCK_WORDS } from './unlock-words.js';
+import { HeldDocument, encryptedSource, placeOf, type HeldWhy, type Place, type PlaceDeps, type SendSource } from './filex-place.js';
 import { DragOutCache, createPlaceholders, fulfilDrop, type DragItem, type DragProgress, type PrepareContext, type Prepared } from './drag-cache.js';
 import { dragRemote } from './dragout.js';
 import { startDrag, type Gesture, type Preparation } from './drag-start.js';
 import { exactLocalPath, reallyInside, safeLocalName, serverRelFor } from './local-name.js';
 import { DragFills, throttleReports } from './dragfill.js';
 import { dragKeyOf } from './drag-policy.js';
-import { OpenVaultError } from './open-vault.js';
-import { nobodyBehind, offlineFile, offlineListing, opensAsDocument, type OfflinePair } from './offline.js';
+import { nobodyBehind, offlineFile, offlineListing, offlinePlan, opensAsDocument, pendingFrom, type OfflineAccess, type OfflineOp, type OfflinePair, type OfflinePending } from './offline.js';
 import { dropRoots, watchForDrop } from './dropwatch.js';
 import { remoteDownloadUrl, remoteSearchUrl, searchResults } from './remote-search.js';
 import { log, logPath } from './log.js';
 import { withOwnTexts } from './own-texts.js';
+import {
+  asExplorerLanguage, forgetExplorerLanguage, forgetOtherLanguages, keepExplorerLanguage, keptExplorerLanguage,
+} from './explorer-language.js';
 import { asLanguage, readPackLanguage, type PackLanguage } from './pack-language.js';
 import { DRAG_ERROR_WORDS, bilingual, type Bilingual } from './strings.js';
 import {
@@ -104,7 +105,7 @@ import {
   preferenceAfterStartup,
   type LoginItemReport,
 } from './login-item.js';
-import { DesktopNotifier, opensInWindow, type NotificationRow } from './notifications.js';
+import { DesktopNotifier, driveActions, opensInWindow, type DriveAction, type NotificationRow } from './notifications.js';
 // ⚠⚠ The badge's rule comes from the WEB package, exactly as the click
 // destination (notificationTarget) does (the sentence is the server's):
 // "exact to 99, `99+` above" is a product rule, and a counter written twice is
@@ -216,15 +217,21 @@ import {
   SyncSupervisor,
   addOnDemandPair,
   addPair,
+  allowPair,
+  checkFolder,
   checkWindow,
   cliPath,
   confirmHeld,
   discardHeld,
+  doInPair,
   engineOpensFolders,
   keepMirror,
   readPairs,
   movePair,
+  pendingOfAccount,
   removePair,
+  startEngine,
+  drivesOnThisComputer,
   type Pair,
 } from './sync.js';
 import {
@@ -527,6 +534,10 @@ function wireWebRequest(): void {
   const wr = session.defaultSession.webRequest;
   wr.onBeforeSendHeaders({ urls }, (details, done) => {
     const headers = details.requestHeaders;
+    // Which program it was, for the server's file activity. ⚠ Added here,
+    // after the page's request was made: a page that set it itself would have
+    // every request asked about first (CORS preflight).
+    headers['X-Filex-Client'] = 'desktop';
     if (headers.Authorization || headers.authorization) {
       done({ requestHeaders: headers });
       return;
@@ -880,6 +891,7 @@ function paintTrayTip(): void {
       unreadLabel: unreadBadgeLabel(count),
       syncing: syncBusy(statuses),
       failing: statuses.some((st) => st.signedOut !== true && anyError(st)),
+      drive: driveSays(),
     },
     { paused: trayText('pausedState'), syncing: trayText('syncingState'), failing: trayText('failingState') },
   );
@@ -1025,6 +1037,17 @@ function effectiveLocale(): string {
  *  in a file of their own for a start without the server. */
 const packLanguages = new Map<string, PackLanguage>();
 const packLanguagesFile = (): string => path.join(app.getPath('userData'), 'languages.json');
+/** And the explorer's whole table, a file per account (src/explorer-language.ts). */
+const explorerLanguagesDir = (): string => path.join(app.getPath('userData'), 'explorer-languages');
+
+/** A disk that refuses costs the language of a start without the server, nothing else. */
+function onExplorerLanguages(what: () => void): void {
+  try {
+    what();
+  } catch (e) {
+    log('app', 'the explorer\'s language could not be kept', String((e as Error)?.message ?? e));
+  }
+}
 
 function loadPackLanguages(): void {
   try {
@@ -1036,6 +1059,7 @@ function loadPackLanguages(): void {
   } catch {
     /* none kept yet, or not readable: the next answer of the server writes it */
   }
+  onExplorerLanguages(() => forgetOtherLanguages(explorerLanguagesDir(), state.accounts.map((a) => a.id)));
 }
 
 /** Read the language the app speaks with this account, and draw it if it moved. */
@@ -1054,9 +1078,11 @@ async function syncPackLanguage(acc: Account): Promise<void> {
     }
   };
   const asked = acc.locale ?? '';
-  const lang = await readPackLanguage(read, asked, app.getPreferredSystemLanguages());
+  const answer = await readPackLanguage(read, asked, app.getPreferredSystemLanguages());
   // Removed, or its language changed, while the server was asked.
-  if (!lang || !state.accounts.includes(acc) || (acc.locale ?? '') !== asked) return;
+  if (!answer || !state.accounts.includes(acc) || (acc.locale ?? '') !== asked) return;
+  onExplorerLanguages(() => keepExplorerLanguage(explorerLanguagesDir(), acc, asExplorerLanguage(answer.pack)));
+  const lang = answer.app;
   if (JSON.stringify(packLanguages.get(acc.id)) === JSON.stringify(lang)) return;
   packLanguages.set(acc.id, lang);
   keepPackLanguages();
@@ -1127,6 +1153,7 @@ function applyAccountLocale(acc: Account, lang: string): void {
   saveState(state);
   // The pack of the language before is not this one's.
   packLanguages.delete(acc.id);
+  onExplorerLanguages(() => forgetExplorerLanguage(explorerLanguagesDir(), acc.id));
   void syncPackLanguage(acc);
   if (effectiveLocale() !== uiBefore) {
     refreshTray();
@@ -1163,6 +1190,44 @@ async function syncAccountLocale(opts: { throttleMs?: number } = {}): Promise<vo
   else applyAccountLocale(acc, lang);
 }
 
+/** What the drives are doing, in words for the tray; null for nothing. */
+function driveSays(): string | null {
+  const s = drives?.summary();
+  if (s?.stuck) return trayText('driveStuck', { n: String(s.stuck) });
+  if (s?.uploading) return trayText('driveUploading', { n: String(s.uploading) });
+  return null;
+}
+
+let lastDriveSays: string | null = null;
+
+/** A drive changed: the window, the tray, and whether the computer may sleep. */
+function drivesChanged(): void {
+  mainWindow?.webContents.send('drive:changed');
+  keepAwake();
+  const says = driveSays();
+  if (says === lastDriveSays) return;
+  lastDriveSays = says;
+  refreshTray();
+}
+
+/** While files are being moved the machine does not idle-sleep; the moment none
+ *  is, it may again. See src/power.ts. */
+function keepAwake(): void {
+  sleepGuard?.update(syncBusy(supervisor?.statuses() ?? []) || (drives?.summary().uploading ?? 0) > 0);
+}
+
+/** Opens the window on App settings. */
+function openSettings(): void {
+  route();
+  // ⚠ A window the app started hidden (the login item) is only now loading,
+  // and a message sent before its page listens is lost: the explorer opened
+  // instead of Settings. Sent once it has loaded.
+  const wc = mainWindow?.webContents;
+  if (!wc) return;
+  if (wc.isLoading()) wc.once('did-finish-load', () => wc.send('app:open-settings'));
+  else wc.send('app:open-settings');
+}
+
 /** The tray's own strings. Tiny on purpose: the window has the real catalogue,
  *  and duplicating it into the main process would be two tables to keep in
  *  step. Anything not listed here has no business being in a tray menu. */
@@ -1175,6 +1240,8 @@ const TRAY_STRINGS: Bilingual = {
   pausedState: ['sync paused', 'eşitleme duraklatıldı'],
   syncingState: ['syncing…', 'eşitleniyor…'],
   failingState: ['a folder could not be synced - see App settings', 'bir klasör eşitlenemedi - Uygulama ayarları’na bak'],
+  driveUploading: ['uploading from the drive: {n}', 'sürücüden yükleniyor: {n}'],
+  driveStuck: ['not on the server yet: {n} - see App settings', 'henüz sunucuda değil: {n} - Uygulama ayarları’na bak'],
   updateReady: ['Update {v} ready - installs itself (or now)', '{v} güncellemesi hazır - kendiliğinden kurulur (ya da şimdi)'],
   settings: ['App settings…', 'Uygulama ayarları…'],
   quit: ['Quit filex', "filex'ten çık"],
@@ -1206,6 +1273,7 @@ function refreshTray(): void {
       },
       { type: 'separator' },
       { label: trayText('open'), click: () => route() },
+      ...(lastDriveSays ? [{ label: lastDriveSays, click: openSettings }] : []),
       {
         label: trayText(paused ? 'resume' : 'pause'),
         click: () => void setSyncPaused(!paused).catch((e) => log('sync', 'pause failed', String(e))),
@@ -1216,21 +1284,12 @@ function refreshTray(): void {
       ...(updateState.status === 'ready'
         ? [{
             label: trayText('updateReady', { v: updateState.version ?? '' }),
-            click: () => applyUpdateQuietly(),
+            click: () => void applyUpdateQuietly({ ask: true }),
           }]
         : []),
       {
         label: trayText('settings'),
-        click: () => {
-          route();
-          // ⚠ A window the app started hidden (the login item) is only now
-          // loading, and a message sent before its page listens is lost: the
-          // explorer opened instead of Settings. Sent once it has loaded.
-          const wc = mainWindow?.webContents;
-          if (!wc) return;
-          if (wc.isLoading()) wc.once('did-finish-load', () => wc.send('app:open-settings'));
-          else wc.send('app:open-settings');
-        },
+        click: openSettings,
       },
       { type: 'separator' },
       {
@@ -1275,6 +1334,8 @@ async function completeAuth(state_: string, code: string): Promise<void> {
   // watchers that are missing, so without this the replaced (often revoked)
   // token kept being used until the app restarted.
   if (existed) supervisor?.stop(account.id);
+  // So do its drives, and those that went for want of a sign-in come back.
+  if (existed) void drives?.signedIn(account.id);
   shellWindow?.close();
   const hadWindow = !!mainWindow && !mainWindow.isDestroyed();
   openMainWindow();
@@ -1615,8 +1676,9 @@ function watchForAQuietMoment(): void {
       idleSeconds: powerMonitor.getSystemIdleTime(),
       idleThreshold: IDLE_SECONDS_BEFORE_APPLY,
       syncBusy: syncBusy(supervisor?.statuses() ?? []),
+      driveInUse: drives?.inUse() === true || Date.now() < driveBusyUntil,
     });
-    if (now) applyUpdateQuietly();
+    if (now) void applyUpdateQuietly({ ask: false });
   }, 60_000);
 }
 
@@ -1627,9 +1689,15 @@ function watchForAQuietMoment(): void {
  * replacing the binary under one mid-copy is how a half-written file becomes
  * somebody's only copy. They start again by themselves on the next launch.
  */
-function applyUpdateQuietly(): void {
+async function applyUpdateQuietly(o: { ask: boolean }): Promise<void> {
   if (applying) return;
   applying = true;
+  // The drives' processes are the same binary, and hold what is written on them.
+  if (!(await leaveDrives({ ask: o.ask, wait: true }))) {
+    applying = false;
+    driveBusyUntil = Date.now() + 30 * 60_000;
+    return;
+  }
   if (quietMomentTimer) {
     clearInterval(quietMomentTimer);
     quietMomentTimer = null;
@@ -2366,14 +2434,35 @@ function engineNamePairings(pairId: string): Record<string, string> {
   }
 }
 
+function engineState<T>(dir: string, pairId: string): T | null {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(syncStateDir(), dir, `${pairId}.json`), 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
 /** The account's folders on this computer that can stand in for the server:
- *  those whose first sync has ended (the engine writes its baseline then). */
+ *  those whose first sync has ended (the engine writes its baseline then). A
+ *  Files On-Demand folder has no such end: it shows a storage in a folder of
+ *  its name, and what is not here says so itself.
+ *  ⚠ Not one the server refused last time: access that was withdrawn is not
+ *  given back by the server being away. The files stay where they are. */
 function offlinePairs(accountId: string): OfflinePair[] {
   const acc = state.accounts.find((a) => a.id === accountId);
   if (!acc || acc.signedOut) return [];
   return accountPairs(accountId)
-    .filter((p) => fs.existsSync(path.join(syncStateDir(), 'baseline', `${p.id}.json`)))
-    .map((p) => ({ local: p.local, remote: p.remote, file: p.file, onDemand: p.on_demand, names: engineNamePairings(p.id) }));
+    .filter((p) => p.on_demand || fs.existsSync(path.join(syncStateDir(), 'baseline', `${p.id}.json`)))
+    .map((p) => ({
+      id: p.id,
+      local: p.on_demand ? path.join(p.local, fsSegment(p.remote.slice(0, p.remote.indexOf('://')))) : p.local,
+      remote: p.remote,
+      file: p.file,
+      onDemand: p.on_demand,
+      names: engineNamePairings(p.id),
+      access: engineState<OfflineAccess>('access', p.id) ?? undefined,
+    }))
+    .filter((p) => !p.access?.refused);
 }
 
 /** The sync engine's local copy of a wire path, when it keeps one. Used only
@@ -2709,14 +2798,54 @@ async function askHttpConsent(server: string, parent: BrowserWindow | null): Pro
  * does not say why (EACCES from AppArmor). An answer snapd did not give goes
  * ahead as chosen (src/snap-plugs.ts → syncFolderAdvice).
  */
-async function pickSyncFolder(opts: { title?: string; buttonLabel?: string; defaultPath?: string } = {}): Promise<string | null> {
+async function pickSyncFolder(opts: { title?: string; buttonLabel?: string; defaultPath?: string } = {}): Promise<{ dir: string; notFilex: boolean } | null> {
   const dir = await pickDirectory(opts);
   if (!dir) return null;
   if (!(await snapReaches(dir))) return null;
+  // ⚠ Before it is added: a moved sync folder is copied there first.
+  const may = await maySync(dir);
+  if (!may) return null;
   const advice = await syncFolderAdvice(dir, CURRENT_CHANNEL, process.env);
-  if (!advice) return dir;
+  if (!advice) return { dir, notFilex: may === 'said' };
   await explainRemovableMedia(dir, advice);
   return null;
+}
+
+/**
+ * Whether a folder (or a file) may be synced: not from a filex drive nor an
+ * open vault, where an encrypted folder reads as plain text. What is known to
+ * be filex's never may. Of any other place that may be one (a Samba share of
+ * this computer, one the system does not describe) the person is asked, and
+ * `said` is their word that it is not: the engine keeps it with the pair.
+ */
+async function maySync(target: string, isFile = false): Promise<'yes' | 'said' | null> {
+  const name = path.basename(target) || target;
+  const place = await placeOnThisComputer(target);
+  if (place.at === 'server' || (place.at === 'held' && place.why !== 'loopback' && place.why !== 'unknown')) {
+    await tellUser('error', driveText('syncHereTitle', { name }), driveText('syncHere'));
+    return null;
+  }
+  // The engine has the last word: it is the one that syncs.
+  const check = await checkFolder(target, effectiveLocale(), isFile);
+  if (check.ok) return 'yes';
+  if (!check.canAllow) {
+    await tellUser('error', driveText('syncHereTitle', { name }), check.message);
+    return null;
+  }
+  const answer = await askChoice(
+    {
+      type: 'warning',
+      message: driveText('syncAsk', { name }),
+      detail: driveText('syncAskDetail', { path: target }),
+      buttons: [driveText('syncAskCancel'), driveText('syncAskAllow')],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    },
+    { hook: 'FILEX_TEST_PLACE_CHOICE' },
+  );
+  log('sync', 'a folder that may be on a filex drive', { allowed: answer === 1 });
+  return answer === 1 ? 'said' : null;
 }
 
 /** What connecting `removable-media` allows, then the command, with a button
@@ -2809,12 +2938,13 @@ async function syncRootStart(acc: Account): Promise<string> {
  */
 async function ensureSyncRoot(acc: Account): Promise<string | null> {
   if (acc.syncRoot) return acc.syncRoot;
-  const dir = await pickSyncFolder({
+  const picked = await pickSyncFolder({
     title: syncText('rootTitle'),
     buttonLabel: syncText('rootButton'),
     defaultPath: await syncRootStart(acc),
   });
-  if (!dir) return null;
+  if (!picked) return null;
+  const { dir } = picked;
   acc.syncRoot = dir;
   saveState(state);
   return dir;
@@ -3027,12 +3157,6 @@ const OPEN_WITH_STRINGS: Bilingual = {
     'The document on this computer has not been touched.',
     'Bu bilgisayardaki belgeye dokunulmadı.',
   ],
-  // A document in a vault that `filex vault mount` has open (open-vault.ts).
-  inVaultMessage: ['It is in a vault that is open on this computer.', 'Belge, bu bilgisayarda açık olan bir kasada.'],
-  inVaultDetail: [
-    'To open it, filex would put a copy on your server, and that copy would not be encrypted. Nothing was sent. Open the document in a program on this computer, or open the vault in the filex window.',
-    'filex onu açmak için sunucuna bir kopya koyardı ve bu kopya şifreli olmazdı. Hiçbir şey gönderilmedi. Belgeyi bu bilgisayardaki bir programla aç ya da kasayı filex penceresinde aç.',
-  ],
   bannerScratch: [
     'filex is editing a copy - every save is written back to {file}',
     'filex bir kopya üzerinde çalışıyor - her kayıt {file} dosyasına geri yazılır',
@@ -3091,6 +3215,11 @@ const OPEN_WITH_STRINGS: Bilingual = {
     '{name} was still open when filex last closed. The newer version is next to it, as {kept}.',
     '{name} filex en son kapandığında hâlâ açıktı. Yeni sürümü yanında {kept} olarak duruyor.',
   ],
+  otherTitle: ['The program for documents outside filex', 'filex dışındaki belgelerin programı'],
+  otherChoose: ['Choose', 'Seç'],
+  otherPrograms: ['Programs', 'Programlar'],
+  otherSelfMessage: ['That is filex itself. Choose the program you used before, such as Word or LibreOffice.',
+    'Bu filex\'in kendisi. Daha önce kullandığın programı seç, örneğin Word ya da LibreOffice.'],
   macDefaultTitle: ['Making filex the default', "filex’i varsayılan yapmak"],
   macDefaultBody: [
     'macOS has no way for an app to set itself as the default handler, so this is done in Finder.',
@@ -3200,7 +3329,7 @@ async function sendHeldToVersion(
   let version = first;
   for (let attempt = 1; ; attempt++) {
     try {
-      await sendWorkingCopy(ctx, dir, basename, { path: localPath, version }, { limitBytes: serverUploadLimit(acc.id) });
+      await sendWorkingCopy(ctx, dir, basename, { path: localPath, version }, { limitBytes: serverUploadLimit(acc.id), placeOf: placeOnThisComputer });
       return version;
     } catch (err) {
       if (!(err instanceof SourceChangedError) || attempt >= SEND_ATTEMPTS) throw err;
@@ -3306,16 +3435,49 @@ async function pendingSend(): Promise<{ id: string; names: string[] } | null> {
 }
 
 /** A folder was chosen: walk what was picked. The page gets the shape of it,
- *  without paths; null when it was taken already, or is gone. */
-async function takeSend(id: string): Promise<{ dirs: string[]; count: number; unreadable: string[] } | null> {
+ *  without paths; null when it was taken already, or is gone.
+ *
+ *  ⚠⚠ `encrypted`: the chosen folder encrypts what goes into it. Into any
+ *  other, files that an encrypted folder or a vault holds go only on the
+ *  person's word, and so do files nothing is known of (filex-place.ts).
+ *  `refused` when they said no, or there was no window to ask in. */
+async function takeSend(id: string, encrypted: boolean): Promise<{ dirs: string[]; count: number; unreadable: string[] } | { refused: true } | null> {
   const batch = sendTray.take(id);
   if (!batch) return null;
   const { items, missing } = await describeSend(batch.paths);
   const plan = await planSend(items);
   plan.unreadable.push(...missing.map((p) => path.basename(p)).filter(Boolean));
+  if (!encrypted && !(await mayBeReadable(plan.files.map((f) => f.path)))) return { refused: true };
   sendPlans.set(id, plan);
   log('send', 'sending', { files: plan.files.length, folders: plan.dirs.length, unreadable: plan.unreadable.length });
   return { dirs: plan.dirs, count: plan.files.length, unreadable: plan.unreadable };
+}
+
+/** Whether these files may go where they are not encrypted: the person is
+ *  asked when one comes from an encrypted folder, or may. */
+async function mayBeReadable(files: string[]): Promise<boolean> {
+  const from = await encryptedSource(files, thisComputer());
+  if (!from || (await askSendReadable(path.basename(from.file), from.why))) return true;
+  log('send', 'not sent: it comes from an encrypted folder, or may', { why: from.why });
+  return false;
+}
+
+/** Files of an encrypted folder are about to go where anybody may read them. */
+async function askSendReadable(name: string, why: SendSource): Promise<boolean> {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  const answer = await askChoice(
+    {
+      type: 'warning',
+      message: driveText(`send_${why}`, { name }),
+      detail: driveText('sendDetail'),
+      buttons: [driveText('sendCancel'), driveText('sendAnyway')],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    },
+    { hook: 'FILEX_TEST_SEND_CHOICE', parent: mainWindow },
+  );
+  return answer === 1;
 }
 
 /**
@@ -3465,6 +3627,16 @@ async function openDocuments(paths: string[]): Promise<void> {
       openText('notFileDetail'),
     );
   }
+  // Which of them filex holds already. A synced one opens its server's file.
+  const places = new Map<string, Place>();
+  for (const doc of [...docs]) {
+    const synced = state.accounts.some((a) => resolveSyncTwin(doc, accountPairs(a.id)));
+    const place: Place = synced ? { at: 'here' } : await placeOnThisComputer(doc);
+    places.set(doc, place);
+    // A document filex has no file for on a server goes to the program chosen
+    // for those.
+    if (state.otherProgram?.on && !synced && place.at !== 'server' && handToOtherProgram(doc)) docs.splice(docs.indexOf(doc), 1);
+  }
   if (!docs.length) return;
 
   if (!state.accounts.length) {
@@ -3494,7 +3666,16 @@ async function openDocuments(paths: string[]): Promise<void> {
     // Already open, or being opened: brought forward (openOneDocument), not
     // a second question about which server opens it.
     if (focusIfOpen(doc)) continue;
-    const candidates = candidatesFor(doc, appKinds.servers, accountOrder());
+    // On a filex drive it is the server's own file: no working copy, and the
+    // person joins whoever is editing it.
+    const place = places.get(doc)!;
+    if (place.at === 'held') {
+      openWithError = await tellHeld(doc, place);
+      continue;
+    }
+    const candidates = place.at === 'server'
+      ? candidatesFor(doc, appKinds.servers.filter((s) => place.accountIds.includes(s.accountId)), accountOrder().filter((id) => place.accountIds.includes(id)))
+      : candidatesFor(doc, appKinds.servers, accountOrder());
     if (!candidates.length) {
       const kind = choiceKey(doc);
       nobody.set(kind, [...(nobody.get(kind) ?? []), path.basename(doc)]);
@@ -3504,22 +3685,127 @@ async function openDocuments(paths: string[]): Promise<void> {
     const chosen = await chooseServer(doc, candidates);
     const acc = chosen ? state.accounts.find((a) => a.id === chosen.accountId) : null;
     if (!chosen || !acc) continue;
+    if (place.at === 'server') {
+      openDriveDocument(acc, place.remote, doc, chosen.app);
+      openWithError = null;
+      continue;
+    }
     try {
       await openOneDocument(acc, doc, chosen.app);
       openWithError = null;
     } catch (err) {
+      // A drive that came after the first look.
+      if (err instanceof HeldDocument) {
+        openWithError = await tellHeld(doc, err.place);
+        continue;
+      }
       const msg = String((err as Error)?.message ?? err);
       openWithError = msg;
       log('openwith', 'open failed', { doc, error: msg });
       await tellUser(
         'error',
         openText('openFailedTitle', { name: path.basename(doc) }),
-        err instanceof OpenVaultError ? openText('inVaultMessage') : msg,
-        openText(err instanceof OpenVaultError ? 'inVaultDetail' : 'openFailedDetail'),
+        msg,
+        openText('openFailedDetail'),
       );
     }
   }
   for (const [kind, names] of nobody) await tellNobodyOpens(kind, names);
+}
+
+/** The windows of documents opened from a drive, by account and server path. */
+const driveDocuments = new Map<string, BrowserWindow>();
+
+function openDriveDocument(acc: Account, remote: string, localPath: string, app: string | null): void {
+  const key = `${acc.id}\u0000${remote}`;
+  const open = driveDocuments.get(key);
+  if (open && !open.isDestroyed()) {
+    showWindow(open);
+    focusWindow(open);
+    return;
+  }
+  log('openwith', 'on a filex drive: opens on the server, no copy', { remote });
+  const win = makeDocumentWindow(acc, editRouteUrl(acc, remote, app), path.basename(localPath), 'editor');
+  driveDocuments.set(key, win);
+  win.on('closed', () => {
+    if (driveDocuments.get(key) === win) driveDocuments.delete(key);
+  });
+}
+
+/** What a document of this computer lies on (src/filex-place.ts). */
+function placeOnThisComputer(doc: string): Promise<Place> {
+  return placeOf(doc, thisComputer());
+}
+
+function thisComputer(): PlaceDeps {
+  const said = (file: string, args: string[]) => new Promise<string>((resolve, reject) => {
+    execFile(file, args, { windowsHide: true, timeout: 10_000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => (err ? reject(err) : resolve(String(out))));
+  });
+  const system = (exe: string) => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', exe);
+  return {
+    platform: process.platform,
+    accounts: () => state.accounts,
+    ownDrive: async (file) => (await drives?.resolve(file)) ?? null,
+    status: drivesOnThisComputer,
+    storages: async (id) => {
+      const acc = state.accounts.find((a) => a.id === id && !a.signedOut);
+      return acc ? listStorages(remoteCtx(acc)) : [];
+    },
+    realpath: (file) => fs.promises.realpath(file),
+    mounts: () => (process.platform === 'linux' ? fs.promises.readFile('/proc/self/mountinfo', 'utf8') : said('/sbin/mount', [])),
+    fsType: async (file) => (await fs.promises.statfs(file)).type,
+    volume: (root) => said(system('fsutil.exe'), ['fsinfo', 'volumeinfo', root]),
+    mapping: (letter) => said(system('net.exe'), ['use', letter]),
+    log: (step, detail) => log('openwith', step, detail),
+  };
+}
+
+/** Says why a document was not opened, and what to do. Answers it. */
+async function tellHeld(doc: string, place: Exclude<Place, { at: 'here' }>): Promise<string> {
+  const why: HeldWhy = place.at === 'held' ? place.why : 'silent';
+  const name = path.basename(doc);
+  const said = driveText(`held_${why}`, { name, server: place.at === 'held' ? place.where : '' });
+  await tellUser('error', driveText('heldTitle', { name }), said, driveText('heldDetail'));
+  return said;
+}
+
+/** Hands a document to the program chosen for those outside filex
+ *  (src/other-program.ts). False: it did not start, and filex opens it. */
+function handToOtherProgram(doc: string): boolean {
+  const cmd = openWithProgram(state.otherProgram?.program ?? '', doc, {
+    platform: process.platform,
+    exe: process.execPath,
+    desktopEntry: LINUX_DESKTOP_ENTRY,
+  });
+  if (!cmd || (path.isAbsolute(cmd.file) && !fs.existsSync(cmd.file))) return false;
+  try {
+    const child = spawn(cmd.file, cmd.args, { detached: true, stdio: 'ignore' });
+    child.on('error', (err) => {
+      log('openwith', 'the other program did not start', { error: err.message });
+      void tellUser('error', openText('openFailedTitle', { name: path.basename(doc) }), err.message, openText('openFailedDetail'));
+    });
+    child.unref();
+    return true;
+  } catch (err) {
+    log('openwith', 'the other program did not start', { error: String((err as Error)?.message ?? err) });
+    return false;
+  }
+}
+
+/** Settings → the program for documents outside filex. */
+async function pickOtherProgram(parent: BrowserWindow | null): Promise<string | null> {
+  const preset = process.env.FILEX_NO_BROWSER === '1' ? process.env.FILEX_TEST_PICK_PROGRAM : undefined;
+  if (preset !== undefined) return preset || null;
+  const opts: Electron.OpenDialogOptions = {
+    title: openText('otherTitle'),
+    buttonLabel: openText('otherChoose'),
+    properties: ['openFile'],
+    ...(process.platform === 'win32'
+      ? { defaultPath: process.env.ProgramFiles, filters: [{ name: openText('otherPrograms'), extensions: ['exe'] }] }
+      : { defaultPath: IS_MAC ? '/Applications' : '/usr/bin' }),
+  };
+  const r = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
+  return r.canceled ? null : (r.filePaths[0] ?? null);
 }
 
 /** How fresh what the servers open must be at a double-click. */
@@ -4542,7 +4828,7 @@ async function uploadWorkingCopy(
   const storage = live.record.storage;
   const dir = scratchRemoteDir(storage);
   const basename = scratchBasename(live.record.localPath, newSessionId());
-  await sendWorkingCopy(ctx, dir, basename, { path: live.record.localPath, version }, { limitBytes: serverUploadLimit(acc.id) });
+  await sendWorkingCopy(ctx, dir, basename, { path: live.record.localPath, version }, { limitBytes: serverUploadLimit(acc.id), placeOf: placeOnThisComputer });
   const seen = await statRemote(ctx, dir, basename);
   const remote = scratchRemotePath(storage, basename);
   // On the record at once: a crash now must not leave a copy nothing knows of.
@@ -4695,15 +4981,16 @@ async function askNatively(live: LiveOpenWith, o: OutsidePending): Promise<void>
     if (live.page.speaks) sendOutside(live);
     return;
   }
-  // An unattended run cannot answer a dialog: the question stays open and
-  // nothing is written over anything (the log says so).
-  if (process.env.FILEX_NO_BROWSER === '1') {
+  // An unattended run cannot answer a dialog: unless it brought its answer
+  // (askChoice), the question stays open and nothing is written over anything
+  // (the log says so).
+  if (process.env.FILEX_NO_BROWSER === '1' && !process.env.FILEX_TEST_OUTSIDE_CHOICE) {
     log('openwith', 'outside change: question left open (no dialogs in this run)', { seq: o.seq });
     return;
   }
   const name = path.basename(live.record.localPath);
-  const res = await dialog
-    .showMessageBox(live.window, {
+  const res = await askChoice(
+    {
       type: 'question',
       title: openText('outsideTitle', { name }),
       message: openText('outsideMessage', { name }),
@@ -4712,11 +4999,12 @@ async function askNatively(live: LiveOpenWith, o: OutsidePending): Promise<void>
       defaultId: 2,
       cancelId: 2,
       noLink: true,
-    })
-    .catch(() => null);
+    },
+    { hook: 'FILEX_TEST_OUTSIDE_CHOICE', parent: live.window },
+  ).catch(() => null);
   o.asking = false;
-  if (!res) return;
-  const choice = (['theirs', 'mine', 'both'] as const)[res.response] ?? 'both';
+  if (res === null) return;
+  const choice = (['theirs', 'mine', 'both'] as const)[res] ?? 'both';
   await queueOutside(live, () => applyOutsideAnswer(live, o.seq, choice, { reloadWindow: true }));
 }
 
@@ -5245,7 +5533,7 @@ async function registerAppKinds(): Promise<void> {
 
 /** Runs a command, never throwing: its exit code and what it said. */
 async function runQuiet(file: string, args: string[]): Promise<{ code: number; out: string }> {
-  const r = await runMountHelper(file, args, '');
+  const r = await runSystemHelper(file, args, '');
   return { code: r.code, out: (r.stderr || r.stdout).trim() };
 }
 
@@ -5257,7 +5545,7 @@ async function runQuiet(file: string, args: string[]): Promise<{ code: number; o
  */
 async function registerWindowsKinds(kinds: string[], prev: RegisteredKinds | null): Promise<RegisteredKinds> {
   const exeName = path.basename(process.execPath);
-  const q = await runMountHelper('reg.exe', ['query', `HKCU\\Software\\Classes\\Applications\\${exeName}\\SupportedTypes`], '');
+  const q = await runSystemHelper('reg.exe', ['query', `HKCU\\Software\\Classes\\Applications\\${exeName}\\SupportedTypes`], '');
   const there = q.code === 0 ? registeredWindowsKinds(regQueryValueNames(q.stdout), OFFICE_EXTENSIONS) : [];
   const drop = [...new Set([...(prev?.route === 'windows' ? prev.kinds : []), ...there])].filter((k) => !kinds.includes(k));
   // Already what the registry holds (the start's re-assert, most of the
@@ -5377,6 +5665,14 @@ async function makeFilexTheDefault(): Promise<{ route: string; ok: boolean; deta
   }
   if (route === 'xdg') {
     const types = OFFICE_EXTENSIONS.map((e) => OFFICE_MIME_TYPES[e]).filter(Boolean) as string[];
+    // Who opened them until now: offered for the documents outside filex.
+    const before = await new Promise<string>((resolve) => {
+      execFile('xdg-mime', ['query', 'default', types[0]!], (err, out) => resolve(err ? '' : String(out).trim()));
+    });
+    if (before && before !== LINUX_DESKTOP_ENTRY && !state.otherProgram) {
+      state.otherProgram = { program: before, on: false };
+      saveState(state);
+    }
     const detail = await new Promise<string>((resolve) => {
       execFile('xdg-mime', ['default', LINUX_DESKTOP_ENTRY, ...types], (err, _out, stderr) => {
         resolve(err ? (stderr || err.message).trim() : '');
@@ -5415,18 +5711,19 @@ function openWithPublicState() {
       page: { ...l.page },
     })),
     lastError: openWithError,
+    // The program documents outside filex are handed to, named. A Linux
+    // sandbox starts no program of the system's.
+    other: CURRENT_CHANNEL === 'snap' || CURRENT_CHANNEL === 'flatpak' ? null : { on: state.otherProgram?.on === true, name: programName(state.otherProgram?.program ?? '', process.platform) },
     // The kinds the apps on the servers open (app-kinds.ts).
     apps: appKindsPublicState(),
   };
 }
 
 /**
- * Runs an OS mount helper for src/drive.ts: writes `input` (a JSON payload or a
- * credential — never a command line) to the child's stdin and captures both
- * streams.
+ * Runs one of the system's own programs, with `input` on its stdin, and
+ * captures both streams.
  *
- * ⚠ `windowsHide` so a mount never flashes a console window, and the token is
- * written to stdin and nowhere else. On Windows each helper is resolved to its
+ * ⚠ `windowsHide` so no console window flashes. On Windows each helper is resolved to its
  * real system path rather than trusting PATH — but note powershell.exe does NOT
  * live in System32 itself (it is under System32\WindowsPowerShell\v1.0), so a
  * blanket "join System32" resolves it to a path that does not exist (ENOENT).
@@ -5440,7 +5737,7 @@ function windowsHelperPath(file: string): string {
   return file;
 }
 
-function runMountHelper(
+function runSystemHelper(
   file: string,
   args: string[],
   input: string,
@@ -5466,6 +5763,335 @@ function runMountHelper(
     if (input) child.stdin.write(input);
     child.stdin.end();
   });
+}
+
+// ─────────────────────────── drives ───────────────────────────
+//
+// "Mount as a drive": the processes are src/drive.ts, what they say arrives
+// here and becomes a notification, a line in Settings, or the window that asks
+// for a password.
+//
+// ⚠⚠ A program that opens a file in a locked folder is refused at once: a file
+// system call that waited for a password would freeze Explorer and the program.
+// The question comes beside it, as a notification.
+
+let drives: Drives | null = null;
+/** After an update found a document open on a drive: not again before this. */
+let driveBusyUntil = 0;
+/** A quit is on its way, and waits for the drives. */
+let quitWaits = false;
+
+const DRIVE_STRINGS: Bilingual = {
+  title: ['filex drive', 'filex sürücüsü'],
+  locked: ['Encrypted folder', 'Şifreli klasör'],
+  unlock: ['Enter the password', 'Parolayı gir'],
+  edit_together: ['Edit together', 'Birlikte düzenle'],
+  open_new: ['Open the new version', 'Yeni sürümü aç'],
+  open_in_filex: ['Open in filex', 'filex\'te aç'],
+  recover: ['Decide in App settings', 'Uygulama ayarlarında karar ver'],
+  discardAsk: ['Delete what was written in {name}?', '{name} dosyasına yazılanlar silinsin mi?'],
+  discardDetail: ['It is on this computer and not on the server. It cannot be brought back.', 'Bu bilgisayarda duruyor, sunucuda değil. Geri getirilemez.'],
+  discardGo: ['Delete', 'Sil'],
+  readableAsk: ['{name} will be readable on this computer', '{name} bu bilgisayarda okunabilir olacak'],
+  readableDetail: ['It belongs to an end-to-end encrypted folder. The saved copy is not encrypted.', 'Uçtan uca şifreli bir klasöre ait. Kaydedilen kopya şifreli olmaz.'],
+  readableGo: ['Save it readable', 'Okunabilir kaydet'],
+  recoverFailed: ['Nothing was done with {name}', '{name} ile ilgili bir şey yapılmadı'],
+  recover_changed: ['The server has another version of the file by now, and it was not replaced. Upload this one as a copy, or save it on this computer.',
+    'Sunucuda dosyanın artık başka bir sürümü var ve üzerine yazılmadı. Bunu kopya olarak yükle ya da bu bilgisayara kaydet.'],
+  recover_editing: ['Somebody is editing the file. Try again when they are done, or upload this one as a copy.',
+    'Dosyayı şu anda biri düzenliyor. İşi bitince yeniden dene ya da bunu kopya olarak yükle.'],
+  recover_exists: ['There is a file of that name in the folder already, and it was not replaced. Choose another folder.',
+    'Klasörde bu adda bir dosya zaten var ve üzerine yazılmadı. Başka bir klasör seç.'],
+  recoverNothing: ['Nothing was done', 'Bir şey yapılmadı'],
+  recover_none: ['The file is not waiting any more. It has reached the server, or somebody has decided about it already.',
+    'Dosya artık beklemiyor. Sunucuya ulaştı ya da hakkında zaten karar verildi.'],
+  recover_unfinished: ['The program had not saved it: it may be incomplete. Upload it as a copy, or save it on this computer.',
+    'Program kaydetmemişti: eksik olabilir. Kopya olarak yükle ya da bu bilgisayara kaydet.'],
+  recover_account: ['It belongs to another account or server.', 'Başka bir hesaba ya da sunucuya ait.'],
+  recover_unreadable: ['It was not saved yet when filex stopped, and cannot be read again.', 'filex durduğunda henüz kaydedilmemişti, yeniden okunamıyor.'],
+  recover_busy: ['Another window is doing something with the file.', 'Başka bir pencere bu dosyayla ilgileniyor.'],
+  stoppedTitle: ['A filex drive was detached', 'Bir filex sürücüsü ayrıldı'],
+  stoppedBody: ['{where} stopped working. Attach it again in App settings.', '{where} çalışmayı bıraktı. Uygulama ayarlarından yeniden bağla.'],
+  ok: ['OK', 'Tamam'],
+  lockBusy: ['{folder} is not locked: a document in it is open for writing. Close it and try again.',
+    '{folder} kilitlenmedi: içindeki bir belge yazmak için açık. Belgeyi kapatıp yeniden dene.'],
+  lockFailed: ['{folder} could not be locked.', '{folder} kilitlenemedi.'],
+  heldTitle: ['{name} was not opened', '{name} açılmadı'],
+  held_silent: ['It is on a filex drive, and the drive did not say which file on the server it is.',
+    'Bu belge bir filex sürücüsünde ve sürücü, bunun sunucudaki hangi dosya olduğunu söylemedi.'],
+  held_account: ['It is on a drive of {server}, and this app is not connected to that server. Add the account here, then open it again.',
+    'Bu belge {server} sunucusunun sürücüsünde ve bu uygulama o sunucuya bağlı değil. Hesabı buraya ekle, sonra yeniden aç.'],
+  held_older: ['It is on a drive that an older version of filex attached. Detach that drive, attach it again with this version, and open the document from there.',
+    'Bu belge, filex\'in eski bir sürümünün bağladığı bir sürücüde. O sürücüyü ayır, bu sürümle yeniden bağla ve belgeyi oradan aç.'],
+  held_vault: ['It is in a vault that filex opened on this computer. Open it in the filex window, or with another program of this computer.',
+    'Bu belge, filex\'in bu bilgisayarda açtığı bir kasada. Belgeyi filex penceresinde ya da bu bilgisayardaki başka bir programla aç.'],
+  held_loopback: ['It is on a drive that a program of this computer serves, as filex does with an open vault. Open it in the filex window, or with another program of this computer.',
+    'Bu belge, bu bilgisayardaki bir programın sunduğu bir sürücüde; filex açık bir kasayı böyle gösterir. Belgeyi filex penceresinde ya da bu bilgisayardaki başka bir programla aç.'],
+  held_unknown: ['The system does not say what kind of drive it is on, so it may be a filex drive. Copy it to a folder of this computer if it is not from filex.',
+    'Sistem, belgenin nasıl bir sürücüde olduğunu söylemiyor; bir filex sürücüsü olabilir. filex\'ten gelmiyorsa onu bu bilgisayardaki bir klasöre kopyala.'],
+  send_encrypted: ['{name} comes from an encrypted folder. Where you are sending it, it will be stored so that everybody who can open that folder can read it.',
+    '{name} şifreli bir klasörden geliyor, gönderdiğin yerde o klasörü açabilen herkesin okuyabileceği şekilde duracak.'],
+  send_served: ['{name} is on a drive that a program of this computer serves, as filex does with an open vault. Where you are sending it, it will be stored so that everybody who can open that folder can read it.',
+    '{name}, bu bilgisayardaki bir programın sunduğu bir sürücüde; filex açık bir kasayı böyle gösterir. Gönderdiğin yerde o klasörü açabilen herkesin okuyabileceği şekilde duracak.'],
+  send_unknown: ['filex could not find out whether {name} comes from an encrypted folder. Where you are sending it, it will be stored so that everybody who can open that folder can read it.',
+    'filex, {name} dosyasının şifreli bir klasörden gelip gelmediğini öğrenemedi. Gönderdiğin yerde o klasörü açabilen herkesin okuyabileceği şekilde duracak.'],
+  sendDetail: ['To keep it encrypted, cancel and choose an encrypted folder you have opened.',
+    'Şifreli kalması için vazgeç ve açtığın şifreli bir klasörü seç.'],
+  sendCancel: ['Cancel', 'Vazgeç'],
+  sendAnyway: ['Send anyway', 'Yine de gönder'],
+  syncHereTitle: ['{name} cannot be synced', '{name} eşitlenemez'],
+  syncHere: ['It is on a filex drive or in an open vault. An encrypted folder reads as plain text there, and syncing would put that on the server. Choose a folder of this computer.',
+    'Bu klasör bir filex sürücüsünde ya da açık bir kasada. Şifreli klasörler orada düz okunur ve eşitleme bunu sunucuya koyardı. Bu bilgisayardaki bir klasörü seç.'],
+  syncAsk: ['Is {name} on a filex drive or in an open vault?', '{name} bir filex sürücüsünde ya da açık bir kasada mı?'],
+  syncAskDetail: ['{path} is served by a program of this computer, or the system does not say what it is. filex shows an open vault this way too. An encrypted folder reads as plain text there, and syncing would put that on the server.\n\nSync it only if you know that it is neither, for example a Samba share of your own. You are asked again if the folder or the drive changes.',
+    '{path} bu bilgisayardaki bir programca sunuluyor ya da sistem onun ne olduğunu söylemiyor. filex açık bir kasayı da böyle gösterir. Şifreli klasörler orada düz okunur ve eşitleme bunu sunucuya koyardı.\n\nYalnız ikisi de olmadığını biliyorsan eşitle, örneğin kendi Samba paylaşımınsa. Klasör ya da sürücü değişirse yeniden sorulur.'],
+  syncAskCancel: ['Cancel', 'Vazgeç'],
+  syncAskAllow: ['It is neither, sync it', 'İkisi de değil, eşitle'],
+  heldDetail: ['No copy of it was sent to a server: what an encrypted folder holds would be readable there.',
+    'Hiçbir sunucuya kopyası gönderilmedi: şifreli bir klasörün içeriği orada okunabilir olurdu.'],
+  quitBusy: ['A document on the filex drive is still open for writing.', 'filex sürücüsündeki bir belge hâlâ yazmak için açık.'],
+  quitDetail: ['What a program has not saved yet cannot be saved on the drive once it is detached:\n\n{files}',
+    'Bir programın henüz kaydetmediği değişiklikler, sürücü ayrıldıktan sonra oraya kaydedilemez:\n\n{files}'],
+  quitStay: ['Keep the drive', 'Sürücü kalsın'],
+  quitDetach: ['Detach anyway', 'Yine de ayır'],
+  quitLeave: ['Quit anyway', 'Yine de çık'],
+};
+
+function driveText(key: string, vars: Record<string, string> = {}): string {
+  return bilingual('drivenote', DRIVE_STRINGS, key, spoken(), vars);
+}
+
+function startDrives(): void {
+  drives = new Drives({
+    start: (accountId, args) => {
+      const acc = state.accounts.find((a) => a.id === accountId);
+      return acc ? startEngine(acc, args) : null;
+    },
+    onWanted: (wanted) => {
+      state.drives = wanted;
+      saveState(state);
+    },
+    onChange: drivesChanged,
+    signedIn: (accountId) => state.accounts.some((a) => a.id === accountId && !a.signedOut),
+    onSignedOut: (accountId) => markSignedOut(accountId, 'the drive was refused (HTTP 401)'),
+    onNotice: (drive, n) => showDriveNotice(drive, n),
+    onStopped: (drive) => {
+      if (state.notifications !== false) openWithNotify(driveText('stoppedTitle'), driveText('stoppedBody', { where: drive.where }));
+    },
+    log: (step, detail) => log('drive', step, detail),
+  });
+  if (driveRefusal(CURRENT_CHANNEL)) return;
+  drives.restore((state.drives ?? []).filter((d) => state.accounts.some((a) => a.id === d.accountId)));
+}
+
+/** A drive has no window to say that its account was signed out: every program
+ *  would only find its files refused. The bell asks for the account on screen
+ *  and sync for those with folders; this is for the rest. */
+async function checkDriveSignIns(): Promise<void> {
+  const ids = new Set((drives?.list() ?? []).filter((d) => d.phase === 'attached').map((d) => d.accountId));
+  for (const acc of state.accounts.filter((a) => ids.has(a.id) && !a.signedOut)) {
+    const token = acc.token;
+    try {
+      const res = await net.fetch(serverUrl(acc.serverUrl, '/api/auth/me').toString(), {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000),
+      });
+      // ⚠ Of this token, and not of the one a sign-in brought meanwhile.
+      if (res.status === 401 && acc.token === token) markSignedOut(acc.id, 'its drive is refused (HTTP 401)');
+    } catch {
+      /* no network: nothing was refused */
+    }
+  }
+}
+
+/** The letters a drive can take (Windows). ⚠ A letter whose drive does not
+ *  answer is somebody's: a network drive that is away takes its time. */
+async function driveLetters(): Promise<string[]> {
+  if (process.platform !== 'win32') return [];
+  const taken = new Set<string>();
+  await Promise.all(
+    freeLetters(() => false).map(async (l) => {
+      const root = `${l}\\`;
+      const there = fs.promises.stat(root).then(() => true, (e: NodeJS.ErrnoException) => e.code !== 'ENOENT');
+      if (await Promise.race([there, new Promise<boolean>((r) => setTimeout(() => r(true), 1500))])) taken.add(root);
+    }),
+  );
+  return freeLetters((root) => taken.has(root));
+}
+
+/** What the person chose for a file that is not on the server. Every refusal is
+ *  said, and leaves the file where it is. */
+async function recoverFromDrive(id: string, item: string, action: RecoverAction, parent: BrowserWindow | null): Promise<void> {
+  if (!drives) return;
+  const shown = drives.get(id)?.left.find((l) => l.id === item);
+  const refused = (name: string, code: string, message = '') => {
+    const key = `recover_${code}`;
+    return askChoice(
+      { type: 'info', message: name ? driveText('recoverFailed', { name }) : driveText('recoverNothing'),
+        detail: key in DRIVE_STRINGS ? driveText(key) : message, buttons: [driveText('ok')] },
+      { hook: 'FILEX_TEST_DRIVE_CHOICE', parent },
+    );
+  };
+  // ⚠ The window may show a moment ago. Whoever pressed a button is told.
+  const left = await drives.leftFile(id, item);
+  const name = left?.name || left?.folder || shown?.name || shown?.folder || '';
+  if (!left || !left.actions.includes(action)) {
+    await refused(name, left?.problem || 'none');
+    return;
+  }
+  let to: { file: string; readable: boolean } | null = null;
+  if (action === 'discard') {
+    const go = await askChoice(
+      { type: 'warning', message: driveText('discardAsk', { name }), detail: driveText('discardDetail'),
+        buttons: [driveText('sendCancel'), driveText('discardGo')], defaultId: 0, cancelId: 0, noLink: true },
+      { hook: 'FILEX_TEST_DRIVE_CHOICE', parent },
+    );
+    if (go !== 1) return;
+  }
+  if (action === 'save') {
+    if (left.folder) {
+      const go = await askChoice(
+        { type: 'warning', message: driveText('readableAsk', { name }), detail: driveText('readableDetail'),
+          buttons: [driveText('sendCancel'), driveText('readableGo')], defaultId: 0, cancelId: 0, noLink: true },
+        { hook: 'FILEX_TEST_DRIVE_CHOICE', parent },
+      );
+      if (go !== 1) return;
+    }
+    const dir = await pickDirectory();
+    if (!dir) return;
+    to = { file: dir, readable: left.folder !== '' };
+  }
+  try {
+    await drives.recover(id, item, action, to);
+  } catch (err) {
+    const code = err instanceof DriveControlError ? err.code : 'failed';
+    if (code === 'locked' && left.folder) {
+      openUnlockWindow(id, left.folder);
+      return;
+    }
+    await refused(name, code, String((err as Error)?.message ?? err));
+  }
+}
+
+/** A drive's sentence as a notification. Settings shows it either way, for a
+ *  system that draws none and for a person who switched them off. */
+function showDriveNotice(drive: DriveView, n: DriveNotice): void {
+  if (state.notifications === false || !Notification.isSupported()) return;
+  const actions = driveActions(n);
+  try {
+    const toast = new Notification({
+      title: driveText(actions[0] === 'unlock' ? 'locked' : 'title'),
+      body: n.text,
+      // Where the system draws no buttons, the press on the text is the first.
+      actions: actions.map((a) => ({ type: 'button' as const, text: driveText(a) })),
+    });
+    const run = (a: DriveAction | undefined) => (a ? runDriveAction(drive, n, a) : openMainWindow());
+    toast.on('click', () => run(actions[0]));
+    toast.on('action', (e) => run(actions[e.actionIndex]));
+    toast.show();
+  } catch (err) {
+    log('drive', 'no notification', String((err as Error)?.message ?? err));
+  }
+}
+
+function runDriveAction(drive: DriveView, n: DriveNotice, action: DriveAction): void {
+  if (action === 'unlock') {
+    openUnlockWindow(drive.id, n.folder);
+    return;
+  }
+  if (action === 'recover') {
+    openSettings();
+    return;
+  }
+  void openFromDrive(n.file);
+}
+
+/** A notice's file, in its window on the server. */
+async function openFromDrive(file: string): Promise<void> {
+  try {
+    const at = await drives?.resolve(file);
+    const acc = at && state.accounts.find((a) => a.id === at.accountId);
+    if (acc) openDriveDocument(acc, at.remote, file, null);
+  } catch (err) {
+    log('drive', 'not opened', String((err as Error)?.message ?? err));
+    openMainWindow();
+  }
+}
+
+/** The windows that ask for a password, one per folder of a drive. */
+const unlockWindows: { window: BrowserWindow; drive: string; folder: string }[] = [];
+
+function openUnlockWindow(drive: string, folder: string): void {
+  const open = unlockWindows.find((w) => w.drive === drive && w.folder === folder);
+  if (open) {
+    showWindow(open.window);
+    focusWindow(open.window);
+    return;
+  }
+  const win = new BrowserWindow({
+    width: 460,
+    height: 440,
+    title: bilingual('unlock', UNLOCK_WORDS, 'title', spoken()),
+    icon: ICON_PATH,
+    autoHideMenuBar: true,
+    show: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    backgroundColor: windowGround(),
+    webPreferences: { preload: preload('preload-unlock.cjs'), contextIsolation: true, sandbox: true },
+  });
+  const one = { window: win, drive, folder };
+  unlockWindows.push(one);
+  win.on('closed', () => unlockWindows.splice(unlockWindows.indexOf(one), 1));
+  win.on('page-title-updated', (e) => e.preventDefault());
+  // One page and nowhere to go from it.
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.once('ready-to-show', () => {
+    showWindow(win);
+    focusWindow(win);
+  });
+  void win.loadURL('app://shell/unlock.html');
+}
+
+/** Documents are open for writing on a drive that is to go: go anyway? */
+async function askDriveBusy(paths: string[], why: 'detach' | 'quit', parent?: BrowserWindow | null): Promise<boolean> {
+  const answer = await askChoice(
+    {
+      type: 'warning',
+      message: driveText('quitBusy'),
+      detail: driveText('quitDetail', { files: paths.join('\n') }),
+      buttons: [driveText('quitStay'), driveText(why === 'quit' ? 'quitLeave' : 'quitDetach')],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    },
+    { hook: 'FILEX_TEST_DRIVE_CHOICE', parent },
+  );
+  return answer === 1;
+}
+
+/** How long quitting waits for the drives to upload. A drive whose input
+ *  closed goes on uploading by itself and takes itself off after that. */
+const DRIVES_QUIT_MS = 20_000;
+
+/** Takes the drives off before the app ends; they come back with it. False:
+ *  a document is open on one, and the app is to stay. */
+async function leaveDrives(o: { ask: boolean; wait?: boolean }): Promise<boolean> {
+  if (!drives?.up()) return true;
+  const all = drives;
+  const off = (force: boolean): Promise<string[]> => {
+    const closing = all.closeAll({ force });
+    return o.wait ? closing : Promise.race([closing, new Promise<string[]>((r) => setTimeout(() => r([]), DRIVES_QUIT_MS))]);
+  };
+  const busy = await off(false);
+  if (busy.length) {
+    if (!o.ask || !(await askDriveBusy(busy, 'quit'))) return false;
+    await off(true);
+  }
+  drives = null;
+  return true;
 }
 
 function wireIpc(): void {
@@ -5541,11 +6167,14 @@ function wireIpc(): void {
     // forgotten here: a few seconds at most, and the account goes whatever
     // the server answers (browser-auth.ts revokeToken).
     const acc = state.accounts.find((a) => a.id === id);
+    // Its drives first: what is still on its way up needs the key.
+    await drives?.forget(id);
     if (acc?.token) await revokeToken(acc.serverUrl, acc.token);
     removeAccount(state, id);
     saveState(state);
     // Its server's words go with it.
     if (packLanguages.delete(id)) keepPackLanguages();
+    onExplorerLanguages(() => forgetExplorerLanguage(explorerLanguagesDir(), id));
     accountsChanged();
     // The copies of its files made for dragging go with it (drag-cache.ts).
     if (dragPrepare?.accountId === id) stopPreparing();
@@ -5651,7 +6280,8 @@ function wireIpc(): void {
   });
 
   // Settings → "Restart now", the one thing that empties Chromium's answers.
-  ipcMain.handle('app:restart', () => {
+  ipcMain.handle('app:restart', async () => {
+    if (!(await leaveDrives({ ask: true }))) return;
     quitting = true;
     app.relaunch();
     app.quit();
@@ -5694,6 +6324,7 @@ function wireIpc(): void {
     if (!acc) throw new Error('unknown account');
     const url = serverUrl(acc.serverUrl, '/api/files/manager');
     url.searchParams.set('action', 'index');
+    const wasAway = unreachable.has(acc.id);
     // A server that takes the connection and never answers is away too.
     unreachable.add(acc.id);
     const res = await net.fetch(url.toString(), {
@@ -5707,6 +6338,8 @@ function wireIpc(): void {
     // Reconnect instead.
     if (res.status === 401) markSignedOut(acc.id, 'the file listing was refused (HTTP 401)');
     if (!res.ok) throw new Error(`server said ${res.status}`);
+    // Back: the language, and the words kept for the next time it is away.
+    if (wasAway) void syncAccountLocale();
     const body = (await res.json()) as { storages?: string[] };
     const names = body.storages ?? [];
     if (names.join('\n') !== (acc.storages ?? []).join('\n')) {
@@ -5720,6 +6353,11 @@ function wireIpc(): void {
   //
   // What the window opens on: the storages as last listed, when there is
   // something of this account on this computer; null when there is nothing.
+  // The explorer's own words for a start without the server.
+  ipcMain.handle('account:keptLanguage', (_e, accountId: string) => {
+    const acc = state.accounts.find((a) => a.id === accountId);
+    return acc ? keptExplorerLanguage(explorerLanguagesDir(), acc) : null;
+  });
   ipcMain.handle('offline:storages', async (_e, accountId: string) => {
     const acc = state.accounts.find((a) => a.id === accountId);
     // A refusal, or an error of the server itself, is said as it is.
@@ -5744,6 +6382,62 @@ function wireIpc(): void {
     const why = process.env.FILEX_TEST_NO_OPEN ? '' : await shell.openPath(found.local);
     log('offline', why ? 'no program opened the file' : 'opened with the system\'s program', { path: found.local, why });
     return why ? 'failed' : 'opened';
+  });
+
+  // One change in a kept folder, carried out by the engine and sent by it when
+  // the server is back. `local`: what is added, a path the preload read from
+  // the dropped file itself.
+  ipcMain.handle('offline:do', async (e, accountId: string, asked: OfflineOp, local?: string) => {
+    fromMain(e);
+    const acc = state.accounts.find((a) => a.id === String(accountId));
+    if (!acc || acc.signedOut) return { ok: false, code: 'signed_out' };
+    const op = { ...asked } as OfflineOp;
+    if ('path' in op) op.path = normRemote(String(op.path));
+    if ('to' in op) op.to = normRemote(String(op.to));
+    const plan = offlinePlan(offlinePairs(acc.id), op, typeof local === 'string' ? local : undefined);
+    if ('code' in plan) return { ok: false, code: plan.code };
+    const done = await doInPair(plan.pair.id, plan.op).catch((err) => ({ ok: false, code: 'failed', error: String(err), local: undefined }));
+    let code = done.ok ? '' : done.code || 'failed';
+    if (done.ok && op.op === 'remove') {
+      // Into this computer's trash. The engine then finds it gone, and the
+      // server's trash gets it too.
+      await shell.trashItem(done.local!).catch((err) => {
+        code = 'in_use';
+        log('offline', 'not put into the trash', { path: done.local, why: String(err) });
+      });
+    }
+    if (code && !done.ok) log('offline', 'a change was refused', { op: op.op, code, why: done.error });
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('sync:changed');
+    return code ? { ok: false, code } : { ok: true };
+  });
+
+  // What waits to be sent, and what came of it. `everything` reads the folders
+  // on the disk; else only a pair with something written down is asked about.
+  ipcMain.handle('offline:pending', async (e, accountId: string, everything: boolean): Promise<OfflinePending> => {
+    fromMain(e);
+    const paused = state.syncPaused === true;
+    const acc = state.accounts.find((a) => a.id === String(accountId));
+    const none = { items: [], total: 0, paused };
+    if (!acc || acc.signedOut) return none;
+    if (knownPairs.length === 0) await refreshPairs();
+    const pairs = offlinePairs(acc.id);
+    const status = supervisor?.statuses().find((s) => s.accountId === acc.id);
+    const failing = !!status && anyError(status);
+    // Asking looks through the folders, so it is asked when there is a reason:
+    // something written down, sync paused, or (Files On-Demand, whose failed
+    // uploads are written nowhere) an error that stands.
+    const noted = ({ id, onDemand }: OfflinePair): boolean => {
+      if (paused || (onDemand && failing)) return true;
+      const s = engineState<{ intents?: unknown[]; problems?: unknown[]; away?: boolean }>('intents', id);
+      return !!s && (!!s.intents?.length || !!s.problems?.length || s.away === true);
+    };
+    if (everything ? pairs.length === 0 : !pairs.some(noted)) return none;
+    try {
+      return { ...pendingFrom(await pendingOfAccount(acc.id), pairs), paused };
+    } catch (err) {
+      log('offline', 'the waiting changes could not be read', String(err));
+      return none;
+    }
   });
 
   // #47 — ⌘K across every account on the rail. The mounted explorer holds a
@@ -5842,61 +6536,102 @@ function wireIpc(): void {
     return [...entries.filter((e) => e.dir), ...entries.filter((e) => !e.dir)];
   });
 
-  // ── "Mount as a drive" (WebDAV) ────────────────────────────────────────
-  //
-  // Attaches the account's filex server as an OS drive, and detaches it. The
-  // commands and the address forms are shared with the connection guide
-  // (src/drive.ts → @brftech/filex-core), so the drive the button attaches is
-  // the one the guide describes.
-  //
-  // ⚠ The credential is the account's own token, handed to src/drive.ts as an
-  // argument and delivered to the OS mounter on stdin — never on a command line
-  // (drive.ts enforces and its tests measure that). The password field of a
-  // filex WebDAV login accepts the API token, so no new credential is minted.
-  //
-  // The mounts are tracked only in memory: they are per-session (persistent:no),
-  // so a restart honestly starts with none rather than claiming a drive that a
-  // reboot dropped.
-  const driveMounts = new Map<string, { letter?: string; mountDir?: string; storage?: string }>();
-  const driveKey = (accountId: string, storage?: string) => `${accountId}\u0000${storage ?? ''}`;
+  // ── "Mount as a drive" (src/drive.ts) ───────────────────────────────────
 
-  ipcMain.handle('drive:state', () => ({
-    // Not offered where the app may not run the system's mounter.
-    available: !masSandbox(CURRENT_CHANNEL),
+  const drivePublicState = async () => ({
+    // Why this copy attaches no drive ('' when it does).
+    refusal: driveRefusal(CURRENT_CHANNEL),
     platform: process.platform,
-    mounts: [...driveMounts.entries()].map(([key, m]) => {
-      const accountId = key.split('\u0000')[0];
-      return { accountId, storage: m.storage, letter: m.letter, mountDir: m.mountDir };
-    }),
-  }));
-
-  ipcMain.handle('drive:mount', async (_e, accountId: string, storage?: string): Promise<MountResult> => {
-    const acc = state.accounts.find((a) => a.id === accountId);
-    if (!acc) return { ok: false, problem: 'failed', detail: 'unknown account' };
-    if (masSandbox(CURRENT_CHANNEL)) return { ok: false, problem: 'failed', detail: 'not in the Mac App Store copy' };
-    const res = await mountDrive(
-      {
-        platform: process.platform as DrivePlatform,
-        serverUrl: acc.serverUrl,
-        storage: storage || undefined,
-        user: acc.email,
-        password: acc.token,
-      },
-      { exec: runMountHelper, exists: (p) => fs.existsSync(p), log, home: app.getPath('home') },
-    );
-    if (res.ok) driveMounts.set(driveKey(accountId, storage), { letter: res.letter, mountDir: res.mountDir, storage: storage || undefined });
-    return res;
+    letters: await driveLetters(),
+    drives: (drives?.list() ?? []).map((d) => ({ ...d, notices: d.notices.map((n) => ({ ...n, actions: driveActions(n) })) })),
   });
 
-  ipcMain.handle('drive:unmount', async (_e, accountId: string, storage?: string): Promise<MountResult> => {
-    const key = driveKey(accountId, storage);
-    const m = driveMounts.get(key);
-    const res = await unmountDrive(
-      { platform: process.platform as DrivePlatform, letter: m?.letter, mountDir: m?.mountDir },
-      { exec: runMountHelper, exists: (p) => fs.existsSync(p), log, home: app.getPath('home') },
-    );
-    if (res.ok) driveMounts.delete(key);
-    return res;
+  ipcMain.handle('drive:state', async () => {
+    await Promise.all((drives?.list() ?? []).map((d) => drives!.refresh(d.id)));
+    return drivePublicState();
+  });
+
+  ipcMain.handle('drive:mount', async (_e, accountId: string, storage?: string, letter?: string) => {
+    if (driveRefusal(CURRENT_CHANNEL) || !state.accounts.some((a) => a.id === accountId)) return drivePublicState();
+    await drives?.attach(accountId, storage || undefined, /^[D-Z]:$/.test(letter ?? '') ? letter : undefined);
+    return drivePublicState();
+  });
+
+  ipcMain.handle('drive:unmount', async (e, accountId: string, storage?: string) => {
+    const id = driveId(accountId, storage);
+    try {
+      await drives?.detach(id);
+    } catch (err) {
+      if (!(err instanceof DriveControlError) || err.code !== 'busy') throw err;
+      if (await askDriveBusy(err.paths, 'detach', BrowserWindow.fromWebContents(e.sender))) await drives?.detach(id, { force: true });
+    }
+    return drivePublicState();
+  });
+
+  ipcMain.handle('drive:unlock', (_e, id: string, folder: string) => openUnlockWindow(id, folder));
+
+  ipcMain.handle('drive:lock', async (e, id: string, folder: string) => {
+    try {
+      await drives?.lock(id, folder);
+    } catch (err) {
+      const busy = err instanceof DriveControlError && err.code === 'busy' ? err.paths : null;
+      await askChoice(
+        {
+          type: 'info',
+          message: driveText(busy ? 'lockBusy' : 'lockFailed', { folder }),
+          detail: busy ? busy.join('\n') : String((err as Error)?.message ?? err),
+          buttons: [driveText('ok')],
+        },
+        { hook: 'FILEX_TEST_DRIVE_CHOICE', parent: BrowserWindow.fromWebContents(e.sender) },
+      );
+    }
+    return drivePublicState();
+  });
+
+  ipcMain.handle('drive:recover', async (e, id: string, item: string, action: string) => {
+    const what = RECOVER_ACTIONS.find((a) => a === action);
+    if (what) await recoverFromDrive(id, item, what, BrowserWindow.fromWebContents(e.sender));
+    return drivePublicState();
+  });
+
+  ipcMain.handle('drive:notice', (_e, id: string, notice: number, action: string) => {
+    const drive = drives?.get(id);
+    const n = drive?.notices.find((one) => one.id === notice);
+    const what = n && driveActions(n).find((one) => one === action);
+    if (drive && n && what) runDriveAction(drive, n, what);
+  });
+
+  // The password window. ⚠ Which folder it is about is known by the window
+  // that asks, never taken from the page.
+  ipcMain.handle('unlock:get', (e) => {
+    const one = unlockWindows.find((w) => !w.window.isDestroyed() && w.window.webContents === e.sender);
+    const drive = one && drives?.get(one.drive);
+    if (!one || !drive) return null;
+    return {
+      folder: one.folder,
+      drive: drive.where || driveText('title'),
+      changed: drive.folders.some((f) => f.root === one.folder && f.state === 'key_changed'),
+      leavesCopies: drive.leavesCopies,
+      words: Object.fromEntries(Object.keys(UNLOCK_WORDS).map((k) => [k, bilingual('unlock', UNLOCK_WORDS, k, spoken())])),
+      lang: effectiveLocale(),
+      rtl: spoken().pack?.rtl === true,
+    };
+  });
+
+  ipcMain.handle('unlock:submit', async (e, secret: string, recovery: boolean) => {
+    const one = unlockWindows.find((w) => !w.window.isDestroyed() && w.window.webContents === e.sender);
+    if (!one || !drives) return { ok: false, code: 'gone', detail: '' };
+    try {
+      const { unsaved } = await drives.unlock(one.drive, one.folder, recovery === true ? { recoveryKey: String(secret) } : { password: String(secret) });
+      return { ok: true, unsaved };
+    } catch (err) {
+      const code = err instanceof DriveControlError ? err.code : 'failed';
+      return { ok: false, code: code in UNLOCK_WORDS ? code : 'failed', detail: String((err as Error)?.message ?? '') };
+    }
+  });
+
+  ipcMain.handle('unlock:close', (e) => {
+    unlockWindows.find((w) => !w.window.isDestroyed() && w.window.webContents === e.sender)?.window.close();
   });
 
   // Where the log lives, so a report can name it and Settings can open it.
@@ -6039,7 +6774,7 @@ function wireIpc(): void {
   // on its own, just earlier. Never the wizard.
   ipcMain.handle('update:install', () => {
     if (updateState.status !== 'ready') return publicState();
-    applyUpdateQuietly();
+    void applyUpdateQuietly({ ask: true });
     return publicState();
   });
 
@@ -6126,19 +6861,20 @@ function wireIpc(): void {
       if (rel.split('/').includes('..')) throw new Error(`not a server file: ${file}`);
       const name = rel.slice(rel.lastIndexOf('/') + 1);
       if (!name) throw new Error(syncText('syncFileStorageRoot'));
-      const dir = await pickSyncFolder({ title: syncText('syncFileTitle', { name }), buttonLabel: syncText('syncFileButton') });
-      if (!dir) return publicState();
+      const picked = await pickSyncFolder({ title: syncText('syncFileTitle', { name }), buttonLabel: syncText('syncFileButton') });
+      if (!picked) return publicState();
+      const { dir } = picked;
       const local = path.join(dir, fsSegment(name));
       // The folder may be reachable while the file is not: `~/.bashrc` in the
       // snap (src/snap-plugs.ts → hiddenInSnapHome).
       if (!(await snapReaches(local))) return publicState();
-      await addPair(local, file, acc.id, true);
+      await addPair(local, file, acc.id, true, effectiveLocale(), picked.notFilex);
       await refreshPairs();
       return publicState();
     }
-    const localDir = await pickSyncFolder();
-    if (!localDir) return publicState();
-    await addPair(localDir, remote, acc.id);
+    const picked = await pickSyncFolder();
+    if (!picked) return publicState();
+    await addPair(picked.dir, remote, acc.id, false, effectiveLocale(), picked.notFilex);
     await refreshPairs();
     return publicState();
   });
@@ -6185,6 +6921,23 @@ function wireIpc(): void {
 
   ipcMain.handle('sync:holdUpload', async (_e, pairId: string) => {
     await holdAnswer(String(pairId), confirmHeld);
+    return publicState();
+  });
+
+  // A pair the engine does not sync because its folder may be on a filex
+  // drive. ⚠ The button is in the page, the word is given here.
+  ipcMain.handle('sync:allow', async (_e, pairId: string) => {
+    const pair = knownPairs.find((p) => p.id === String(pairId));
+    if (!pair || !(await maySync(pair.local, pair.file === true))) return publicState();
+    const said = await answerHold({
+      stop: () => {
+        if (pair.account) supervisor?.stop(pair.account);
+      },
+      act: () => allowPair(pair.id, effectiveLocale()),
+      refresh: () => refreshPairs(),
+      onError: (e) => tellUser('error', driveText('syncHereTitle', { name: path.basename(pair.local) }), String((e as Error)?.message ?? e)),
+    });
+    if (said !== null) log('sync', 'the folder was allowed', { pairId: pair.id });
     return publicState();
   });
 
@@ -6456,10 +7209,12 @@ function wireIpc(): void {
     // local path is the one case that re-downloads — visible in the sync
     // panel, and acceptable.
     const children = pairs.filter((p) => remoteInside(p.remote, remote));
+    const mirror = localMirrorPath(root, remote);
+    const may = await maySync(mirror, isFile === true);
+    if (!may) return publicState();
     for (const child of children) {
       await removePair(child.id);
     }
-    const mirror = localMirrorPath(root, remote);
     // The leaf is the engine's to choose (`filex sync keep-name`, one rule in
     // Go): an own folder gets its owner's name, or the folder an earlier
     // pairing of it left there.
@@ -6482,7 +7237,7 @@ function wireIpc(): void {
     // over: the pair's first pass compares it.
     await fs.promises.mkdir(isFile ? path.dirname(local) : local, { recursive: true });
     try {
-      await addPair(local, remote, acc.id, isFile === true);
+      await addPair(local, remote, acc.id, isFile === true, effectiveLocale(), may === 'said');
     } finally {
       await refreshPairs(); // reconcile even on failure — the children are already gone
     }
@@ -6593,12 +7348,13 @@ function wireIpc(): void {
     // second press of "Change…" meanwhile started a second move of the same
     // mirrors.
     if (rootMoves.has(acc.id)) return publicState();
-    const newRoot = await pickSyncFolder({
+    const picked = await pickSyncFolder({
       title: syncText('rootTitle'),
       buttonLabel: syncText('rootButton'),
       defaultPath: await syncRootStart(acc),
     });
-    if (!newRoot || newRoot === acc.syncRoot) return publicState();
+    if (!picked || picked.dir === acc.syncRoot) return publicState();
+    const { dir: newRoot, notFilex } = picked;
     const oldRoot = acc.syncRoot ?? null;
     // ⚠ One root inside the other cannot be moved: renaming a folder into its
     // own child fails, and the sweep afterwards would be walking the tree it
@@ -6677,7 +7433,7 @@ function wireIpc(): void {
               // ordinary incremental pass. The old remove + re-add threw it
               // away, and the first-run merge that followed conflicted every
               // file this machine had ever uploaded.
-              await movePair(p.id, dest);
+              await movePair(p.id, dest, effectiveLocale(), notFilex);
             } catch (e) {
               await relocate(dest, p.local); // pointer unmoved — put the folder back
               throw e;
@@ -6695,7 +7451,7 @@ function wireIpc(): void {
             // partial litter → leave the pair alone and discard the litter).
             if (arrived && fs.existsSync(dest)) {
               try {
-                await movePair(p.id, dest);
+                await movePair(p.id, dest, effectiveLocale(), notFilex);
               } catch {
                 // The pointer cannot be made to agree with the content. An
                 // unpaired folder syncs nothing — and deletes nothing; a pair
@@ -6756,6 +7512,27 @@ function wireIpc(): void {
   ipcMain.handle('openwith:state', () => openWithPublicState());
   ipcMain.handle('openwith:setDefault', () => makeFilexTheDefault());
   // Settings: ask the servers again now, and forget the remembered choices.
+  ipcMain.handle('openwith:other', (_e, on: boolean) => {
+    if (state.otherProgram) {
+      state.otherProgram = { ...state.otherProgram, on: on === true };
+      saveState(state);
+    }
+    return openWithPublicState();
+  });
+  ipcMain.handle('openwith:pickOther', async (e) => {
+    const parent = BrowserWindow.fromWebContents(e.sender);
+    const program = await pickOtherProgram(parent);
+    if (program) {
+      const me = { platform: process.platform, exe: process.execPath, desktopEntry: LINUX_DESKTOP_ENTRY };
+      if (openWithProgram(program, '', me)) {
+        state.otherProgram = { program, on: true };
+        saveState(state);
+      } else {
+        await askChoice({ type: 'info', message: openText('otherSelfMessage'), buttons: [openText('ok')] }, { hook: 'FILEX_TEST_DRIVE_CHOICE', parent });
+      }
+    }
+    return openWithPublicState();
+  });
   ipcMain.handle('openwith:refresh', async () => {
     await refreshAppKinds({ maxAgeMs: 0 });
     return openWithPublicState();
@@ -6775,9 +7552,17 @@ function wireIpc(): void {
     fromMain(e);
     return pendingSend();
   });
-  ipcMain.handle('send:take', (e, id: string) => {
+  ipcMain.handle('send:take', (e, id: string, encrypted: unknown) => {
     fromMain(e);
-    return takeSend(String(id));
+    return takeSend(String(id), encrypted === true);
+  });
+  // Dropped into the explorer, or picked with its Upload button.
+  ipcMain.handle('upload:allowed', async (e, paths: unknown) => {
+    fromMain(e);
+    const dropped = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string' && path.isAbsolute(p)) : [];
+    if (!dropped.length) return true;
+    const { items } = await describeSend(dropped);
+    return mayBeReadable((await planSend(items)).files.map((f) => f.path));
   });
   ipcMain.handle('send:files', (e, id: string, from: number) => {
     fromMain(e);
@@ -6973,9 +7758,7 @@ if (!app.requestSingleInstanceLock()) {
     sleepGuard = new SleepGuard(powerSaveBlocker, (msg) => log('power', msg));
     supervisor = new SyncSupervisor({
       onChange: () => {
-        // While any pair is being worked on the machine does not idle-sleep;
-        // the moment none is, it may again. See src/power.ts.
-        sleepGuard?.update(syncBusy(supervisor?.statuses() ?? []));
+        keepAwake();
         paintTrayTip();
         for (const w of BrowserWindow.getAllWindows()) w.webContents.send('sync:changed');
       },
@@ -7005,6 +7788,22 @@ if (!app.requestSingleInstanceLock()) {
     // keep the only note of where an unfinished edit has to go home to.
     sessionStore = new SessionStore(path.join(app.getPath('userData'), 'openwith'));
     loadPackLanguages();
+    startDrives();
+    // ⚠ A drive's process gets through a sleep and a change of network by
+    // itself. This is for one that did not, and for one that never came up.
+    powerMonitor.on('resume', () => drives?.wake());
+    let online = net.isOnline();
+    setInterval(() => {
+      const now = net.isOnline();
+      if (now && !online) drives?.wake();
+      online = now;
+    }, 10_000).unref?.();
+    setInterval(() => void checkDriveSignIns(), 5 * 60_000).unref?.();
+    // The computer is shutting down (macOS, Linux): not held up by a question.
+    powerMonitor.on('shutdown', () => {
+      void drives?.closeAll({ force: true });
+      drives = null;
+    });
     wireIpc();
     buildTray();
     // The bell, read by a process that can put something on screen. Started
@@ -7080,7 +7879,20 @@ if (!app.requestSingleInstanceLock()) {
     app.on('activate', () => route());
   });
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (e) => {
+    if (drives?.up()) {
+      // Their processes upload what was written and take the drives off; the
+      // app ends when they have, or stays when the person says so.
+      e.preventDefault();
+      quitting = false;
+      if (quitWaits) return;
+      quitWaits = true;
+      void leaveDrives({ ask: true }).then((left) => {
+        quitWaits = false;
+        if (left) app.quit();
+      });
+      return;
+    }
     quitting = true;
     // Kill the watchers explicitly. Orphaned CLI processes would keep syncing
     // after the app is gone, which is both surprising and impossible to stop

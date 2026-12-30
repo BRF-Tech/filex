@@ -56,7 +56,7 @@ func currentClientLimits() clientLimits {
 // whether the caller could change that (audit B16).
 type eventOff struct {
 	// Reason: what it waits for - "antivirus", "escrow", "app_plugins",
-	// "e2e_approval".
+	// "e2e_approval", "rules".
 	Reason string `json:"reason"`
 	// Fixable: this caller could switch it on - the instance's administrator
 	// for a service, the tenant's own administrator for the encryption policy.
@@ -73,6 +73,7 @@ var eventOffKeys = map[string]string{
 	"escrow":       "server.event_off.escrow",
 	"app_plugins":  "server.event_off.app_plugins",
 	"e2e_approval": "server.event_off.e2e_approval",
+	"rules":        "server.event_off.rules",
 }
 
 // eventFacts are what decides whether an event can happen.
@@ -80,6 +81,7 @@ type eventFacts struct {
 	antivirus    bool
 	escrow       bool
 	appPlugins   bool
+	rules        bool // people's rules run on this server
 	approval     bool // the caller's tenant asks for approval, with encryption available
 	accountAdmin bool // the caller's account is an administrator's
 	callerAdmin  bool // the caller may set the instance up (caller_admin)
@@ -107,6 +109,15 @@ func eventsOff(f eventFacts) map[string]eventOff {
 	}
 	if !f.appPlugins {
 		off("plugin.notice", "app_plugins", f.callerAdmin)
+	}
+	if !f.rules {
+		off("rule.notice", "rules", f.callerAdmin)
+		off("rule.paused", "rules", f.callerAdmin)
+		off("rule.approval_decided", "rules", f.callerAdmin)
+	}
+	// Told to administrators alone.
+	if !f.rules || !f.accountAdmin {
+		off("rule.approval_requested", "rules", f.accountAdmin && f.callerAdmin)
 	}
 	if !(f.accountAdmin && f.approval) {
 		off("e2e.request_created", "e2e_approval", f.accountAdmin)
@@ -143,6 +154,7 @@ func (h *Capabilities) publishRules(r *http.Request, c *model.Capabilities, merg
 	f := eventFacts{
 		antivirus:    c.Antivirus,
 		escrow:       h.E2EEscrow != nil,
+		rules:        h.Rules != nil && h.Rules.on(),
 		appPlugins:   c.AppPlugins.Enabled,
 		accountAdmin: u.IsAdmin(),
 		callerAdmin:  h.callerCanConfigure(r),

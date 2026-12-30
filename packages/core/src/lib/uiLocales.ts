@@ -359,6 +359,11 @@ export interface LoadLocalesOptions {
    * "connecting" screen waited forever with no Retry on it.
    */
   timeoutMs?: number;
+  /**
+   * Languages the host read from this server before, with their strings: what
+   * is offered while the server cannot be reached. Its answer replaces them.
+   */
+  kept?: PublicLocaleOption[];
 }
 
 /** How long a host waits for the language list before going on with English and Turkish. */
@@ -402,7 +407,8 @@ export function ensureLocaleStrings(code: string | undefined): Promise<boolean> 
         strings = cleanStrings(body?.strings);
       }
     } catch {
-      /* English is a perfectly good answer */
+      // Not reached: what the host kept, else English is a perfectly good answer.
+      strings = cleanStrings(source.kept?.find((k) => normalizeLocaleCode(k.code) === c)?.strings);
     }
     const still = extras.get(c);
     if (still === e) {
@@ -526,6 +532,7 @@ async function loadLocalesNow(opts: LoadLocalesOptions): Promise<PublicLocaleOpt
     setLocalesFromBranding(branding);
     return availableLocales();
   }
+  if (opts.kept?.length) setLocales(opts.kept);
   localesKnown.value = true;
   localesVersion.value += 1;
   return availableLocales();

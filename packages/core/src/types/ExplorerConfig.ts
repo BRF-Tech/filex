@@ -23,7 +23,7 @@ import type { AccountAction, AccountPerson } from '../lib/accountMenu';
 import type { DownloadFileHook } from '../lib/hostDownload';
 import type { ShareFileHook } from '../lib/hostShare';
 import type { StartUploadHook } from '../lib/hostUpload';
-import type { OfflineListing, OfflineOpened } from '../lib/offlineListing';
+import type { OfflineDone, OfflineListing, OfflineOp, OfflineOpened, OfflinePending } from '../lib/offlineListing';
 
 export type { UiProfile };
 
@@ -109,6 +109,7 @@ export interface EndpointMap {
   e2eEscrowChallenge: string | null;
   e2eEscrowUsed: string | null;
   e2eCleanup: string | null;
+  e2ePurgeOriginal: string | null;
   /* wiring:e2 policy — may this account encrypt here, and asking for it. */
   e2eAllowed: string | null;
   e2eRequests: string | null;
@@ -127,6 +128,8 @@ export interface EndpointMap {
   pluginUIRead: string | null;
   /** Editing together's routes under an interface (0.56, files:co-edit). */
   pluginUICoEdit: string | null;
+  /** Editing a text together (#630): filex's own editor, without an app. */
+  coedit: string | null;
   /** 0.52.0 - what an app reads about its own license (`{plugin}`), fx.license.get(). */
   pluginLicense: string | null;
   /** `POST` cancel of a queued/running ops row — `{id}` placeholder. */
@@ -219,6 +222,8 @@ export interface ExplorerConfig {
   /** Editing together (0.56, files:co-edit): the relay's routes under an
    *  interface (`{plugin}`/`{view}`): `/join`, `/{sid}/append`… */
   pluginUICoEdit?: string;
+  /** Editing a text together (#630): `/join`, `/{sid}/append`, `/{sid}/save`… */
+  coedit?: string;
   /** What an app reads about its own license (`{plugin}`), fx.license.get(). */
   pluginLicense?: string;
 
@@ -354,6 +359,17 @@ export interface ExplorerConfig {
   startUpload?: StartUploadHook;
 
   /**
+   * Asked before files a person dropped or picked in the explorer go into a
+   * folder that is not encrypted; `false` (or a rejection) and nothing is
+   * sent. `files` are what was picked, or what was dropped: a folder is one
+   * `File`, without its content. For a host that knows where they come from:
+   * the desktop app asks the person when that is an encrypted folder it shows
+   * as a drive. Not asked for files the host hands over itself (`uploadFiles`,
+   * `sendFiles`). Unset (the default, the web app): nothing changes.
+   */
+  confirmUpload?: (files: File[]) => boolean | Promise<boolean>;
+
+  /**
    * OnlyOffice config endpoint. Backend POST returns
    * `{ config, documentServerUrl }` where `config` is a JWT-signed
    * DocEditor config. PreviewModal mounts the editor against this
@@ -415,6 +431,9 @@ export interface ExplorerConfig {
   e2ePasswordChanged?: string;
   /** wiring:e2 convert — drop the plaintext filex holds after a folder is encrypted in place. */
   e2eCleanup?: string;
+  /** wiring:e2 fxe — `POST { path, node_id, encrypted }`: delete for good what is left of a file
+   *  that was encrypted on its own (default `/api/files/e2e/purge-original`). */
+  e2ePurgeOriginal?: string;
   /** wiring:e2 policy — `POST { items: [{ path }] } → { encrypt: ['allowed' | 'request' | 'denied', …] }`:
    *  may this account start encrypting at each path (default `/api/files/e2e/allowed`). */
   e2eAllowed?: string;
@@ -870,9 +889,10 @@ export interface ExplorerConfig {
    * window per document). Directories still navigate inline, and Space
    * quick-look still peeks in-page. Default false (web/embeds preview inline).
    *
-   * ⚠ Ignored inside an unlocked E2E-encrypted folder: the host window would
-   * fetch raw server bytes (ciphertext), so those keep the in-page decrypted
-   * preview.
+   * ⚠ Ignored inside an unlocked E2E-encrypted folder: this page holds the
+   * key, so a file opens in it and `file-opened` is not emitted. "Open" of a
+   * file an app edits does emit it: the host's window is the server's
+   * `/files/edit`, which asks for the folder's password itself.
    */
   openInHost?: boolean;
 
@@ -1199,6 +1219,20 @@ export interface ExplorerConfig {
      *  is saved there is the host's to send. */
     openOffline?: (remote: string) => Promise<OfflineOpened>;
     /**
+     * Carries out one change in a folder of `offline` on this computer and
+     * sends it when the server is back. With it, a listing whose `can_write`
+     * is true offers New folder, adding files, Rename, Move and Delete while
+     * the server is away; without it, nothing is offered there. `file` is what
+     * `add` adds: a file, or a dropped folder's own entry.
+     */
+    offlineDo?: (op: OfflineOp, file?: File) => Promise<OfflineDone>;
+    /**
+     * What waits to be sent, and what came of what was sent. Asked for with
+     * `everything` while the server is away; without it, only what the host
+     * knows without reading the folders. Poke `onChange` when it may differ.
+     */
+    offlinePending?: (everything: boolean) => Promise<OfflinePending>;
+    /**
      * The server answers again after a listing of `offline`, or after
      * `askServer()`. A host that mounted this explorer without a server mounts
      * it anew here. Called once a folder is on screen and nothing runs or is
@@ -1368,8 +1402,13 @@ export interface HostSend {
    * The files, once a folder is chosen: `dirs` are the folders to make
    * (relative, parents first), each file names the one it goes in ('' for a
    * file on its own), `unreadable` is what is not sent, by name.
+   *
+   * `to.encrypted` says whether the chosen folder is an encrypted one, where
+   * the files are encrypted before they leave this computer. A host whose
+   * files come from an encrypted folder asks the person before they go
+   * anywhere else; null when the answer was no, and nothing is sent.
    */
-  load: () => Promise<{ dirs: string[]; files: Array<{ file: File; dir: string }>; unreadable: string[] }>;
+  load: (to: { encrypted: boolean }) => Promise<{ dirs: string[]; files: Array<{ file: File; dir: string }>; unreadable: string[] } | null>;
   /**
    * Asked when the question had to wait for another send to be read: what is
    * to be sent NOW, by name (`load` must answer for the same), or null when

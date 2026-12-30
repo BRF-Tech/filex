@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildFtpsGuide,
   buildGuide,
+  buildMountGuide,
   buildWebdavGuide,
   guideProtocols,
   guideUser,
@@ -220,5 +221,33 @@ describe('guideUser', () => {
       t,
     );
     expect(JSON.stringify(g)).toContain('acme/alice@example.com');
+  });
+});
+
+describe('the filex mount guide', () => {
+  const code = (id: string) => {
+    const client = buildMountGuide({ origin: 'https://files.example.com', storages: ['docs'], user: '' } as never, t).clients.find((c) => c.id === id);
+    return (client?.blocks ?? []).map((b) => ('code' in b ? b.code : 'text' in b ? b.text : '')).join('\n');
+  };
+
+  it('has a command on every system', () => {
+    expect(code('linux')).toContain('filex mount ~/filex');
+    expect(code('windows')).toContain('filex mount Z:');
+    expect(code('macos')).toContain('filex mount ~/filex');
+  });
+
+  // Fedora, Arch and openSUSE have fusermount3 and no fusermount.
+  it('names the unmount command every distribution has', () => {
+    expect(code('linux')).toContain('fusermount3 -u ~/filex');
+    expect(code('linux')).not.toMatch(/fusermount /);
+  });
+
+  // Without both lines systemd tries five times within a second and gives up:
+  // a laptop that starts without a network never got its drive.
+  it('gives a systemd unit that keeps trying', () => {
+    const unit = code('linux').split('\n');
+    expect(unit).toContain('RestartSec=10');
+    expect(unit.indexOf('StartLimitIntervalSec=0')).toBeGreaterThan(unit.indexOf('[Unit]'));
+    expect(unit.indexOf('StartLimitIntervalSec=0')).toBeLessThan(unit.indexOf('[Service]'));
   });
 });

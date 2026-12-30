@@ -291,6 +291,7 @@ func (h *Manager) SyncCopyAcross(ctx context.Context, srcStorageID int64, src st
 		// listing and in the quota.
 		h.describeLanded(ctx, dstStorageID, n)
 	}
+	h.describeCopy(ctx, dstStorageID, n)
 	if created, cerr := h.Store.CreateNode(ctx, n); cerr == nil && created != nil {
 		h.indexNode(ctx, created)
 		writehook.OnFileWritten(ctx, dstStorageID, created, writehook.OriginOps, writehook.Created,
@@ -351,6 +352,14 @@ func (h *Manager) SyncCopy(ctx context.Context, storageID int64, src, dst string
 			slog.Warn("manager: copy mirror skipped, nothing describes the copy",
 				slog.Int64("storage", storageID), slog.String("path", dstClean))
 			return
+		}
+		h.describeCopy(ctx, storageID, n)
+		if srcNode != nil && n.Type == model.NodeTypeFile && n.Size == srcNode.Size && h.StorageResolver != nil {
+			// The storage made the copy itself: the bytes are the source's,
+			// and so is its digest while the source is what it was.
+			if drv, derr := h.StorageResolver(storageID); derr == nil {
+				n.SHA256 = h.syncer().DigestOf(ctx, storageID, drv, strings.TrimPrefix(srcClean, "/"))
+			}
 		}
 		created, err := h.Store.CreateNode(ctx, n)
 		if err != nil || created == nil {
@@ -439,11 +448,36 @@ func (h *Manager) describeLanded(ctx context.Context, storageID int64, n *model.
 	return true
 }
 
+// describeCopy fills a copied file's size, etag and modification time from
+// what landed. A row without them is taken for changed by the next scan, which
+// would drop the digest recorded with it. A driver that cannot be asked leaves
+// n as the source described it.
+func (h *Manager) describeCopy(ctx context.Context, storageID int64, n *model.Node) {
+	if n.Type != model.NodeTypeFile || h.StorageResolver == nil {
+		return
+	}
+	drv, err := h.StorageResolver(storageID)
+	if err != nil {
+		return
+	}
+	o, err := drv.Stat(ctx, strings.TrimPrefix(n.Path, "/"))
+	if err != nil || o.Kind == storage.KindDirectory {
+		return
+	}
+	n.Size, n.Etag = o.Size, o.Etag
+	if !o.Mtime.IsZero() {
+		n.BackendMtime = &o.Mtime
+	}
+}
+
 // syncer is the catalogue bookkeeping the explorer's mutations share with
 // every protocol (protocolsync.Syncer), with this handler's index, resolver
 // and thumbnail pipeline. A plain move regenerates no thumbnail; a rename
 // that ends a save by replacement changes the document's bytes, and it does.
-func (h *Manager) syncer() *protocolsync.Syncer {
+func (h *Manager) syncer() *protocolsync.Syncer { return h.Syncer() }
+
+// Syncer is syncer for a job outside this package (internal/rewind).
+func (h *Manager) Syncer() *protocolsync.Syncer {
 	thumbs, _ := h.Thumbs.(*thumb.Pipeline)
 	return protocolsync.New(h.Store, h.Index, thumbs, writehook.OriginManager).
 		WithResolver(h.StorageResolver)

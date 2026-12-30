@@ -40,9 +40,11 @@
  *   - No key, password or recovery key is ever stored, logged or sent to a
  *     server. The FMK lives in an in-memory key ring and dies with the tab.
  *   - `deriveKek` imports non-extractable. Raw KEK bytes are produced ONLY
- *     by `deriveKekBits`, only for a marker whose FMK *is* the KEK
- *     (`upgradeMarkerV1`, and `addEscrowSlot` on a folder it produced), and
- *     only long enough to wrap them into a slot.
+ *     by `deriveKekBits`, only for a marker whose FMK *is* the KEK, and only
+ *     long enough to wrap them into a slot (`upgradeMarkerV1`, and
+ *     `addEscrowSlot` on a folder it produced) or to import them as the
+ *     folder's two non-extractable keys (`verifyPassword`; see
+ *     `folderHkdfKey`).
  *   - A folder created while escrow was off carries no escrow slot, so the
  *     escrow key cannot open it, and nothing the OPERATOR does changes
  *     that — not enabling escrow, not adopting it, not any admin action or
@@ -274,6 +276,16 @@ export interface E2eMarker {
    * who can reverse it.
    */
   esc_declined?: string;
+  /** Optional: which folder key this is, for a save that meets a change of it
+   *  (`keyIdSlot`). Absent on a key file written before there were ids. */
+  key_id?: E2eKeyIdSlot;
+}
+
+/** `id` names the folder key; `of` names the password slot it was written
+ *  with, so an id a program from before ids carried along is seen to be old. */
+export interface E2eKeyIdSlot {
+  id: string;
+  of: string;
 }
 
 /** Thrown on wrong password / corrupted ciphertext (GCM tag mismatch). */
@@ -392,10 +404,10 @@ export async function deriveKek(
 /**
  * The same 32 bytes as `deriveKek`, but as raw material.
  *
- * ⚠ Used in exactly one place: upgrading a v1 marker, where the files are
- * already wrapped under the KEK and the recovery slots must therefore hold
- * those very bytes. Nothing else may call this — the steady-state password
- * path uses `deriveKek`, whose key cannot be exported.
+ * ⚠ Only for a marker whose folder key IS the KEK: its recovery slots must
+ * hold those very bytes, and its HKDF twin (`folderHkdfKey`) is imported from
+ * them. Every other password path uses `deriveKek`, whose key cannot be
+ * exported. The caller zeroes the result.
  */
 async function deriveKekBits(
   password: string,
@@ -417,12 +429,37 @@ async function deriveKekBits(
   return new Uint8Array(bits);
 }
 
-/** Import raw 32 bytes as the AES-256-GCM folder master key. */
+/**
+ * The folder keys' HKDF twins, for as long as the folder key itself lives: an
+ * AES-GCM CryptoKey derives nothing and cannot be read back, so the second
+ * import has to happen while the bytes are at hand.
+ */
+const hkdfTwins = new WeakMap<CryptoKey, CryptoKey>();
+
+/** Import raw 32 bytes as the AES-256-GCM folder master key (and its twin). */
 async function importFmk(raw: Uint8Array): Promise<CryptoKey> {
-  return crypto.subtle.importKey('raw', buf(raw), { name: 'AES-GCM' }, false, [
-    'encrypt',
-    'decrypt',
+  const [fmk, twin] = await Promise.all([
+    crypto.subtle.importKey('raw', buf(raw), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']),
+    crypto.subtle.importKey('raw', buf(raw), 'HKDF', false, ['deriveKey', 'deriveBits']),
   ]);
+  hkdfTwins.set(fmk, twin);
+  return fmk;
+}
+
+/**
+ * The same folder key as an HKDF key, which keys for other uses are derived
+ * from (lib/e2enote). Neither can be read back. null for a key this file did
+ * not import: a folder made by the deprecated `createMarker`, until it is
+ * unlocked again.
+ */
+export function folderHkdfKey(fmk: CryptoKey): CryptoKey | null {
+  return fmk.algorithm?.name === 'HKDF' ? fmk : hkdfTwins.get(fmk) ?? null;
+}
+
+/** True when the marker's folder key IS the password's key: v1, and v2
+ *  folders upgraded from it. */
+function fmkIsKek(marker: E2eMarker): boolean {
+  return marker.v === 1 || marker.fmk === 'kek';
 }
 
 /**
@@ -663,6 +700,7 @@ export async function createEncryptedFolder(
     fmk_pw: await gcmSeal(kek, rawFmk),
     rk: await sealRecoverySlot(rawFmk, recoveryKey),
   };
+  marker.key_id = await keyIdSlot(rawFmk, marker.verify);
   if (opts.escrowPublicKey) marker.esc = await sealEscrowSlot(rawFmk, opts.escrowPublicKey);
 
   const fmk = await importFmk(rawFmk);
@@ -778,8 +816,9 @@ export async function upgradeMarkerV1(
     rk: await sealRecoverySlot(rawKek, recoveryKey),
   };
   if (opts.escrowPublicKey) next.esc = await sealEscrowSlot(rawKek, opts.escrowPublicKey);
+  const fmk = await importFmk(rawKek);
   rawKek.fill(0);
-  return { marker: next, fmk: kek, recoveryKey };
+  return { marker: next, fmk, recoveryKey };
 }
 
 /**
@@ -1215,7 +1254,15 @@ export async function verifyPassword(
   marker: E2eMarker,
   password: string,
 ): Promise<CryptoKey | null> {
-  const kek = await deriveKek(password, b64ToBytes(marker.salt), marker.iter);
+  const salt = b64ToBytes(marker.salt);
+  let kek: CryptoKey;
+  if (fmkIsKek(marker)) {
+    const raw = await deriveKekBits(password, salt, marker.iter);
+    kek = await importFmk(raw);
+    raw.fill(0);
+  } else {
+    kek = await deriveKek(password, salt, marker.iter);
+  }
   const pt = await gcmOpen(kek, marker.verify);
   if (!pt || new TextDecoder().decode(pt) !== VERIFY_PLAINTEXT) return null;
   return kek;
@@ -1228,7 +1275,7 @@ export async function verifyPassword(
 /** Turn a password KEK into the FMK for this marker. */
 async function fmkFromKek(marker: E2eMarker, kek: CryptoKey): Promise<CryptoKey | null> {
   // v1, and v2 folders upgraded from v1: the files are wrapped by the KEK.
-  if (marker.v === 1 || marker.fmk === 'kek') return kek;
+  if (fmkIsKek(marker)) return kek;
   if (!marker.fmk_pw) return null;
   const raw = await gcmOpen(kek, marker.fmk_pw);
   if (!raw || raw.length !== FMK_LEN) return null;
@@ -1478,24 +1525,47 @@ async function fmkRawFrom(marker: E2eMarker, cred: E2eCredential): Promise<Uint8
   return fmk;
 }
 
-/** A fresh password slot (salt, iterations, verify blob, `fmk_pw`) for `rawFmk`. */
+/** HKDF domain separation for a folder key's id. */
+const KEY_ID_INFO = 'filex-e2e-keyid-v1';
+
+/**
+ * The folder key's id for a key file whose `verify` is `verify`: eight bytes
+ * made from the key one way, which open nothing. The Go twin is
+ * e2edecrypt.KeyID; the server compares it with the one an upload names
+ * (internal/e2e/keyid.go).
+ */
+export async function keyIdSlot(rawFmk: Uint8Array, verify: string): Promise<E2eKeyIdSlot> {
+  const base = await crypto.subtle.importKey('raw', buf(rawFmk), 'HKDF', false, ['deriveBits']);
+  const id = await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt: new ArrayBuffer(0), info: buf(new TextEncoder().encode(KEY_ID_INFO)) },
+    base,
+    64,
+  );
+  const of = await crypto.subtle.digest('SHA-256', buf(new TextEncoder().encode(verify)));
+  return { id: b64urlEncode(new Uint8Array(id)), of: b64urlEncode(new Uint8Array(of).slice(0, 8)) };
+}
+
+/** A fresh password slot (salt, iterations, verify blob, `fmk_pw`) for `rawFmk`,
+ *  and the id that goes with it. */
 async function passwordSlot(
   newPassword: string,
   rawFmk: Uint8Array,
   iterations?: number,
-): Promise<Pick<E2eMarker, 'salt' | 'iter' | 'verify' | 'fmk' | 'fmk_pw'>> {
+): Promise<Pick<E2eMarker, 'salt' | 'iter' | 'verify' | 'fmk' | 'fmk_pw' | 'key_id'>> {
   if ((newPassword ?? '').length < E2E_MIN_PASSWORD_LEN) {
     throw new Error(`e2e: the new password must be at least ${E2E_MIN_PASSWORD_LEN} characters`);
   }
   const iter = Math.max(E2E_MIN_ITERATIONS, iterations ?? E2E_DEFAULT_ITERATIONS);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const kek = await deriveKek(newPassword, salt, iter);
+  const verify = await gcmSeal(kek, new TextEncoder().encode(VERIFY_PLAINTEXT));
   return {
     salt: bytesToB64(salt),
     iter,
-    verify: await gcmSeal(kek, new TextEncoder().encode(VERIFY_PLAINTEXT)),
+    verify,
     fmk: 'wrapped',
     fmk_pw: await gcmSeal(kek, rawFmk),
+    key_id: await keyIdSlot(rawFmk, verify),
   };
 }
 
@@ -1504,7 +1574,7 @@ async function passwordSlot(
  * password's key (v1, or v2 `fmk: 'kek'`).
  */
 export function passwordChangeNeedsRekey(m: E2eMarker): boolean {
-  return m.v === 1 || m.fmk === 'kek';
+  return fmkIsKek(m);
 }
 
 /** A re-key has started and not finished. */

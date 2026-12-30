@@ -177,6 +177,7 @@ func shouldAudit(r *http.Request) bool {
 			strings.HasPrefix(p, "/api/files/manager"),
 			strings.HasPrefix(p, "/api/files/versions"),
 			strings.HasPrefix(p, "/api/files/imports"),
+			strings.HasPrefix(p, "/api/files/rules"),
 			strings.HasPrefix(p, "/api/files/archive/extract"),
 			strings.HasPrefix(p, "/api/files/archive/create"),
 			strings.HasPrefix(p, "/api/files/archive/add"):
@@ -476,6 +477,18 @@ func ActionForPath(method, p, id, name string) (string, string, string) {
 	case method == http.MethodDelete && strings.HasPrefix(p, "/api/files/imports/"):
 		return "import.delete", "import", id
 
+	// What happens to files by itself (handlers/rules.go): the person's, the
+	// administrator's and the AI surface's doors, one name each. The handler
+	// says what exactly was done (SetAuditAction); a preview does nothing.
+	case strings.HasPrefix(p, "/api/files/rules"), strings.HasPrefix(p, "/api/admin/rules"), strings.HasPrefix(p, "/api/ai/rules"):
+		switch {
+		case strings.HasSuffix(p, "/preview"):
+			return "", "", ""
+		case method == http.MethodDelete || strings.HasSuffix(p, "/delete"):
+			return "file_rule.delete", "file_rule", id
+		}
+		return "file_rule.update", "file_rule", id
+
 	// ── shares ──
 	case method == http.MethodPost && p == "/api/files/share":
 		return "share.create", "share", ""
@@ -666,6 +679,26 @@ func ActionForPath(method, p, id, name string) (string, string, string) {
 		return "ai.file.grant_set", "node", ""
 	case method == http.MethodPost && strings.HasPrefix(p, "/api/ai/permissions/") && strings.HasSuffix(p, "/revoke"):
 		return "ai.file.grant_revoke", "grant", id
+
+	// ── open uploads (handlers/quota_breakdown.go) ──
+	// An upload ended by an administrator; the handler names whose and what.
+	case method == http.MethodDelete && strings.HasPrefix(p, "/api/admin/quota/uploads/"):
+		return "upload.cancel", "upload", id
+
+	// ── going back to an earlier moment ── (its end is a row of its own:
+	// rewind.finish, internal/rewind)
+	case method == http.MethodPost && p == "/api/admin/rewinds":
+		return "rewind.preview", "rewind", ""
+	case method == http.MethodPost && strings.HasPrefix(p, "/api/admin/rewinds/") && strings.HasSuffix(p, "/start"):
+		return "rewind.start", "rewind", id
+	case method == http.MethodPost && strings.HasPrefix(p, "/api/admin/rewinds/") && strings.HasSuffix(p, "/stop"):
+		return "rewind.stop", "rewind", id
+	case method == http.MethodPost && strings.HasPrefix(p, "/api/admin/rewinds/") && strings.HasSuffix(p, "/resume"):
+		return "rewind.resume", "rewind", id
+	case method == http.MethodPatch && strings.HasPrefix(p, "/api/admin/rewinds/") && strings.HasSuffix(p, "/items"):
+		return "rewind.select", "rewind", id
+	case method == http.MethodDelete && strings.HasPrefix(p, "/api/admin/rewinds/") && id != "":
+		return "rewind.delete", "rewind", id
 
 	// ── trash ──
 	case method == http.MethodPost && p == "/api/admin/trash/empty":

@@ -425,22 +425,16 @@ export function useE2eFiles(deps: E2eFilesDeps) {
   }
 
   /**
-   * An administrator's "delete the original for good", once the encrypted copy
-   * is committed: every version the original kept (row and bytes), then the
-   * original itself — into the trash synchronously, so its entry exists — and
-   * that trash entry. The versions go first, while the file is still live and
-   * its history can be listed; a trash purge would drop their rows but not
-   * necessarily what they stored.
+   * "Delete the original for good", once the encrypted copy is stored: the
+   * original goes to the trash — synchronously, so its entry exists — and the
+   * server deletes that entry with every version of it. The protection period
+   * does not hold them back: the server looks at the encrypted copy itself
+   * before it lets go of anything. Where it refuses, the original stays in the
+   * trash, not readable in its folder, and the refusal is what the caller tells.
    */
-  async function purgeOriginal(n: FileNode, nodeId: number): Promise<void> {
-    for (const v of await api.listVersions(nodeId)) await api.purgeVersion(v.id);
+  async function purgeOriginal(n: FileNode, nodeId: number, encrypted: string): Promise<void> {
     await api.deleteItems(wireParentPath(n.path), [n.path]);
-    try {
-      await api.purgeTrash(nodeId);
-    } catch (err) {
-      // No trash on this server: the delete above was already for good.
-      if ((err as { status?: number }).status !== 404) throw err;
-    }
+    await api.e2ePurgeOriginal({ path: n.path, node_id: nodeId, encrypted });
   }
 
   async function submitEncrypt(payload: { password: string; hideName: boolean; purge?: boolean }) {
@@ -476,7 +470,7 @@ export function useE2eFiles(deps: E2eFilesDeps) {
       // Only now — the encrypted copy is committed — does the original go.
       if (purge) {
         try {
-          await purgeOriginal(n, n.id as number);
+          await purgeOriginal(n, n.id as number, fxePath);
         } catch (err) {
           encryptTarget.value = null;
           deps.emitError(messageOf(err), 'fxe-purge-original');

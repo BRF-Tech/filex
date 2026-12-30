@@ -98,6 +98,7 @@ func (Driver) NewStore(sqlDB *sql.DB) db.Store {
 	s.StorageOrderSQL = &db.StorageOrderSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Who put a row in the trash (00061), written once in internal/db.
 	s.NodeDeletedBySQL = &db.NodeDeletedBySQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	s.NodeGoneSQL = &db.NodeGoneSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Drafts (00064), written once in internal/db.
 	s.DraftSQL = &db.DraftSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Recent searches (00090), the same way.
@@ -111,10 +112,15 @@ func (Driver) NewStore(sqlDB *sql.DB) db.Store {
 	s.VanishedSQL = &db.VanishedSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// The file check's findings (00158), the same way.
 	s.FileDamageSQL = &db.FileDamageSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	// What happened to the files, and the versions of those gone (00170).
+	s.FileChangeSQL = &db.FileChangeSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	s.RewindSQL = &db.RewindSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders, Time: db.PlainTime}
 	s.TenantQuotaSQL = &db.TenantQuotaSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders, CastSums: true}
 	s.NodeUnavailableSQL = &db.NodeUnavailableSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Why a link will not open (00098), written once in internal/db.
 	s.NodeLinkStateSQL = &db.NodeLinkStateSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	// How a file of an encrypted folder starts (00166), the same way.
+	s.NodeE2EHeadSQL = &db.NodeE2EHeadSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// A full scan's peak memory (00139), written once in internal/db.
 	s.SyncRunMemorySQL = &db.SyncRunMemorySQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// A page of a person's Recent / Starred, and which rows carry a star
@@ -173,6 +179,8 @@ func (Driver) NewStore(sqlDB *sql.DB) db.Store {
 	s.UploaderSQL = &db.UploaderSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Imports from another cloud (00156), the same way; times are unix seconds.
 	s.ImportSQL = &db.ImportSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
+	// Rules on files (00190), the same way; times are unix milliseconds.
+	s.RuleSQL = &db.RuleSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
 	// Templates an administrator replaced (00137), the same way; times are
 	// unix seconds.
 	s.TemplateSQL = &db.TemplateSQL{Pool: sqlDB, Placeholders: db.DollarPlaceholders}
@@ -197,6 +205,7 @@ type Store struct {
 	*db.StorageOrderSQL
 	// SetNodeDeletedBy (internal/db node_deleted_by_sql.go).
 	*db.NodeDeletedBySQL
+	*db.NodeGoneSQL
 	// The drafts methods (internal/db drafts_sql.go).
 	*db.DraftSQL
 	// A person's recent searches (internal/db recent_searches_sql.go,
@@ -211,6 +220,12 @@ type Store struct {
 	*db.VanishedSQL
 	// The file check (internal/db file_damage_sql.go, migration 00158).
 	*db.FileDamageSQL
+	// The change journal and the kept versions (internal/db
+	// file_change_sql.go, migration 00170).
+	*db.FileChangeSQL
+	// Going back to an earlier moment (internal/db rewind_sql.go, migration
+	// 00171).
+	*db.RewindSQL
 	// MarkNodeUnavailable, ClearNodeUnavailable, UnavailableAt (internal/db
 	// node_unavailable_sql.go, migration 00078).
 	*db.NodeUnavailableSQL
@@ -218,6 +233,9 @@ type Store struct {
 	// SetNodeLinkState, NodeLinkStates (internal/db node_link_state_sql.go,
 	// migration 00098).
 	*db.NodeLinkStateSQL
+	// SetNodeE2EHead, NodeE2EHeads (internal/db node_e2e_head_sql.go,
+	// migration 00166).
+	*db.NodeE2EHeadSQL
 	// SetSyncRunPeakMemory, SyncRunPeaks, LastMeasuredSyncRun (internal/db
 	// sync_run_memory_sql.go, migration 00139).
 	*db.SyncRunMemorySQL
@@ -247,6 +265,8 @@ type Store struct {
 	*db.UploaderSQL
 	// Imports from another cloud (internal/db imports_sql.go, migration 00156).
 	*db.ImportSQL
+	// Rules on files (internal/db rules_sql.go, migration 00190).
+	*db.RuleSQL
 	// The templates an administrator replaced (internal/db templates_sql.go,
 	// migration 00137).
 	*db.TemplateSQL
@@ -538,11 +558,12 @@ func (s *Store) CreateNode(ctx context.Context, n *model.Node) (*model.Node, err
 	}
 	// See the sqlite driver: attribution rides the INSERT so a bulk write costs
 	// no extra round trips. nil owner/actor is SYSTEM and is written as NULL.
+	digest, fingerprint := db.NewNodeDigest(ctx, n)
 	row := s.conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO nodes (storage_id, parent_id, name, path, path_hash, storage_key, type, size, mime, etag, backend_mtime, sync_state, transfer_state, owner_id, last_actor_id, external_upload, sha256, hashed_etag)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		 RETURNING `+nodeColumns(),
-		n.StorageID, n.ParentID, n.Name, n.Path, n.PathHash, n.StorageKey, n.Type, n.Size, n.Mime, n.Etag, n.BackendMtime, n.SyncState, transferState, n.OwnerID, n.LastActorID, n.ExternalUpload, n.SHA256, hashedFingerprint(n))
+		n.StorageID, n.ParentID, n.Name, n.Path, n.PathHash, n.StorageKey, n.Type, n.Size, n.Mime, n.Etag, n.BackendMtime, n.SyncState, transferState, n.OwnerID, n.LastActorID, n.ExternalUpload, digest, fingerprint)
 	return scanNode(row)
 }
 
@@ -886,7 +907,15 @@ func (s *Store) SetProviderE2EAllowed(ctx context.Context, providerID int64, all
 
 func (s *Store) UpdateNodeMeta(ctx context.Context, id int64, size int64, mime, etag string, mtime time.Time) error {
 	digest, fingerprint := db.NodeDigest(ctx, size, etag, mtime)
-	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE nodes SET size=$1, mime=$2, etag=$3, backend_mtime=$4, sha256=$5, hashed_etag=$6, seen_at=NOW(), updated_at=NOW() WHERE id=$7`, size, mime, etag, mtime, digest, fingerprint, id)
+	actor, named := db.NodeActor(ctx)
+	const who = `last_actor_id=CASE WHEN $5::boolean THEN $6::bigint ELSE last_actor_id END, seen_at=NOW(), updated_at=NOW() WHERE id=$7`
+	if digest == "" {
+		_, err := s.conn(ctx).ExecContext(ctx, `UPDATE nodes SET size=$1, mime=$2, etag=$3, backend_mtime=$4, hashed_etag=`+db.OutdatedDigestSQL+`, sha256='', `+who,
+			size, mime, etag, mtime, named, actor, id)
+		return err
+	}
+	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE nodes SET size=$1, mime=$2, etag=$3, backend_mtime=$4, sha256=$8, hashed_etag=$9, `+who,
+		size, mime, etag, mtime, named, actor, id, digest, fingerprint)
 	return err
 }
 
@@ -1024,11 +1053,6 @@ func (s *Store) restoreTrashedSubtree(ctx context.Context, storageID int64, tras
 
 func (s *Store) SoftDeleteNode(ctx context.Context, id int64) error {
 	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE nodes SET deleted_at=NOW(), deleted_by=NULL WHERE id=$1`, id)
-	return err
-}
-
-func (s *Store) HardDeleteNode(ctx context.Context, id int64) error {
-	_, err := s.conn(ctx).ExecContext(ctx, `DELETE FROM nodes WHERE id=$1`, id)
 	return err
 }
 
@@ -2626,19 +2650,19 @@ func (s *Store) ExistingNodeIDs(ctx context.Context, ids []int64) (map[int64]boo
 
 func (s *Store) CreateNodeVersion(ctx context.Context, v *model.NodeVersion) (*model.NodeVersion, error) {
 	var id int64
+	v.CreatedAt = time.Now() // this server's clock, as the journal's (internal/rewind)
 	err := s.conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO node_versions (node_id, version_n, storage_key, size, etag, sha256) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-		v.NodeID, v.VersionN, v.StorageKey, v.Size, v.Etag, v.SHA256).Scan(&id)
+		`INSERT INTO node_versions (node_id, version_n, storage_key, size, etag, sha256, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		v.NodeID, v.VersionN, v.StorageKey, v.Size, v.Etag, v.SHA256, v.CreatedAt.UTC()).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
 	v.ID = id
-	v.CreatedAt = time.Now()
 	return v, nil
 }
 
 func (s *Store) ListNodeVersions(ctx context.Context, nodeID int64) ([]*model.NodeVersion, error) {
-	rows, err := s.conn(ctx).QueryContext(ctx, `SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), COALESCE(sha256,''), created_at FROM node_versions WHERE node_id=$1 ORDER BY version_n DESC`, nodeID)
+	rows, err := s.conn(ctx).QueryContext(ctx, `SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), COALESCE(sha256,''), created_at, hold_until FROM node_versions WHERE node_id=$1 ORDER BY version_n DESC`, nodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -2646,7 +2670,7 @@ func (s *Store) ListNodeVersions(ctx context.Context, nodeID int64) ([]*model.No
 	var out []*model.NodeVersion
 	for rows.Next() {
 		v := &model.NodeVersion{}
-		if err := rows.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.SHA256, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.SHA256, &v.CreatedAt, &v.HoldUntil); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -2679,13 +2703,6 @@ var (
 
 func nodeColumns() string { return nodeColumnList }
 
-func hashedFingerprint(n *model.Node) string {
-	if n.SHA256 == "" {
-		return ""
-	}
-	return n.ContentFingerprint()
-}
-
 func scanNode(r rowScanner) (*model.Node, error) {
 	n := &model.Node{}
 	var fingerprint string
@@ -2694,9 +2711,7 @@ func scanNode(r rowScanner) (*model.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	if fingerprint != n.ContentFingerprint() {
-		n.SHA256 = ""
-	}
+	n.SettleDigest(fingerprint)
 	n.UnavailableReason, n.Unavailable = unavailable.String, unavailable.Valid && unavailable.String != ""
 	return n, nil
 }
@@ -3325,9 +3340,9 @@ func (s *Store) ListConflictsByStorage(ctx context.Context, storageID int64, lim
 // GetNodeVersion looks up a single version row by id.
 func (s *Store) GetNodeVersion(ctx context.Context, id int64) (*model.NodeVersion, error) {
 	row := s.conn(ctx).QueryRowContext(ctx,
-		`SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), COALESCE(sha256,''), created_at FROM node_versions WHERE id=$1`, id)
+		`SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), COALESCE(sha256,''), created_at, hold_until FROM node_versions WHERE id=$1`, id)
 	v := &model.NodeVersion{}
-	if err := row.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.SHA256, &v.CreatedAt); err != nil {
+	if err := row.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.SHA256, &v.CreatedAt, &v.HoldUntil); err != nil {
 		return nil, err
 	}
 	return v, nil
@@ -3356,7 +3371,7 @@ func (s *Store) DeleteOldNodeVersions(ctx context.Context, nodeID int64, keep in
 		keep = 0
 	}
 	rows, err := s.conn(ctx).QueryContext(ctx,
-		`SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), COALESCE(sha256,''), created_at
+		`SELECT id, node_id, version_n, COALESCE(storage_key,''), size, COALESCE(etag,''), COALESCE(sha256,''), created_at, hold_until
 		 FROM node_versions
 		 WHERE node_id=$1
 		 ORDER BY version_n DESC
@@ -3368,8 +3383,11 @@ func (s *Store) DeleteOldNodeVersions(ctx context.Context, nodeID int64, keep in
 	var doomed []*model.NodeVersion
 	for rows.Next() {
 		v := &model.NodeVersion{}
-		if err := rows.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.SHA256, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.NodeID, &v.VersionN, &v.StorageKey, &v.Size, &v.Etag, &v.SHA256, &v.CreatedAt, &v.HoldUntil); err != nil {
 			return nil, err
+		}
+		if v.HoldUntil != nil && *v.HoldUntil > time.Now().Unix() {
+			continue // held (internal/rewind)
 		}
 		doomed = append(doomed, v)
 	}

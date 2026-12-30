@@ -107,6 +107,10 @@ name - never as its neighbour without the space.
   the name).
 - **Shared folders** open every file, a backslash in its name included, on a
   storage whose disk is not Windows'.
+- **A file with a backslash in its name** follows the rules of both places it can
+  be read as: for `a\b.txt`, those of the folder it is in and those of a folder
+  `a` there (permissions, a role's folder exceptions, locks, encryption). The
+  stricter one holds, on every storage.
 - **WebDAV** reads `.` and `..` in a URL path as directions, never as names,
   and answers `403` for a copy or a move onto another spelling of the same
   file (`./a.txt`).

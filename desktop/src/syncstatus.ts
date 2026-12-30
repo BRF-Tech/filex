@@ -155,6 +155,9 @@ export interface PairHealth {
   /** Its last failure (the engine's sentence) — until a later pass of the
    *  SAME pair completes clean. */
   error: string | null;
+  /** Set with an error the person can lift: the folder may be on a filex
+   *  drive, and only they know that it is not (`filex sync allow`). */
+  canAllow?: boolean;
   /** The last thing the engine said it did for this pair. */
   line: string | null;
   local: LocalNote | null;
@@ -281,6 +284,7 @@ export function pairView(st: SyncStatus, pairId: string): PairHealth {
     busy: h?.busy ?? null,
     passed: h?.passed === true,
     renamed: h?.renamed ?? [],
+    ...(h?.error && h.canAllow ? { canAllow: true } : {}),
   };
 }
 
@@ -465,6 +469,8 @@ export function absorbEvent(st: SyncStatus, ev: EngineEvent, now = new Date()): 
       // had: that pair's error until its next clean pass.
       if (st.active?.pairId === id) st.active = null;
       h.error = ev.message;
+      if (ev.params.can_allow === true) h.canAllow = true;
+      else delete h.canAllow;
       return;
     case 'local': {
       const s = str(ev.params.state);
@@ -504,6 +510,7 @@ export function absorbEvent(st: SyncStatus, ev: EngineEvent, now = new Date()): 
       // it, on the same ordered stream.
       st.lastError = null;
       if (!(num(ev.params.failed) ?? 0)) h.error = null;
+      delete h.canAllow;
       // Its names-here notes follow it on the same ordered stream: a full
       // pass starts the list afresh (none following clears it); a targeted
       // pass (`full: false`) only adds to it.

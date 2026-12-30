@@ -8,10 +8,10 @@ import (
 	"net/http/cookiejar"
 	"testing"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // Dual-side login, measured through the real router rather than through the
@@ -23,7 +23,7 @@ import (
 
 func seedUser(t *testing.T, store db.Store, email, password string) *model.User {
 	t.Helper()
-	hash, err := authlocal.HashPassword(password)
+	hash, err := dbtest.HashPassword(password)
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

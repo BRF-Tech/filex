@@ -90,7 +90,21 @@ which the Users page shows beside each permission and every refusal names.
 | `files.tag` | Add and remove tags |
 
 A write decides create vs modify **per file**: replacing a file that is there is
-`files.modify`, adding one is `files.create`.
+`files.modify`, adding one is `files.create`. An extraction asks every member
+of the archive this way, at the path it lands at, and lists the ones it left out
+([ARCHIVES.md](ARCHIVES.md)). A copy asks `files.create` for every file inside a
+copied folder, and a folder that is moved or renamed is refused when a file in
+it would arrive where the account may not put one. An app's result is asked
+where it lands: `files.create` for a new file, `files.modify` for a new version
+(on an app's public page, of the account that opened the link).
+
+**A folder goes with what is in it.** Deleting, moving or renaming a folder is
+refused as a whole when the account may not do that to a file or folder inside
+it, and restoring one from the trash when it may not add everything where it goes
+back to. A copy, a move, a delete, a rename or a restore that waits in the queue
+asks again when its turn comes, so a file put into the folder meanwhile, or a
+right taken away, counts: that item is left as it is, and the row says so
+(`job_item_denied`).
 
 ### Sharing and features
 
@@ -402,7 +416,7 @@ the 30, per role and per person; the app's manifest declares them
 
 A public link hands an item to people without an account, so making one needs
 edit rights on the item **and** `share.links` (a file request:
-`share.upload_links`) - on every door alike: the Share dialog, the agent API
+`share.upload_links`, and `files.create` in the folder) - on every door alike: the Share dialog, the agent API
 and the MCP `file_share` tool. A download link also needs `files.download` on
 the item, and a folder link serves, lists and packs only the files inside it
 that its creator may download. A link an app opens hands over only what the
@@ -412,7 +426,7 @@ page itself stays ([APP-PLUGINS-API.md](APP-PLUGINS-API.md#an-apps-public-page-i
 
 It keeps needing them. A link answers only while the person who made it
 **still** holds that permission, at the editor level, on the item (and, for a
-download link, `files.download` there): take
+download link, `files.download` there; for a file request, `files.create`): take
 `share.links` away from them - by a role, an exception, a folder part of a
 custom role, by taking their editor grant on the folder, or by taking them out
 of the group whose grant or role gave it - and every link

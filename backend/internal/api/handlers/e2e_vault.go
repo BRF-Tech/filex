@@ -19,7 +19,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
@@ -667,13 +669,15 @@ func (h *E2EVault) Create(w http.ResponseWriter, r *http.Request) {
 			vaultRemove(ctx, drv, rel)
 		}
 	}
-	if err := wr.Write(ctx, markerRel, bytes.NewReader(req.Marker), int64(len(req.Marker))); err != nil {
+	markerCtx, err := filesum.Write(ctx, wr, markerRel, bytes.NewReader(req.Marker), int64(len(req.Marker)))
+	if err != nil {
 		undo()
 		writeDriverErr(w, r, "write", err)
 		return
 	}
 	vaultMkdirs(ctx, drv, rel, "v/idx")
-	if err := wr.Write(ctx, indexRel, bytes.NewReader(index), int64(len(index))); err != nil {
+	indexCtx, err := filesum.Write(ctx, wr, indexRel, bytes.NewReader(index), int64(len(index)))
+	if err != nil {
 		undo()
 		writeDriverErr(w, r, "write", err)
 		return
@@ -681,8 +685,8 @@ func (h *E2EVault) Create(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.M.ensureDirChain(ctx, st.ID, rel); err != nil {
 		slog.Warn("vault: catalogue", slog.Int64("storage", st.ID), slog.String("err", err.Error()))
 	}
-	h.recordFile(ctx, st, drv, markerRel, int64(len(req.Marker)), "application/json")
-	h.recordFile(ctx, st, drv, indexRel, int64(len(index)), vaultObjectMime)
+	h.recordFile(markerCtx, st, drv, markerRel, int64(len(req.Marker)), "application/json")
+	h.recordFile(indexCtx, st, drv, indexRel, int64(len(index)), vaultObjectMime)
 
 	h.audit(ctx, r, userIDOf(u), "vault.create", info.IDHex(), map[string]any{
 		"storage":   st.Name,
@@ -1205,7 +1209,8 @@ func (h *E2EVault) PutPack(w http.ResponseWriter, r *http.Request) {
 	}
 	vaultMkdirs(ctx, v.drv, v.rel, path.Dir(e2e.VaultPackPath(id)))
 	rest := &exactReader{r: body, remain: size - int64(len(hdr))}
-	if err := wr.Write(ctx, packRel, io.MultiReader(bytes.NewReader(hdr), rest), size); err != nil {
+	packCtx, err := filesum.Write(ctx, wr, packRel, io.MultiReader(bytes.NewReader(hdr), rest), size)
+	if err != nil {
 		vaultRemove(context.WithoutCancel(ctx), v.drv, packRel)
 		if rest.bad || errors.Is(err, errVaultBodySize) {
 			vaultBadObject(w, r, "a pack is exactly 2^"+strconv.Itoa(v.info.PackLog2)+" bytes")
@@ -1214,7 +1219,7 @@ func (h *E2EVault) PutPack(w http.ResponseWriter, r *http.Request) {
 		writeDriverErr(w, r, "write", err)
 		return
 	}
-	h.recordFile(ctx, v.st, v.drv, packRel, size, vaultObjectMime)
+	h.recordFile(packCtx, v.st, v.drv, packRel, size, vaultObjectMime)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": hex.EncodeToString(id[:])})
 }
 
@@ -1334,7 +1339,8 @@ func (h *E2EVault) PutIndex(w http.ResponseWriter, r *http.Request) {
 	wctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	rest := &exactReader{r: body, remain: size - int64(len(hdr))}
-	werr := wr.Write(wctx, target, io.MultiReader(bytes.NewReader(hdr), rest), size)
+	sumCtx, werr := filesum.Write(wctx, wr, target, io.MultiReader(bytes.NewReader(hdr), rest), size)
+	sum := db.WrittenDigest(sumCtx, target, size)
 	if werr == nil && !direct {
 		if h.Locks.Now().After(deadline) {
 			werr = context.DeadlineExceeded
@@ -1355,7 +1361,7 @@ func (h *E2EVault) PutIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	end(true)
-	h.recordFile(ctx, v.st, v.drv, finalRel, size, vaultObjectMime)
+	h.recordFile(db.WithWrittenDigest(ctx, finalRel, size, sum), v.st, v.drv, finalRel, size, vaultObjectMime)
 	emitVault(v.st.ID, v.rel, realtime.VaultEvent{Type: realtime.VaultGenerationEvent, Generation: gen})
 	writeJSON(w, http.StatusCreated, map[string]any{"generation": gen})
 }

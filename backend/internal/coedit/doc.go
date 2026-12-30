@@ -16,7 +16,9 @@
 //     writers sealed, and a reader notices a gap, a swap or a replay;
 //   - keeps the "save lock" promise a Document Server makes with a lease:
 //     changes are appended only by the one member holding it, and the lease
-//     goes only to a member that has seen every change already in the log;
+//     goes only to a member that has seen every change already in the log.
+//     filex's own text editor (TextApp) needs none: its changes merge, and
+//     the place alone keeps them in order (KindText);
 //   - writes the entries everybody has to agree on itself: who joined (with
 //     the editor's per-session user index, never given twice), who left
 //     (and when a member's page went away: dropped after MemberTTL), and
@@ -46,6 +48,10 @@
 //     the folder key (SetKey), and the server cannot open it.
 //
 // # State
+//
+// The session of a file that is renamed goes with it (moved.go), while it has
+// a writer it holds the file's lock (lock.go), and when an encrypted folder's
+// key changes its sessions get theirs sealed again (rekey.go).
 //
 // Everything is in the database (migration 00107): sessions move by
 // compare-and-set on their `rev`, so two filex processes on one database can

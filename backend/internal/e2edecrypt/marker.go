@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/e2e"
@@ -394,6 +395,11 @@ func (m *Marker) UnlockRecoveryKey(recoveryKey string) (*Keys, error) {
 	}
 	return m.withNames(fmk)
 }
+
+// KeysOf is the folder's keys by its folder key, for whoever has that already.
+// It is an error when a slot that is sealed under the folder key does not open;
+// a key file without one says nothing about the key.
+func (m *Marker) KeysOf(fmk []byte) (*Keys, error) { return m.withNames(slices.Clone(fmk)) }
 
 func (m *Marker) withNames(fmk []byte) (*Keys, error) {
 	k := &Keys{FMK: fmk}

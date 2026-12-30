@@ -71,6 +71,7 @@ export async function loginAs(page: Page, email = ADMIN_EMAIL, password = ADMIN_
   const submit = page
     .getByRole('button', { name: 'Sign in', exact: true })
     .or(page.getByRole('button', { name: 'Oturum aç', exact: true }));
+  const leavable = whenLeavable(page);
   await submit.first().click();
   // ⚠ No hand-rolled budget here: this inherits the project's
   // `navigationTimeout` (15s), and the 10s it used to hardcode was TIGHTER
@@ -88,6 +89,40 @@ export async function loginAs(page: Page, email = ADMIN_EMAIL, password = ADMIN_
   // (web/src/lib/startPage.ts). Waiting for /admin/dashboard timed out on a
   // login that had worked, and every spec behind this helper went red for it.
   await page.waitForURL(/\/admin\/(home|dashboard)([?#]|$)/);
+  await leavable();
+}
+
+/**
+ * WebKit only: resolves when the page asks the server for nothing any more, so
+ * that the caller's next `goto` leaves a page at rest.
+ *
+ * ⚠⚠ Playwright's WebKit loses its network process when a navigation cancels
+ * requests that are on their way: "WebKit encountered an internal error" on the
+ * `goto`, and the session cookie gone with the process (docs/CONTRIBUTING.md,
+ * "Known flaky"). In the traces of 134, 171 and 230 (2026-12-29) the entry just
+ * before the error is a request of the start page, "Load request cancelled",
+ * within 5 ms. `loginAs` lands on that page while it is still asking, and most
+ * specs go on with a `goto`.
+ *
+ * Nothing in flight for a quarter of a second, 5 s at most: a spec that holds a
+ * request back on purpose is let through as before.
+ */
+function whenLeavable(page: Page): () => Promise<void> {
+  if (page.context().browser()?.browserType().name() !== 'webkit') return async () => {};
+  const open = new Set<Request>();
+  let last = Date.now();
+  const began = (r: Request) => { open.add(r); last = Date.now(); };
+  const ended = (r: Request) => { open.delete(r); last = Date.now(); };
+  page.on('request', began);
+  page.on('requestfinished', ended);
+  page.on('requestfailed', ended);
+  return async () => {
+    const end = Date.now() + 5_000;
+    while (Date.now() < end && (open.size || Date.now() - last < 250)) await page.waitForTimeout(50);
+    page.off('request', began);
+    page.off('requestfinished', ended);
+    page.off('requestfailed', ended);
+  };
 }
 
 /**

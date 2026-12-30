@@ -43,8 +43,6 @@ package redis
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -477,31 +475,11 @@ func (d *Driver) Close() error {
 // future routes the id into the scheduled ZSET; otherwise it lands in the
 // pending set immediately, at the position its priority and arrival earn.
 func (d *Driver) Enqueue(ctx context.Context, op queue.Op) (string, error) {
-	if op.Type == "" {
-		return "", errors.New("queue/redis: op.Type required")
-	}
-	if op.MaxAttempts == 0 {
-		op.MaxAttempts = queue.DefaultMaxAttempts
-	}
-	if op.Status == "" {
-		op.Status = queue.StatusPending
+	body, err := queue.Fill("redis", &op)
+	if err != nil {
+		return "", err
 	}
 	id := op.ID
-	if id == "" {
-		var err error
-		id, err = newID()
-		if err != nil {
-			return "", err
-		}
-	}
-	payload := op.Payload
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return "", fmt.Errorf("queue/redis: marshal payload: %w", err)
-	}
 	now := time.Now().UTC()
 	if op.EnqueuedAt.IsZero() {
 		op.EnqueuedAt = now
@@ -1367,16 +1345,4 @@ func parseTime(s string) (time.Time, bool) {
 		}
 	}
 	return t.UTC(), true
-}
-
-// newID returns a 16-byte hex random string. Same shape as the SQL
-// drivers so an op id round-trips between them without re-encoding —
-// useful when an operator migrates between drivers via mu manual
-// export/import.
-func newID() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b[:]), nil
 }

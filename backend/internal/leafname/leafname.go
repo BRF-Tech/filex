@@ -139,6 +139,50 @@ func DotSegment(seg string) bool {
 	return strings.Contains(seg, "..") && strings.Trim(seg, ". ") == ""
 }
 
+// Climbs reports a path with a DotSegment that is a way up (`..`, or dots and
+// spaces holding it) when a backslash is read as a separator too. filex reads a
+// path the POSIX way, where a backslash is part of a name; what is behind it (a
+// Windows host, a server elsewhere) may not. Such a path is refused on every
+// host, and one without a way up keeps its backslash (`a\b.txt` is a name).
+func Climbs(rel string) bool {
+	if !strings.Contains(rel, "..") {
+		return false
+	}
+	for _, seg := range strings.FieldsFunc(rel, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg != "." && DotSegment(seg) {
+			return true
+		}
+	}
+	return false
+}
+
+// ⚠ The three below are the one place that says what a backslash in a path may
+// be. A rule about WHERE a path is (a permission, a lock, an encrypted folder)
+// asks for both readings and takes the stricter answer, on every host.
+
+// OtherReading is rel with its backslashes read as separators; false when it
+// has none, and there is one reading.
+func OtherReading(rel string) (string, bool) {
+	if !strings.Contains(rel, `\`) {
+		return "", false
+	}
+	return strings.ReplaceAll(rel, `\`, "/"), true
+}
+
+// LeavesByBackslash reports a path that climbs (Climbs) and has a backslash:
+// one whose other reading may be outside the folder it is asked about in. A
+// path without a backslash is the caller's own to judge.
+func LeavesByBackslash(rel string) bool {
+	return strings.Contains(rel, `\`) && Climbs(rel)
+}
+
+// Folder is the folder rel is in ("" the storage), cut at the last separator of
+// either reading: the folders above it are those of both.
+func Folder(rel string) string {
+	rel = strings.Trim(rel, "/")
+	return rel[:max(strings.LastIndexAny(rel, `/\`), 0)]
+}
+
 // CheckPath is Check on every segment of a slash-separated relative path, for
 // a door where one request makes the folders on the way too (an S3 key, a
 // path a client hands over whole). An empty segment - a leading, trailing or

@@ -36,6 +36,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 const realmPass = "RealmPass!1"
@@ -63,7 +64,7 @@ func realmServer(t *testing.T) *realmFixture {
 	require.Equal(t, "acme", acme.Realm)
 
 	mk := func(email string, p *model.Provider) *model.User {
-		hash, err := authlocal.HashPassword(realmPass)
+		hash, err := dbtest.HashPassword(realmPass)
 		require.NoError(t, err)
 		u, err := store.CreateUser(ctx, email, hash, model.RoleUser, "en", "UTC")
 		require.NoError(t, err)
@@ -242,7 +243,7 @@ func TestHandoff_TicketRules(t *testing.T) {
 	ctx := context.Background()
 	p, err := store.CreateProvider(ctx, &model.Provider{Slug: "acme", Host: "files.acme.test", Enabled: true})
 	require.NoError(t, err)
-	hash, _ := authlocal.HashPassword(realmPass)
+	hash, _ := dbtest.HashPassword(realmPass)
 	u, err := store.CreateUser(ctx, "x@acme.local", hash, model.RoleUser, "en", "UTC")
 	require.NoError(t, err)
 	require.NoError(t, store.SetUserProvider(ctx, u.ID, p.ID, ""))

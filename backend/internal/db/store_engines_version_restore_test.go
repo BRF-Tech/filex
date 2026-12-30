@@ -17,6 +17,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 	"github.com/brf-tech/filex/backend/internal/versioning"
 	"github.com/brf-tech/filex/backend/internal/writehook"
 )
@@ -34,6 +35,7 @@ type versionedFile struct {
 func newVersionedFile(t *testing.T, store db.Store, n int) *versionedFile {
 	t.Helper()
 	ctx := context.Background()
+	dbtest.NoProtection(t, store)
 	f := &versionedFile{store: store, root: t.TempDir()}
 	st, err := store.CreateStorage(ctx, &model.Storage{Name: "main", Driver: "local", MountPath: f.root, Enabled: true})
 	require.NoError(t, err)

@@ -56,10 +56,17 @@ var notConfinedByTheMiddleware = map[string]string{
 	// storage + folder through aiOps.resolveStorage, which enforces a `root:`
 	// key's root itself (uploaders.go settle), before the folder is made.
 	"uploaderRequest.folder": "an uploader's folder, confined in the handler by aiOps.resolveStorage (uploaders.go settle), on a route the middleware does not wrap",
+	// POST /api/admin/rewinds: mayLook refuses a `root:` key on every rewind
+	// route before a body is read (TestRewinds_KeysAndOrdinaryAccounts).
+	"Rewinds.Create.req.new_files_folder": "admin-only, a root: token is refused before the body is read",
 	// POST /api/files/imports: the folder of the OTHER cloud. The destination
 	// is `dest`, which the middleware knows; a confined caller is refused on
 	// every import route besides.
 	"Imports.Create.req.source_folder": "a folder of the person's account on another cloud, not a path in a storage here (the destination is `dest`, confined)",
+	// /api/files/rules (#101): a rule acts later, outside any request, so a
+	// confined caller has none at all: Rules.person refuses it on every route.
+	"ruleBody.trigger.folder":   "the folder a rule is about; a `root:` key is refused on every rule route (rules.go person)",
+	"ruleBody.actions[].folder": "the folder a rule's file goes to; a `root:` key is refused on every rule route (rules.go person)",
 }
 
 // decodedBody is one request body a handler decodes: its type (or the

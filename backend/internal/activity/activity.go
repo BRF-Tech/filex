@@ -97,6 +97,7 @@ type Entry struct {
 	Credential string         `json:"credential,omitempty"`
 	IP         string         `json:"ip,omitempty"`
 	Protocol   string         `json:"protocol"`
+	Client     string         `json:"client,omitempty"`
 	Action     string         `json:"action"`
 	Path       string         `json:"path"`
 	DestPath   string         `json:"dest_path,omitempty"`
@@ -120,9 +121,20 @@ type Source struct {
 	IP         string `json:"ip,omitempty"`
 	Protocol   string `json:"protocol,omitempty"`
 	Credential string `json:"credential,omitempty"`
+	// Client is the program (ClientOf).
+	Client string `json:"client,omitempty"`
 	// TenantOf is the account whose tenant the rows belong to when nobody is
 	// signed in: a public link's maker (Entry.TenantOf).
 	TenantOf int64 `json:"tenant_of,omitempty"`
+	// Rule and RuleRun say that a rule asked (internal/rules), for which of
+	// its runs, RuleStep with which of its actions, and RuleName what the rule
+	// is called. The change it makes starts no rule (history), its rows name
+	// the rule, and a server that takes over a run finds the job the last one
+	// opened by them (ops.FindRuleOp).
+	Rule     int64  `json:"rule,omitempty"`
+	RuleRun  int64  `json:"rule_run,omitempty"`
+	RuleStep int    `json:"rule_step,omitempty"`
+	RuleName string `json:"rule_name,omitempty"`
 }
 
 type sourceKey struct{}
@@ -141,8 +153,14 @@ func WithSource(ctx context.Context, s Source) context.Context {
 	if s.Credential == "" {
 		s.Credential = prev.Credential
 	}
+	if s.Client == "" {
+		s.Client = prev.Client
+	}
 	if s.TenantOf == 0 {
 		s.TenantOf = prev.TenantOf
+	}
+	if s.Rule == 0 {
+		s.Rule, s.RuleRun, s.RuleStep, s.RuleName = prev.Rule, prev.RuleRun, prev.RuleStep, prev.RuleName
 	}
 	return context.WithValue(ctx, sourceKey{}, s)
 }
@@ -271,8 +289,18 @@ func fill(ctx context.Context, e *Entry) {
 	if e.Protocol == "" {
 		e.Protocol = ProtocolOf(ctx, "")
 	}
+	if e.Client == "" {
+		e.Client = src.Client
+	}
 	if e.TenantOf == 0 {
 		e.TenantOf = src.TenantOf
+	}
+	if src.Rule > 0 {
+		detail := map[string]any{"rule": src.RuleName, "rule_id": src.Rule}
+		for k, v := range e.Detail {
+			detail[k] = v
+		}
+		e.Detail = detail
 	}
 	if e.Result == "" {
 		e.Result = ResultOK

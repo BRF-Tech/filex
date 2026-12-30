@@ -247,10 +247,30 @@ func (h *Trash) mayRestore(w http.ResponseWriter, r *http.Request, id int64) (no
 			return nil, false
 		}
 	}
-	if node != nil && !h.mayPlace(w, r, node) {
+	if node != nil && (!h.mayPlace(w, r, node) || !h.mayPlaceAll(w, r, node)) {
 		return nil, false
 	}
 	return node, true
+}
+
+// mayPlaceAll asks for everything in a trashed folder what mayRestore asked
+// for the folder: each file and folder goes back to its own path
+// (restoreRefusal).
+func (h *Trash) mayPlaceAll(w http.ResponseWriter, r *http.Request, node *model.Node) bool {
+	orig, known := trash.OriginalPath(node)
+	if h.ACL == nil || !known || node.Type != model.NodeTypeDirectory || h.Service == nil || h.Service.Resolver == nil {
+		return true
+	}
+	set, err := callerSetOn(r.Context(), h.ACL, h.Store, node.StorageID)
+	if err != nil {
+		return !writeRefusal(w, r, refusal{}, err)
+	}
+	drv, err := h.Service.Resolver(node.StorageID)
+	if err != nil {
+		return !writeRefusal(w, r, refusal{}, err)
+	}
+	ref, err := restoreRefusal(r.Context(), drv, set, node, orig, h.Service.Place(r.Context(), node))
+	return !writeRefusal(w, r, ref, err)
 }
 
 // mayPlace asks mayRestore's questions of the path the entry goes back to, when
@@ -372,6 +392,12 @@ type trashBatch struct {
 	Queued  bool      `json:"queued,omitempty"`
 	Ops     []*ops.Op `json:"ops,omitempty"`
 	Summary string    `json:"summary"`
+	// Protected is how many the protection period still holds, Until when the
+	// last of them is free, CanOverride whether the caller may delete them
+	// with a reason (protected.go).
+	Protected   int        `json:"protected,omitempty"`
+	Until       *time.Time `json:"until,omitempty"`
+	CanOverride bool       `json:"can_override,omitempty"`
 	// name is the entry the first failure names (a taken place), for the
 	// sentence only.
 	name string
@@ -743,10 +769,18 @@ func (h *Trash) announceRestore(ctx context.Context, nodeID int64) {
 // (ops.SubmitTrashEmpty): in the operations centre and the admin tray,
 // cancellable like every op, its tenant's alone, resumed after a restart —
 // and this request only watches it for a moment.
+//
+// What the protection period still holds stays in the trash and is counted in
+// `protected`; with an `override_reason` the platform's operator empties that
+// too (protected.go).
 func (h *Trash) AdminEmpty(w http.ResponseWriter, r *http.Request) {
-	older, storageID, err := emptyRequest(r)
+	older, storageID, reason, err := emptyRequest(r)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	over, ok := override(w, r, reason)
+	if !ok {
 		return
 	}
 	if h.Ops == nil {
@@ -760,6 +794,7 @@ func (h *Trash) AdminEmpty(w http.ResponseWriter, r *http.Request) {
 		OlderThanDays: older,
 		Reach:         trash.Reach(ctx),
 		Tenant:        ops.TenantKey(ctx),
+		Override:      over,
 	})
 	if errors.Is(err, ops.ErrTrashBusy) {
 		// The second press of a button that seemed to do nothing: told what
@@ -768,7 +803,7 @@ func (h *Trash) AdminEmpty(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":   "the trash is already being emptied",
 			"code":    "BUSY",
-			"job":     emptyStatusOf(op, lang),
+			"job":     h.emptied(ctx, op, lang),
 			"message": srvtext.Text(lang, "server.trash.empty.busy", nil),
 		})
 		return
@@ -794,7 +829,7 @@ func (h *Trash) AdminEmpty(w http.ResponseWriter, r *http.Request) {
 	if cur, err := h.Ops.Get(ctx, op.ID); err == nil {
 		op = cur
 	}
-	st := emptyStatusOf(op, lang)
+	st := h.emptied(ctx, op, lang)
 	if st.Error != "" {
 		// `error` stays the run's own (English) record for an operator's
 		// second line; `message` and `summary` are what a person is shown -
@@ -828,13 +863,15 @@ func (h *Trash) EmptyStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"running": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, emptyStatusOf(op, trashLang(r)))
+	writeJSON(w, http.StatusOK, h.emptied(r.Context(), op, trashLang(r)))
 }
 
 // EmptyPreview is "empty the trash" asked as a dry run: what POST
 // /api/admin/trash/empty would delete for the same `storage_id` and
 // `older_than_days`, counted by the purge's own Tally over the caller's own
-// Reach - `{dry_run: true, count, bytes, summary}`, nothing deleted.
+// Reach - `{dry_run: true, count, bytes, protected, can_override, summary}`,
+// nothing deleted. `protected` is what stays because the protection period
+// still holds it; `include_protected=1` counts as with an override_reason.
 //
 // ⚠⚠ Why (finding D1, 0.54). The explorer's confirmation said "This
 // permanently deletes 50 items (12 MB)" - the first page of the listing,
@@ -843,7 +880,7 @@ func (h *Trash) EmptyStatus(w http.ResponseWriter, r *http.Request) {
 // desktop app's swept working copies included, 61,844 items on one install.
 // The last screen before an irreversible delete names the server's number.
 func (h *Trash) EmptyPreview(w http.ResponseWriter, r *http.Request) {
-	older, storageID, err := emptyRequest(r)
+	older, storageID, _, err := emptyRequest(r)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -853,14 +890,25 @@ func (h *Trash) EmptyPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	n, b, err := h.Service.Tally(ctx, trash.EmptyJob{
+	job := trash.EmptyJob{
 		Before:    trash.EmptyCutoff(time.Now(), older),
 		StorageID: storageID,
 		Reach:     trash.Reach(ctx),
-	})
+		Override:  r.URL.Query().Get("include_protected") == "1" && canOverride(r),
+	}
+	n, b, err := h.Service.Tally(ctx, job)
 	if err != nil {
 		writeInternal(w, r, "EmptyPreview", err)
 		return
+	}
+	kept, err := h.Service.Protected(ctx, job)
+	if err != nil {
+		writeInternal(w, r, "EmptyPreview", err)
+		return
+	}
+	said := ops.SayTrashEmptyPreview(trashLang(r), n, b)
+	if n == 0 && kept > 0 {
+		said = "" // the trash is not empty
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"dry_run":         true,
@@ -868,7 +916,9 @@ func (h *Trash) EmptyPreview(w http.ResponseWriter, r *http.Request) {
 		"bytes":           b,
 		"storage_id":      storageID,
 		"older_than_days": older,
-		"summary":         ops.SayTrashEmptyPreview(trashLang(r), n, b),
+		"protected":       kept,
+		"can_override":    canOverride(r),
+		"summary":         ops.SayTrashProtected(trashLang(r), said, kept),
 	})
 }
 
@@ -900,6 +950,9 @@ type emptyStatus struct {
 	Error      string     `json:"error,omitempty"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// Protected is how many entries in the run's scope stay in the trash now
+	// because the protection period still holds them.
+	Protected int `json:"protected,omitempty"`
 	// Summary is where the run stands, in the reader's language
 	// (ops.SayTrashEmpty): what the explorer and the admin page show while it
 	// runs and when it ends (finding A4).
@@ -939,6 +992,22 @@ func emptyStatusOf(op *ops.Op, lang string) emptyStatus {
 	return st
 }
 
+// emptied is emptyStatusOf with what the run left in the trash because the
+// protection period still holds it.
+func (h *Trash) emptied(ctx context.Context, op *ops.Op, lang string) emptyStatus {
+	st := emptyStatusOf(op, lang)
+	if h.Service != nil && !st.Running {
+		if n, err := h.Service.Protected(ctx, ops.TrashJobOf(op)); err == nil && n > 0 {
+			st.Protected = n
+			if op.Status == ops.StatusOK && op.Done == 0 {
+				st.Summary = "" // not "there was nothing to delete"
+			}
+			st.Summary = ops.SayTrashProtected(lang, st.Summary, n)
+		}
+	}
+	return st
+}
+
 // emptyRequest reads what AdminEmpty was asked to purge.
 //
 // ⚠ storage_id is read, not merely decoded: it was once parsed into a struct
@@ -953,48 +1022,51 @@ func emptyStatusOf(op *ops.Op, lang string) emptyStatus {
 // count, or a storage_id that was not a number, was dropped the same way and
 // meant "everything"; so did a misspelt field. A narrowing that cannot be
 // read stops this request instead of widening it.
-func emptyRequest(r *http.Request) (olderThanDays int, storageID int64, err error) {
+func emptyRequest(r *http.Request) (olderThanDays int, storageID int64, overrideReason string, err error) {
 	const badStorage = "storage_id must be a storage id"
 	const badDays = "older_than_days must be a whole number of days, 0 or more"
 	q := r.URL.Query()
 	if v := q.Get("storage_id"); v != "" {
 		if storageID, err = strconv.ParseInt(v, 10, 64); err != nil || storageID < 0 {
-			return 0, 0, errors.New(badStorage)
+			return 0, 0, "", errors.New(badStorage)
 		}
 	}
 	if v := q.Get("older_than_days"); v != "" {
 		if olderThanDays, err = strconv.Atoi(v); err != nil || olderThanDays < 0 {
-			return 0, 0, errors.New(badDays)
+			return 0, 0, "", errors.New(badDays)
 		}
 	}
 	if r.Body == nil || r.ContentLength == 0 {
-		return olderThanDays, storageID, nil
+		return olderThanDays, storageID, overrideReason, nil
 	}
 	var body struct {
 		OlderThanDays *int   `json:"older_than_days"`
 		StorageID     *int64 `json:"storage_id"`
+		// Why what the protection period holds goes too (protected.go).
+		OverrideReason string `json:"override_reason"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil {
 		if errors.Is(err, io.EOF) {
-			return olderThanDays, storageID, nil // an empty body of unknown length
+			return olderThanDays, storageID, overrideReason, nil // an empty body of unknown length
 		}
-		return 0, 0, errors.New("bad json: " + err.Error())
+		return 0, 0, "", errors.New("bad json: " + err.Error())
 	}
+	overrideReason = body.OverrideReason
 	if body.StorageID != nil {
 		if *body.StorageID < 0 {
-			return 0, 0, errors.New(badStorage)
+			return 0, 0, "", errors.New(badStorage)
 		}
 		storageID = *body.StorageID
 	}
 	if body.OlderThanDays != nil {
 		if *body.OlderThanDays < 0 {
-			return 0, 0, errors.New(badDays)
+			return 0, 0, "", errors.New(badDays)
 		}
 		olderThanDays = *body.OlderThanDays
 	}
-	return olderThanDays, storageID, nil
+	return olderThanDays, storageID, overrideReason, nil
 }
 
 // List returns soft-deleted nodes for the admin trash view.
@@ -1249,6 +1321,10 @@ func (h *Trash) trashListKeep(r *http.Request) func(trash.TrashEntry) bool {
 // Purge hard-deletes a single trashed node by id.
 //
 // DELETE /api/admin/trash/{id}
+//
+// Refused (409, `code: PROTECTED`) while the protection period holds the
+// entry, unless the platform's operator gives an `override_reason` (query;
+// protected.go). A queued purge is judged here, when it is asked for.
 func (h *Trash) Purge(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
@@ -1256,6 +1332,14 @@ func (h *Trash) Purge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ownsNode(w, r, h.Store, id, "trash entry") {
+		return
+	}
+	over, ok := override(w, r, r.URL.Query().Get("override_reason"))
+	if !ok {
+		return
+	}
+	if n, err := h.Store.GetNode(r.Context(), id); !over && err == nil && n != nil && n.DeletedAt != nil &&
+		stillProtected(w, r, h.Store, *n.DeletedAt) {
 		return
 	}
 	// Asked with `queued=1` (the admin's Trash page asks): the purge is a job
@@ -1317,6 +1401,9 @@ func (h *Trash) Purge(w http.ResponseWriter, r *http.Request) {
 func (h *Trash) PurgeBatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		NodeIDs []int64 `json:"node_ids"`
+		// Why an entry the protection period still holds goes (protected.go);
+		// without it such an entry is refused as `protected`.
+		OverrideReason string `json:"override_reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad json"})
@@ -1324,6 +1411,10 @@ func (h *Trash) PurgeBatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.NodeIDs) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing node_ids"})
+		return
+	}
+	over, ok := override(w, r, req.OverrideReason)
+	if !ok {
 		return
 	}
 	if len(req.NodeIDs) > maxRestoreBatch {
@@ -1359,6 +1450,15 @@ func (h *Trash) PurgeBatch(w http.ResponseWriter, r *http.Request) {
 		if err != nil || n == nil || n.DeletedAt == nil {
 			// A live row is not a trash entry: Purge answers it "not found".
 			ans.fail(ops.ReasonNotFound, "")
+			continue
+		}
+		if until, ahead := protectedUntil(r.Context(), h.Store, *n.DeletedAt); ahead && !over {
+			ans.fail(ops.ReasonProtected, "")
+			ans.Protected++
+			if ans.Until == nil || until.After(*ans.Until) {
+				ans.Until = &until
+			}
+			ans.CanOverride = canOverride(r)
 			continue
 		}
 		if queued {

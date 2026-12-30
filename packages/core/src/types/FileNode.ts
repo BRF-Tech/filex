@@ -47,6 +47,9 @@ export interface FileNode {
   size?: number;
   /** Verified digest, only for the current content fingerprint. */
   sha256?: string;
+  /** Why a file has no `sha256`: none was ever recorded, or the file changed
+   *  outside filex after it was. Unset on an older server. */
+  sha256_state?: 'none' | 'outdated';
   /**
    * The folder's size leaves something out: the catalog does not cover all of
    * it yet (a lazily cataloged folder, or any folder while its storage's first
@@ -120,6 +123,10 @@ export interface FileNode {
    * `vault`. Absent everywhere else. Handed to an app's interface as is
    * (app SDK FileInfo.encrypted); lib/encryptedRow reads it. */
   encrypted?: EncryptedKind;
+  /* #630 - file rows: the file lies in an encrypted folder and is NOT
+   * encrypted (see lib/plaintextRow for how it got there). Only ever
+   * `true`; absent while the server has not looked. lib/plaintextRow. */
+  plaintext?: boolean;
   /* wiring:e2 names — set by the name view (composables/useE2eNames) on a
    * row inside an encrypted folder whose NAMES are encrypted. `basename` is
    * then the plaintext; `e2e_stored` is what the server stores and the only
@@ -277,6 +284,9 @@ export interface Capabilities {
   /** This caller may import from another cloud: the server offers it and can
    *  keep the credential. Absent: the entry is not drawn. */
   imports?: boolean;
+  /** This caller may have rules: the server runs them and the credential is a
+   *  person's own (lib/rules). Absent: the entry is not drawn. */
+  rules?: boolean;
   /** The AI search: whether files can be searched by meaning and whether tags
    *  are suggested (lib/aiSearch). Absent (an older server, an anonymous
    *  caller): neither is offered. */

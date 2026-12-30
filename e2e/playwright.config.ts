@@ -58,6 +58,13 @@ const BROWSER_DEVICES: Record<string, string> = {
  * (task #194). No spec reads either: a page's cache and its back/forward
  * history live in memory either way.
  *
+ * ⚠ Firefox does not listen for changes of the computer's network. After one
+ * (an address added, another container's network) it closes, about six seconds
+ * later, every connection that has been silent since, and the request on it
+ * fails with NS_ERROR_ABORT; Chromium and WebKit keep it (measured 2026-12-30).
+ * 202 holds the server's answer back for six seconds and lost its install that
+ * way once in a full run.
+ *
  * ⚠⚠ WebKit runs without the panel's service worker (task #199, the owner's
  * decision of 2026-10-08). On GitHub's full matrix Playwright's WebKit lost
  * its network process in 158, 109 and 139 (runs 37606303144, 37613557303,
@@ -78,6 +85,7 @@ const ENGINE_USE: Record<string, Project['use']> = {
         'ui.allPointerCapabilities': 6,
         'browser.cache.disk.enable': false,
         'places.history.enabled': false,
+        'network.notify.changed': false,
       },
     },
   },

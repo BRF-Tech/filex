@@ -390,6 +390,9 @@ func issueProbeToken(t *testing.T, store db.Store, userID int64, scopes string) 
 		Label:     "shop-window route probe",
 		TokenHash: apitoken.HashToken(plain),
 		Scopes:    scopes,
+		// The person's own key: an app's is refused at what is personal (rules),
+		// which would read as a role gate.
+		Kind: model.TokenKindUser,
 	})
 	require.NoError(t, err)
 	return plain

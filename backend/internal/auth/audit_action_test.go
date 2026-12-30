@@ -54,10 +54,17 @@ func TestActionForPath(t *testing.T) {
 		{"app extra from the catalog", http.MethodPost, "/api/admin/app-plugins/4/extras-catalog/dictionaries/pl_PL", "4", "", "app_plugin.extra_add", "app_plugin", "4"},
 		// A held folder's two ways out (issue #383): a repair of the trash,
 		// and the explorer's own delete - never the fallback's trash.create.
+		{"upload cancelled", http.MethodDelete, "/api/admin/quota/uploads/ab12", "ab12", "", "upload.cancel", "upload", "ab12"},
 		{"held folder put back", http.MethodPost, "/api/admin/trash/held/2386/reattach", "2386", "", "trash.repair", "node", "2386"},
 		{"held folder to the trash", http.MethodPost, "/api/admin/trash/held/2386/discard", "2386", "", "file.delete", "node", "2386"},
 		{"trash files without an entry put back", http.MethodPost, "/api/admin/trash/strays/restore", "", "", "file.restore", "storage", ""},
 		{"trash files without an entry deleted", http.MethodPost, "/api/admin/trash/strays/delete", "", "", "trash.delete", "storage", ""},
+		{"a preview of going back", http.MethodPost, "/api/admin/rewinds", "", "", "rewind.preview", "rewind", ""},
+		{"going back started", http.MethodPost, "/api/admin/rewinds/7/start", "7", "", "rewind.start", "rewind", "7"},
+		{"going back stopped", http.MethodPost, "/api/admin/rewinds/7/stop", "7", "", "rewind.stop", "rewind", "7"},
+		{"going back resumed", http.MethodPost, "/api/admin/rewinds/7/resume", "7", "", "rewind.resume", "rewind", "7"},
+		{"files of it selected", http.MethodPatch, "/api/admin/rewinds/7/items", "7", "", "rewind.select", "rewind", "7"},
+		{"a preview deleted", http.MethodDelete, "/api/admin/rewinds/7", "7", "", "rewind.delete", "rewind", "7"},
 		// Generic fallback: replica isn't in the explicit switch.
 		{"generic replica patch", http.MethodPatch, "/api/admin/replica/settings", "", "", "replica.update", "replica", ""},
 		{"generic queue retry", http.MethodPost, "/api/admin/queue/abc/retry", "abc", "", "queue.create", "queue", "abc"},

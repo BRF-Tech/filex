@@ -45,8 +45,9 @@ description:
       Files and folders are shared through links with a PIN, an expiry date and
       a download limit, and file requests let others upload into a folder
       without seeing its contents. Trash and version history take back a wrong
-      delete or overwrite. End-to-end encrypted folders are encrypted in the
-      browser, and the server never receives a key.
+      delete or overwrite, and an administrator can put a folder or a storage
+      back to an earlier moment. End-to-end encrypted folders are encrypted on
+      the user's own device, and the server never receives a key.
 
       People sign in with OIDC single sign-on, LDAP / Active Directory or a
       local password. Administrators manage roles, groups and per-folder
@@ -66,7 +67,8 @@ description:
       - The same tree served over S3, SFTP, FTPS, NFSv3 and WebDAV
       - Share links with a PIN, an expiry date and a download limit
       - File requests for uploads into a folder
-      - Trash and version history
+      - Trash, version history and a storage put back to an earlier moment
+      - Rules that tag, copy, move or delete files as they arrive or on a schedule
       - End-to-end encrypted folders
       - OIDC single sign-on and LDAP / Active Directory sign-in
       - Roles, groups and per-folder permissions
@@ -76,8 +78,8 @@ description:
       - Vue, React and web component embeds
       - REST API, CLI and built-in MCP server
     screenshots:
-      - https://filex.sh/shots/explorer-grid-light.475b0b61faab.png
-      - https://filex.sh/shots/driveshell/driveshell-hero-1440.6410104e072c.png
+      - https://filex.sh/shots/explorer-grid-light.098656cbc122.png
+      - https://filex.sh/shots/driveshell/driveshell-hero-1440.ad7477ce5a5e.png
 
 legal:
   license: MIT

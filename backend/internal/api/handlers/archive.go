@@ -23,6 +23,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
@@ -331,8 +332,8 @@ func (a *Archive) Extract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Authorization stays at submission time. The worker restores the actor on
-	// its context for catalogue/audit side effects but must not make a fresh
-	// authorization decision after the request has gone away.
+	// its context, and each member is asked where it lands as that person
+	// (landing.refuses): what an archive holds is not known here.
 	// RBAC: reading the archive needs ≥viewer; extracting adds files to dest →
 	// files.create there (≥editor).
 	if !aclAllowID(r.Context(), a.ACL, a.Store, req.StorageID, strings.Trim(req.Path, "/"), acl.LevelViewer) {
@@ -588,10 +589,10 @@ type landing struct {
 	// withheld counts members of an archive the caller may not download that
 	// would have landed where they could (withholds) — skipped, and said.
 	withheld int
-	// dlSet is the caller's set on the storage, for withholds; dlUnknown is
-	// set when it could not be loaded, and then every member is withheld.
-	dlSet     *acl.Set
-	dlUnknown bool
+	// set is the caller's on the storage, for withholds and refuses; noSet
+	// is true when it could not be loaded, and then every member stays out.
+	set   *acl.Set
+	noSet bool
 	// ask looks on the storage for a key file the catalogue has not met.
 	ask askMarker
 }
@@ -607,7 +608,7 @@ func (a *Archive) newLanding(ctx context.Context, req archiveRequest, drv storag
 	if a.ACL != nil {
 		l.locks = a.ACL.Locks(ctx, req.StorageID)
 		set, err := callerSetOn(ctx, a.ACL, a.Store, req.StorageID)
-		l.dlSet, l.dlUnknown = set, err != nil
+		l.set, l.noSet = set, err != nil
 	}
 	return l
 }
@@ -620,7 +621,28 @@ func (l *landing) withholds(target string) bool {
 	if l.a.ACL == nil {
 		return false
 	}
-	return l.dlUnknown || protoperm.DownloadLifted(l.dlSet, l.req.Path, l.dlSet, target)
+	return l.noSet || protoperm.DownloadLifted(l.set, l.req.Path, l.set, target)
+}
+
+// refuses asks whether the person who asked may write member name at target,
+// and leaves it out with the reason when not (memberRefusal). Asked of every
+// member where it lands, in the request and in the queued job alike: the
+// folder unpacked into was asked once, and says nothing of a file already
+// there, of a subfolder the role keeps closed or of a file type it blocks.
+func (l *landing) refuses(name, target string, refusal func(*acl.Set, string, func() bool) string) bool {
+	if l.a.ACL == nil {
+		return false
+	}
+	reason := skipNoPermission
+	if !l.noSet {
+		reason = refusal(l.set, target, func() bool { return storage.Exists(l.ctx, l.drv, target) })
+	}
+	if reason == "" {
+		return false
+	}
+	slog.Warn("archive: skipped a member the account may not write", slog.String("why", reason))
+	l.skips.add(name, reason)
+	return true
 }
 
 // target judges where member name would land, or says why it does not.
@@ -730,6 +752,9 @@ func (l *landing) dir(name string) {
 	if !ok || l.mkdirer == nil {
 		return
 	}
+	if l.refuses(name, target, folderRefusal) {
+		return
+	}
 	if !l.dirBelongs(name, target) {
 		return
 	}
@@ -769,6 +794,9 @@ func (l *landing) file(name string, size int64, open func() (io.ReadCloser, erro
 		return nil
 	}
 	existed := storage.Exists(l.ctx, l.drv, target)
+	if l.refuses(name, target, memberRefusal) {
+		return nil
+	}
 	// A member that would CREATE an encrypted folder's key file or a `.fxe`
 	// is skipped like one of filex's own names (e2e_policy_gate.go). The
 	// worker restored the person who asked on ctx, so it is judged as theirs,
@@ -810,9 +838,22 @@ func (l *landing) file(name string, size int64, open func() (io.ReadCloser, erro
 			slog.Warn("archive: member read", slog.String("err", err.Error()))
 			return nil
 		}
-		if !belongsInEncrypted(target, head) {
-			l.skipEncrypted(name, encRoot)
-			return nil
+		if !belongsInEncrypted(target, nil) {
+			err := e2e.ErrNotSealed
+			if belongsInEncrypted(target, head) {
+				if rc, err = open(); err == nil {
+					err = e2e.CheckSealed(rc)
+					_ = rc.Close()
+				}
+			}
+			if errors.Is(err, e2e.ErrNotSealed) {
+				l.skipEncrypted(name, encRoot)
+				return nil
+			}
+			if err != nil {
+				slog.Warn("archive: member read", slog.String("err", err.Error()))
+				return nil
+			}
 		}
 	}
 	if (l.parents || encrypted) && l.mkdirer != nil {
@@ -838,7 +879,8 @@ func (l *landing) file(name string, size int64, open func() (io.ReadCloser, erro
 		slog.Warn("archive: member open", slog.String("name", name), slog.String("err", err.Error()))
 		return nil
 	}
-	err = l.writer.Write(l.ctx, target, &contextReader{ctx: l.ctx, reader: rc}, size)
+	// This member's own context, for its row: it carries its checksum.
+	wctx, err := filesum.Write(l.ctx, l.writer, target, &contextReader{ctx: l.ctx, reader: rc}, size)
 	_ = rc.Close()
 	if err != nil {
 		if l.ctx.Err() != nil {
@@ -852,7 +894,7 @@ func (l *landing) file(name string, size int64, open func() (io.ReadCloser, erro
 		return nil
 	}
 	if l.st != nil {
-		l.sy.WriteWithoutNotification(l.ctx, l.st, target, size, mimeByExt(target))
+		l.sy.WriteWithoutNotification(wctx, l.st, target, size, mimeByExt(target))
 	}
 	l.keys = append(l.keys, target)
 	l.progress(len(l.keys))
@@ -1134,12 +1176,13 @@ func (a *Archive) Add(w http.ResponseWriter, r *http.Request) {
 	if refusePlaintextInto(w, r, a.Store, askStorage(r.Context(), a.StorageResolver, req.StorageID), req.StorageID, path.Dir(req.Path)) {
 		return
 	}
-	if err := writer.Write(r.Context(), req.Path, tmp, stat.Size()); err != nil {
+	wctx, err := filesum.Write(r.Context(), writer, req.Path, tmp, stat.Size())
+	if err != nil {
 		writeInternal(w, r, "Add", err)
 		return
 	}
 	if st := a.storageRow(r.Context(), req.StorageID); st != nil {
-		a.sync().Write(r.Context(), st, req.Path, stat.Size(), "application/zip")
+		a.sync().Write(wctx, st, req.Path, stat.Size(), "application/zip")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"path": req.Path,

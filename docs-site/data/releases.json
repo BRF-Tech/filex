@@ -1,7 +1,22 @@
 {
   "repo": "BRF-Tech/filex",
-  "generatedAt": "2026-12-28",
+  "generatedAt": "2026-12-29",
   "releases": [
+    {
+      "tag": "v0.75.3",
+      "date": "2026-12-29T02:24:39Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.75.3",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Fixed\n\n- **Escape no longer closes a document with unsaved changes without asking.**\n  With the focus on filex's own bar, Escape closed a document that was open in an\n  app (the office editor, draw.io, filextext), and what was not saved yet was\n  lost. It now asks, as × does. On a phone, Back did the same.\n- **LibreOffice leaves no conflict copy at every save on a Windows drive.** On a\n  drive made with `filex mount` (WinFsp), each save put a copy named as a\n  conflict beside the document. The document itself was always the latest save, so\n  copies left by earlier saves of your own can be deleted.\n- **A mounted drive reports a dropped connection as an error.** When the server\n  went away in the middle of a request, for example while it restarted, a rename\n  or a delete that did not happen was reported to the program as done. A program\n  that saves by renaming a temporary file could say *saved* while the document\n  kept its old content. One case stays on a WinFsp drive: Windows does not pass\n  the error of a delete on, so the file can look deleted until the folder is\n  listed again. It is still on the server.\n- **The desktop app can stop syncing a Files On-Demand folder again.** On\n  Windows, *Stop syncing* answered that the folder was in use by filex itself,\n  also after *Pause sync*. The app now lets go of the folder first, also while a\n  file in it is being downloaded (#214).\n- **Turning a Files On-Demand folder on no longer fails now and then.** With\n  another folder already syncing, Windows could answer *Access to the cloud file\n  is denied*.\n- **A Files On-Demand folder that is turned on again makes no needless conflict\n  copies.** A file left in the folder that is the same as the one on the server\n  was uploaded a second time under a conflict name. Files that differ are both\n  kept, as before.\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0753---2026-12-29)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.75.3",
+        "ghcr.io/brf-tech/filex:full-v0.75.3"
+      ],
+      "hasDesktop": false,
+      "assetCount": 15
+    },
     {
       "tag": "v0.75.2",
       "date": "2026-12-28T14:49:31Z",
@@ -14,8 +29,8 @@
         "ghcr.io/brf-tech/filex:slim-v0.75.2",
         "ghcr.io/brf-tech/filex:full-v0.75.2"
       ],
-      "hasDesktop": false,
-      "assetCount": 15
+      "hasDesktop": true,
+      "assetCount": 37
     },
     {
       "tag": "v0.75.1",

@@ -34,6 +34,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/capability"
 	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/history"
 	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -95,7 +96,7 @@ func SeedAdmin(t *testing.T, store db.Store) (string, string) {
 	email := "admin@test.local"
 	password := "TestAdminPass!1"
 
-	hash, err := authlocal.HashPassword(password)
+	hash, err := dbtest.HashPassword(password)
 	if err != nil {
 		t.Fatalf("testutil: hash: %v", err)
 	}
@@ -110,7 +111,7 @@ func SeedAdmin(t *testing.T, store db.Store) (string, string) {
 func SeedAdminUser(t *testing.T, store db.Store) (int64, string) {
 	t.Helper()
 	email := "admin2@test.local"
-	hash, err := authlocal.HashPassword("TestAdminPass!1")
+	hash, err := dbtest.HashPassword("TestAdminPass!1")
 	if err != nil {
 		t.Fatalf("testutil: hash: %v", err)
 	}
@@ -124,7 +125,7 @@ func SeedAdminUser(t *testing.T, store db.Store) (int64, string) {
 // SeedRegularUser creates a non-admin user and returns its credentials.
 func SeedRegularUser(t *testing.T, store db.Store, email, password string) {
 	t.Helper()
-	hash, err := authlocal.HashPassword(password)
+	hash, err := dbtest.HashPassword(password)
 	if err != nil {
 		t.Fatalf("testutil: hash: %v", err)
 	}
@@ -164,7 +165,7 @@ func NewTestServerWith(t *testing.T, cfgMutate func(*config.Config), depsMutate 
 	// The secrets-at-rest store innermost, as internal/server.New wraps it;
 	// its key is the configuration's, given once the configuration is read.
 	sealed := sealstore.New(raw, nil)
-	accounting := quotastore.New(sealed)
+	accounting := quotastore.New(history.New(sealed))
 	// …and the IDENTITY wrapper too, for the same reason: a fixture that
 	// creates accounts nobody named would let a dual-side-login test pass
 	// against a store production does not have (migration 00025).

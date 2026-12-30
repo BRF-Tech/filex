@@ -22,6 +22,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
 	"github.com/brf-tech/filex/backend/internal/e2epolicy"
 	"github.com/brf-tech/filex/backend/internal/filebody"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/listorder"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -80,6 +81,9 @@ type aiOps struct {
 	// e2e is who may encrypt (e2e_policy_gate.go): WriteStream, Zip and Unzip
 	// ask it before they create a key file or a `.fxe`. nil = not wired.
 	e2e *e2epolicy.Service
+	// plainMarks knows which files of encrypted folders are not encrypted. nil
+	// = no entry says so.
+	plainMarks PlainMarker
 	// doors are the explorer's own handlers the copy, app, operations, trash,
 	// versions, archive and link tools run through (ai_doors.go). nil = those
 	// tools answer 503.
@@ -246,7 +250,10 @@ func valueOr0(n *int64) int64 {
 
 // aiEntry is the JSON-shaped directory/file row returned to AI callers.
 type aiEntry struct {
+	// SHA256 is the digest of the file's bytes as they lie on the storage;
+	// SHA256State says why there is none (model.DigestNone, model.DigestOutdated).
 	SHA256       string `json:"sha256,omitempty"`
+	SHA256State  string `json:"sha256_state,omitempty"`
 	Path         string `json:"path"`           // adapter://rel
 	Name         string `json:"name"`           // basename
 	Type         string `json:"type"`           // "file" | "dir"
@@ -272,6 +279,10 @@ type aiEntry struct {
 	// adapter://path form every other path here has. Empty for a `.fxe`
 	// outside any encrypted folder: such a file carries its own key slots.
 	E2eRoot string `json:"e2e_root,omitempty"`
+	// Plaintext marks a file that lies in an encrypted folder and is NOT
+	// encrypted: something wrote it past the browser (e2eRoots.plaintextAmong).
+	// Encrypted still says where it lies, and a read is refused as before.
+	Plaintext bool `json:"plaintext,omitempty"`
 	// Unavailable marks an entry the storage could not answer for (issue
 	// #104), with what it answered: listed so an agent knows it is there, and
 	// refused (409 ENTRY_UNAVAILABLE) whatever it is asked to do with it.
@@ -567,7 +578,14 @@ func (a *aiOps) listUnsorted(ctx context.Context, p string) ([]aiEntry, error) {
 	return a.withUnavailable(ctx, s, rel, out), nil
 }
 
+// plaintextAmong is the ids of the rows an entry says `plaintext` for: the
+// explorer's rule, vaults left out as there.
+func (a *aiOps) plaintextAmong(ctx context.Context, rows []*model.Node) map[int64]bool {
+	return newE2eRoots(a.store).withVaults(a.acl).plaintextAmong(ctx, a.plainMarks, rows)
+}
+
 // withUnavailable flags, in a driver listing of rel, the entries the catalogue
+// knows to be unencrypted in an encrypted folder (plaintextAmong) and those it
 // marks unavailable (issue #104), and adds the ones the listing does not hold -
 // the usual case: the storage did not list the entry, which is why the sync
 // asked about it and got no answer. Without this an agent would never hear of
@@ -588,6 +606,12 @@ func (a *aiOps) withUnavailable(ctx context.Context, s *model.Storage, rel strin
 	at := map[string]int{}
 	for i, e := range out {
 		at[e.Name] = i
+	}
+	plain := a.plaintextAmong(ctx, rows)
+	for _, n := range rows {
+		if i, ok := at[n.Name]; ok && plain[n.ID] {
+			out[i].Plaintext = true
+		}
 	}
 	for _, n := range rows {
 		if !n.Unavailable || syspath.IsName(n.Name) || !a.allow(ctx, s, n.Path, acl.LevelViewer) {
@@ -645,10 +669,21 @@ func (a *aiOps) Info(ctx context.Context, p string) (*aiEntry, error) {
 	if !o.Mtime.IsZero() {
 		e.LastModified = o.Mtime.UnixMilli()
 	}
-	if e.Type == "file" && node.MatchesContent(o.Size, o.Etag, o.Mtime) {
-		e.SHA256 = node.SHA256
+	if e.Type == "file" {
+		switch {
+		case node == nil:
+			e.SHA256State = model.DigestNone
+		case node.MatchesContent(o.Size, o.Etag, o.Mtime):
+			e.SHA256, e.SHA256State = node.SHA256, node.SHA256State
+		case node.SHA256 != "" || node.SHA256State == model.DigestOutdated:
+			// The file is not the one its row describes any more.
+			e.SHA256State = model.DigestOutdated
+		default:
+			e.SHA256State = model.DigestNone
+		}
 	}
 	markE2e(ctx, newE2eRoots(a.store), s, rel, e)
+	e.Plaintext = node != nil && a.plaintextAmong(ctx, []*model.Node{node})[node.ID]
 	return e, nil
 }
 
@@ -827,6 +862,7 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 				Size:         bytesOf(size),
 				Mime:         node.Mime,
 				LastModified: time.Now().UnixMilli(),
+				SHA256:       node.SHA256,
 			}
 			markE2e(ctx, newE2eRoots(a.store), s, rel, e)
 			return e, nil
@@ -836,6 +872,14 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 		// ErrStagingUnavailable is refused before a byte of src is read, so the
 		// synchronous path below still sees the whole body.
 	}
+
+	// What the uploader declared about its bytes, compared before the file they
+	// would replace is touched (the staged branch above does it on its own).
+	src, release, err := filesum.Check(filesum.DeclaredIn(ctx), src, size)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 
 	// Sniff the head, then hand the driver the ORIGINAL reader when it can
 	// rewind. Wrapping a seekable body in io.MultiReader destroys the Seeker,
@@ -870,7 +914,8 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 	}
 	defer done()
 
-	if err := wr.Write(ctx, rel, body, size); err != nil {
+	ctx, err = filesum.Write(ctx, wr, rel, body, size)
+	if err != nil {
 		return nil, err
 	}
 
@@ -883,9 +928,15 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 		Size:         bytesOf(size),
 		Mime:         mime,
 		LastModified: time.Now().UnixMilli(),
+		SHA256:       db.WrittenDigest(ctx, rel, size),
 	}
 	markE2e(ctx, newE2eRoots(a.store), s, rel, e)
 	return e, nil
+}
+
+// deniedAt is ref in the agent's words; s is the storage it is on.
+func deniedAt(s *model.Storage, ref refusal) error {
+	return denied(errAIForbidden, "access denied: your account lacks the %s permission on %s", ref.v.p, joinAdapterPath(s.Name, ref.at))
 }
 
 // Delete soft-deletes a file or folder (rename into .filex-trash, flip the
@@ -911,6 +962,12 @@ func (a *aiOps) Delete(ctx context.Context, p string) error {
 	}
 	if err := a.can(ctx, s, rel, perm.FilesDelete); err != nil {
 		return err
+	}
+	// …and of what is in a folder, which goes along (landing_rule.go).
+	if ref, err := removalRefusal(ctx, a.acl, a.store, a.resolver, s.ID, rel); err != nil {
+		return err
+	} else if ref.refused {
+		return deniedAt(s, ref)
 	}
 	drv, err := a.resolver(s.ID)
 	if err != nil {
@@ -1137,6 +1194,18 @@ func (a *aiOps) Move(ctx context.Context, src, dst string) (out *aiEntry, err er
 	if !noLift {
 		return nil, liftDenied(sSrc, relSrc, sDst, relDst)
 	}
+	// A folder is asked at every file's own place as well (landing_rule.go).
+	ref, lerr := landingRefusal(ctx, a.acl, a.store, a.resolver, sSrc.ID, relSrc, sDst.ID, relDst, false, needs...)
+	if lerr != nil {
+		return nil, lerr
+	}
+	if ref.refused {
+		on := sDst
+		if ref.storageID == sSrc.ID {
+			on = sSrc
+		}
+		return nil, deniedAt(on, ref)
+	}
 	/* wiring:e2 — the AI/MCP surface obeys the same encryption boundary as
 	 * the web UI. `dst` here is a full path (move is also rename), so the
 	 * destination DIRECTORY is what the guard is asked about. */
@@ -1351,9 +1420,11 @@ func (a *aiOps) moveAcross(wait, ctx context.Context, sSrc *model.Storage, relSr
 		return nil, err
 	}
 	hooks := ops.TransferHooks{
-		Quota:  moveQuota(ctx, a.store, sSrc.ID, sDst.ID),
-		OnDir:  func(_, dst string) { a.cacheUpsertDir(ctx, sDst, dst) },
-		OnFile: func(_, dst string, size int64) { a.cacheUpsertFile(ctx, sDst, dst, size, "") },
+		Quota: moveQuota(ctx, a.store, sSrc.ID, sDst.ID),
+		OnDir: func(_, dst string) { a.cacheUpsertDir(ctx, sDst, dst) },
+		OnFile: func(_, dst string, size int64, sum string) {
+			a.cacheUpsertFile(db.WithWrittenDigest(ctx, dst, size, sum), sDst, dst, size, "")
+		},
 	}
 	skipped, err := ops.Transfer(ctx, srcDrv, dstDrv, relSrc, relDst, hooks)
 	if err != nil {
@@ -1560,6 +1631,7 @@ func (a *aiOps) visibleEntries(ctx context.Context, s *model.Storage, rows []*mo
 	scopeNodes(ctx, a.acl, oneSet(set), rows)
 	out := make([]aiEntry, 0, len(rows))
 	roots := newE2eRoots(a.store)
+	plain := a.plaintextAmong(ctx, rows)
 	for _, n := range rows {
 		if n.DeletedAt != nil {
 			continue
@@ -1587,6 +1659,7 @@ func (a *aiOps) visibleEntries(ctx context.Context, s *model.Storage, rows []*mo
 			Mime:              n.Mime,
 			Unavailable:       n.Unavailable,
 			UnavailableReason: n.UnavailableReason,
+			Plaintext:         plain[n.ID],
 		}
 		if n.BackendMtime != nil {
 			e.LastModified = n.BackendMtime.UnixMilli()
@@ -1874,7 +1947,8 @@ func (a *aiOps) Zip(ctx context.Context, sources []string, dest string) (*aiEntr
 		return nil, fmt.Errorf("%w: %s", errAISnapshotRefused, err)
 	}
 	defer done()
-	if err := wr.Write(ctx, relDest, tmp, size); err != nil {
+	ctx, err = filesum.Write(ctx, wr, relDest, tmp, size)
+	if err != nil {
 		return nil, err
 	}
 	mime := mimeByExt(relDest)
@@ -2080,6 +2154,26 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 	}
 	mkdirer, _ := drv.(storage.Mkdirer)
 	locks := a.lockView(ctx, sDst)
+	// refuses leaves out a member the caller may not write where it lands,
+	// asked of each one (memberRefusal, the explorer's extraction's rule): the
+	// destination folder was asked once, above.
+	type refusal = func(*acl.Set, string, func() bool) string
+	refuses := func(string, string, refusal) bool { return false }
+	if a.acl != nil {
+		set, serr := callerSetOn(ctx, a.acl, a.store, sDst.ID)
+		if serr != nil {
+			return 0, refused, skips, serr
+		}
+		refuses = func(member, target string, why refusal) bool {
+			reason := why(set, target, func() bool { return storage.Exists(ctx, drv, target) })
+			if reason == "" {
+				return false
+			}
+			slog.Warn("ai unzip: skipped a member the account may not write", slog.String("why", reason))
+			skips.add(member, reason)
+			return true
+		}
+	}
 	count := 0
 	for _, f := range zr.File {
 		member := names.name(f)
@@ -2119,6 +2213,9 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 		}
 		if strings.HasSuffix(member, "/") {
 			if mkdirer != nil {
+				if refuses(member, target, folderRefusal) {
+					continue
+				}
 				if kerr := storage.EnsureDirTarget(ctx, drv, target); kerr != nil {
 					slog.Warn("ai unzip: skipped folder colliding with a file",
 						slog.String("target", target), slog.String("err", kerr.Error()))
@@ -2137,6 +2234,9 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 			}
 			slog.Warn("ai unzip: skipped member colliding with what is there",
 				slog.String("target", target), slog.String("err", kerr.Error()))
+			continue
+		}
+		if refuses(member, target, memberRefusal) {
 			continue
 		}
 		// A member that would CREATE an encrypted folder's key file or a
@@ -2169,7 +2269,8 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 			slog.Warn("ai unzip: member open", slog.String("name", f.Name), slog.String("err", oerr.Error()))
 			continue
 		}
-		werr := wr.Write(ctx, target, frc, int64(f.UncompressedSize64))
+		// This member's context, not the archive's: it carries its checksum.
+		mctx, werr := filesum.Write(ctx, wr, target, frc, int64(f.UncompressedSize64))
 		_ = frc.Close()
 		if werr != nil {
 			done()
@@ -2179,7 +2280,7 @@ func (a *aiOps) Unzip(ctx context.Context, src, destDir string) (int, int, membe
 			slog.Warn("ai unzip: write", slog.String("target", target), slog.String("err", werr.Error()))
 			continue
 		}
-		a.cacheUpsertFile(ctx, sDst, target, int64(f.UncompressedSize64), mimeByExt(target))
+		a.cacheUpsertFile(mctx, sDst, target, int64(f.UncompressedSize64), mimeByExt(target))
 		done()
 		count++
 	}

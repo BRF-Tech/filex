@@ -8,12 +8,11 @@
 
 import { net } from 'electron';
 
-import { OpenVaultError, inOpenVault } from './open-vault.js';
+import { openForServer, type Place } from './filex-place.js';
 import { serverUrl } from './server-url.js';
 import {
   OFFICE_MIME_TYPES,
   SCRATCH_DIR_NAME,
-  openDocument,
   serverAppsFrom,
   type LocalVersion,
   type RemoteStat,
@@ -21,6 +20,7 @@ import {
 } from './openwith.js';
 import { openSpool, type Spooled } from './spool.js';
 import {
+  digestOf,
   downloadRangedTo,
   sendDocument,
   type Answer,
@@ -263,11 +263,11 @@ function stagedTransport(ctx: RemoteContext): StagedTransport {
   const json = (body: unknown) => Buffer.from(JSON.stringify(body), 'utf8');
   return {
     begin: async (body) => answerOf(await request(ctx, { method: 'POST', url: at('/begin'), contentType: 'application/json', body: json(body) })),
-    put: async (id, start, end, total, body) =>
+    put: async (id, start, end, total, body, digest) =>
       answerOf(
         await request(ctx, {
           method: 'PUT',
-          url: at('/' + encodeURIComponent(id)),
+          url: at('/' + encodeURIComponent(id) + '?hash=' + digest),
           contentType: 'application/octet-stream',
           headers: { 'Content-Range': `bytes ${start}-${end - 1}/${total}` },
           body: Buffer.from(body.buffer, body.byteOffset, body.byteLength),
@@ -292,7 +292,7 @@ function managerUrl(ctx: RemoteContext, params: Record<string, string>): string 
 function explain(status: number, body: Buffer): string {
   try {
     const j = JSON.parse(body.toString('utf8')) as { error?: string; message?: string };
-    const m = j.error || j.message;
+    const m = j.message || j.error;
     if (m) return m + ' (' + status + ')';
   } catch {
     /* not JSON — the status is all there is */
@@ -374,17 +374,18 @@ export async function ensureScratchDir(ctx: RemoteContext, storage: string): Pro
  * (openwith.ts DocumentReader): saved again meanwhile, it is
  * SourceChangedError and nothing is committed. Memory is one part.
  *
- * ⚠ A document in an open vault is OpenVaultError, and nothing of it is sent.
+ * ⚠⚠ `placeOf`: a document filex holds itself, on a drive or in a vault, is
+ * refused before it is read (filex-place.ts HeldDocument): there it is plain
+ * text that the server must not have.
  */
 export async function sendWorkingCopy(
   ctx: RemoteContext,
   destDir: string,
   basename: string,
   doc: { path: string; version: LocalVersion },
-  opts: { limitBytes?: number } = {},
+  opts: { limitBytes?: number; placeOf: (file: string) => Promise<Place> },
 ): Promise<void> {
-  if (await inOpenVault(doc.path)) throw new OpenVaultError(doc.path);
-  const src = await openDocument(doc.path, doc.version);
+  const src = await openForServer(doc.path, doc.version, opts.placeOf);
   try {
     await sendDocument(
       {
@@ -414,7 +415,7 @@ async function uploadFile(
   basename: string,
   bytes: Buffer,
 ): Promise<void> {
-  const { contentType, head, tail } = multipartFrame(destDir, basename);
+  const { contentType, head, tail } = multipartFrame(destDir, basename, await digestOf(bytes));
   const res = await request(ctx, {
     method: 'POST',
     url: managerUrl(ctx, { action: 'upload' }),
@@ -502,8 +503,9 @@ async function uploadFileStreamed(ctx: RemoteContext, destDir: string, basename:
   }
 }
 
-/** The multipart body around one file: what goes before its bytes, and after. */
-function multipartFrame(destDir: string, basename: string): { contentType: string; head: Buffer; tail: Buffer } {
+/** The multipart body around one file: what goes before its bytes, and after.
+ *  `digest` ('' for none) is what the file's bytes are declared to be. */
+function multipartFrame(destDir: string, basename: string, digest = ''): { contentType: string; head: Buffer; tail: Buffer } {
   const boundary = '----filexopenwith' + Date.now().toString(36) + Math.random().toString(36).slice(2);
   const mime = mimeOf(basename);
   // ⚠ The filename goes on the wire as raw UTF-8 inside a quoted string. Go's
@@ -515,6 +517,7 @@ function multipartFrame(destDir: string, basename: string): { contentType: strin
     '--' + boundary + '\r\n' +
       'Content-Disposition: form-data; name="path"\r\n\r\n' +
       destDir + '\r\n' +
+      (digest ? '--' + boundary + '\r\nContent-Disposition: form-data; name="hash[]"\r\n\r\n' + digest + '\r\n' : '') +
       '--' + boundary + '\r\n' +
       'Content-Disposition: form-data; name="file[]"; filename="' + safe + '"\r\n' +
       'Content-Type: ' + mime + '\r\n\r\n',

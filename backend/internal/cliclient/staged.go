@@ -20,7 +20,7 @@ package cliclient
 //  2. **The bookmark is written before the first chunk**, not after. The window
 //     this closes is a crash between `begin` and the first PUT — small, and
 //     exactly the window a flaky link keeps landing in.
-//  3. **A body is an *os.File section**, exactly as long as the Content-Range
+//  3. **A body is a section of the file**, exactly as long as the Content-Range
 //     claims: a short body is impossible rather than merely unlikely. The only
 //     thing ever wrapped around it is the upload limiter, which passes every
 //     byte through unchanged, and GetBody rebuilds the same section so
@@ -36,7 +36,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -110,7 +109,7 @@ type opStatus struct {
 // response so `--json` keeps printing a server payload.
 func (c *Client) uploadStaged(ctx context.Context, destDir RemotePath, name, localPath string, size int64, mod time.Time, expect string) ([]byte, error) {
 	// regfile, not os.Open: a named pipe would hold this open forever (#38).
-	f, err := regfile.Open(localPath)
+	f, err := regfile.OpenShared(localPath)
 	if err != nil {
 		return nil, err
 	}
@@ -141,12 +140,19 @@ func (c *Client) uploadStaged(ctx context.Context, destDir RemotePath, name, loc
 		Hash: declared,
 	}
 
+	var part *partSum
 	for offset < size {
-		n := chunk
-		if rem := size - offset; rem < n {
-			n = rem
+		n := min(chunk, size-offset)
+		if !part.of(offset, n) {
+			part = sumPart(f, offset, n)
 		}
-		next, perr := c.putChunkWithRetry(ctx, id, f, offset, n, size)
+		// The next part is hashed while this one travels.
+		var ahead *partSum
+		if after := offset + n; after < size {
+			ahead = sumPart(f, after, min(chunk, size-after))
+		}
+		next, perr := c.putChunkWithRetry(ctx, id, f, offset, n, size, part)
+		part = ahead
 		if perr != nil {
 			// The bookmark stays: the bytes already staged are the server's,
 			// and the next run asks it where to continue.
@@ -164,8 +170,17 @@ func (c *Client) uploadStaged(ctx context.Context, destDir RemotePath, name, loc
 	// and for a large upload it can be minutes after the listing it was
 	// planned from. A refused commit leaves the bookmark — the staged bytes are
 	// still the server's, and the retry costs a request, not the file.
+	if err := regfile.Unchanged(f); err != nil {
+		return nil, err
+	}
 	raw, err := c.commitStaged(ctx, id, expect)
 	if err != nil {
+		// Bytes that are not the ones declared stay that way: the next run
+		// starts over instead of resuming the damaged session.
+		var ae *APIError
+		if errors.As(err, &ae) && ae.Status == http.StatusUnprocessableEntity {
+			c.clearResume(key)
+		}
 		return nil, err
 	}
 	var commit commitResponse
@@ -276,7 +291,7 @@ func stagedUnsupported(err error) bool {
 // a chunk can fail after the bytes landed (the response was lost), and
 // re-sending blindly would be correct but slower, while assuming success would
 // be wrong. Asking is neither.
-func (c *Client) putChunkWithRetry(ctx context.Context, id string, f *os.File, offset, length, total int64) (int64, error) {
+func (c *Client) putChunkWithRetry(ctx context.Context, id string, f regfile.Shared, offset, length, total int64, sum *partSum) (int64, error) {
 	var lastErr error
 	for attempt := 0; attempt < maxChunkAttempts; attempt++ {
 		if attempt > 0 {
@@ -304,7 +319,11 @@ func (c *Client) putChunkWithRetry(ctx context.Context, id string, f *os.File, o
 				}
 			}
 		}
-		next, err := c.putChunk(ctx, id, f, offset, length, total)
+		// Again after a failure: the file may have changed under the upload.
+		if attempt > 0 || !sum.of(offset, length) {
+			sum = sumPart(f, offset, length)
+		}
+		next, err := c.putChunk(ctx, id, f, offset, length, total, sum)
 		if err == nil {
 			return next, nil
 		}
@@ -325,15 +344,47 @@ func (c *Client) putChunkWithRetry(ctx context.Context, id string, f *os.File, o
 	return 0, fmt.Errorf("chunk at offset %d failed after %d attempts: %w", offset, maxChunkAttempts, lastErr)
 }
 
+// partSum is the SHA-256 of one part of the file, being computed.
+type partSum struct {
+	offset, length int64
+	done           chan struct{}
+	hex            string
+	err            error
+}
+
+func sumPart(f regfile.Shared, offset, length int64) *partSum {
+	p := &partSum{offset: offset, length: length, done: make(chan struct{})}
+	go func() {
+		defer close(p.done)
+		h := sha256.New()
+		if _, p.err = io.Copy(h, io.NewSectionReader(f, offset, length)); p.err == nil {
+			p.hex = hex.EncodeToString(h.Sum(nil))
+		}
+	}()
+	return p
+}
+
+// of reports whether p is of this part. A nil one is of none.
+func (p *partSum) of(offset, length int64) bool {
+	return p != nil && p.offset == offset && p.length == length
+}
+
 // putChunk sends exactly one chunk and returns the server's offset afterwards.
-func (c *Client) putChunk(ctx context.Context, id string, f *os.File, offset, length, total int64) (int64, error) {
+func (c *Client) putChunk(ctx context.Context, id string, f regfile.Shared, offset, length, total int64, sum *partSum) (int64, error) {
 	// A section of the open file: seekable, exactly `length` long, and
 	// replayable by net/http. Never io.MultiReader — that is what once cost
 	// the S3 SDK its ability to measure a body (manager_mutate.go:585).
 	section := func() io.Reader {
-		return c.UpLimit.Reader(ctx, io.NewSectionReader(f, offset, length))
+		return c.sending(ctx, io.NewSectionReader(f, offset, length), offset)
 	}
-	req, err := c.newRequest(ctx, http.MethodPut, "/api/files/upload/"+id, nil, section())
+	// The part's own digest: the server refuses one damaged on the way at once
+	// (400, sent again) instead of the whole file at the commit.
+	<-sum.done
+	if sum.err != nil {
+		return 0, sum.err
+	}
+	q := url.Values{"hash": {"sha256:" + sum.hex}}
+	req, err := c.newRequest(ctx, http.MethodPut, "/api/files/upload/"+id, q, section())
 	if err != nil {
 		return 0, err
 	}
@@ -380,6 +431,9 @@ func (c *Client) commitStaged(ctx context.Context, id, expect string) ([]byte, e
 	// plaintext is replaced (e2e.go).
 	if isConversionWrite(ctx) {
 		q.Set("e2e_convert", "1")
+	}
+	if id := encryptedUnder(ctx); id != "" {
+		q.Set("e2e_key", id)
 	}
 	req, err := c.newRequest(ctx, http.MethodPost, "/api/files/upload/"+id+"/commit", q, nil)
 	if err != nil {
@@ -436,7 +490,7 @@ func (c *Client) waitForTransfer(ctx context.Context, uploadID string, opID int6
 
 // fileSHA256 digests the whole file and rewinds it, so the caller's handle is
 // still positioned at byte 0.
-func fileSHA256(f *os.File) (string, error) {
+func fileSHA256(f regfile.Shared) (string, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}

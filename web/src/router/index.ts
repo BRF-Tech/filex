@@ -382,6 +382,13 @@ const routes: RouteRecordRaw[] = [
         meta: { breadcrumb: 'nav.storages' },
       },
       {
+        // GitHub #212: what fills the quota, and the open uploads.
+        path: 'storage-space',
+        name: 'storage-space',
+        component: () => import('@/views/StorageSpace.vue'),
+        meta: { breadcrumb: 'nav.storageSpace' },
+      },
+      {
         path: 'usage',
         name: 'usage',
         component: () => import('@/views/Usage.vue'),
@@ -580,6 +587,14 @@ const routes: RouteRecordRaw[] = [
         meta: { adminPerm: 'admin.audit', breadcrumb: 'nav.fileActivity' },
       },
       {
+        // Rewind (GitHub #213). No permission of its own: it writes files in
+        // bulk, so it is an administrator's, like the trash and protection.
+        path: 'rewind',
+        name: 'rewind',
+        component: () => import('@/views/Rewind.vue'),
+        meta: { breadcrumb: 'nav.rewind' },
+      },
+      {
         path: 'sync',
         name: 'sync',
         component: () => import('@/views/Sync.vue'),
@@ -653,6 +668,13 @@ const routes: RouteRecordRaw[] = [
         name: 'duplicates',
         component: () => import('@/views/Duplicates.vue'),
         meta: { breadcrumb: 'nav.duplicates' },
+      },
+      {
+        // Everybody's rules, and the ones waiting for approval (core RulesPanel).
+        path: 'rules',
+        name: 'rules',
+        component: () => import('@/views/Rules.vue'),
+        meta: { breadcrumb: 'nav.rules' },
       },
       {
         path: 'tagged',

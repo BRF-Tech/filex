@@ -128,6 +128,8 @@ func DiffKeyFiles(before, after []byte) KeyFileDiff {
 	known := map[string]bool{
 		"v": true, "salt": true, "verify": true, "fmk_pw": true, "iter": true, "rk": true,
 		"esc": true, "names": true, "req": true, "rekey": true, "fmk": true, "conv": true,
+		// It follows the password slot (keyid.go).
+		"key_id": true,
 	}
 	for k := range prev {
 		if !known[k] && !sameField(prev, next, k) {

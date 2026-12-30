@@ -272,10 +272,10 @@ async function main() {
   let log = '';
   for (let i = 0; i < 30; i++) {
     log = (await logText(win)).slice(before);
-    if (log.includes('[drag] stand-ins')) break;
+    if (/\[drag\] (stand-ins|prepared copies)/.test(log)) break;
     await sleep(200);
   }
-  check('the shell started an OS drag for exactly that file', log.includes('[drag] stand-ins') && log.includes(SECRET.name), log.split(/\r?\n/).filter((l) => l.includes('[drag]')).slice(0, 3).join(' | '));
+  check('the shell started an OS drag for exactly that file', log.split(/\r?\n/).some((l) => /\[drag\] (stand-ins|prepared copies)/.test(l) && l.includes(SECRET.name)), log.split(/\r?\n/).filter((l) => l.includes('[drag]')).slice(0, 3).join(' | '));
 
   // ── 2c. a drop let go on the palette is not an upload ────────────
   const uploads = [];
@@ -353,7 +353,8 @@ async function main() {
   // The shell remembers the last prepared selection by its paths. Two accounts
   // can hold the same path — on one server as here, or on two servers with the
   // same drive name — and a drag of the outsider's own copy must not be handed
-  // the administrator's bytes.
+  // the administrator's bytes. A small file is waited for and dragged as itself
+  // (drag-start.ts), so either route counts: whose copy it is, is the question.
   const sharedItem = [{ path: `${STORAGE}://${SHARED.dir}/${SHARED.name}`, basename: SHARED.name, type: 'file' }];
   const prep = await win.evaluate(([acc, it]) => window.filexApp.dragPrepare(acc, it), [adminId, sharedItem]);
   check('fixture: the admin account has a prepared copy of the shared file', prep?.ready === true, JSON.stringify(prep));
@@ -361,7 +362,7 @@ async function main() {
   const before3 = (await logText(win)).length;
   await dragRow(ownShared);
   lines = await dragLines(before3, SHARED.name);
-  check('a copy prepared for one account is never handed to another account’s drag', lines.length > 0 && lines.every((l) => l.includes('stand-ins') && l.includes(outsiderId)), lines.join(' | '));
+  check('a copy prepared for one account is never handed to another account’s drag', lines.length > 0 && lines.every((l) => l.includes(outsiderId) && !l.includes(adminId)), lines.join(' | '));
   await dropOnPalette(win);
 
   // ── 3c. opening another account's hit switches the rail to it ───

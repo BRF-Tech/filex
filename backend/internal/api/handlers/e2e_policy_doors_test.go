@@ -51,6 +51,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 // e2eKeyFile is an encrypted folder's key file (e2e.MarkerName).
@@ -58,7 +59,7 @@ const e2eKeyFile = ".filex-e2e.json"
 
 // fxeBody opens like a single encrypted file. Only the NAME matters to the
 // rule; it never reads content.
-const fxeBody = "filexfxe\x01not a real header"
+var fxeBody = sealedtest.Fxe("any", 30)
 
 // encryptionOff switches the instance's policy (e2e.policy) to `off`: nobody,
 // administrators included, may start an encryption.
@@ -403,7 +404,7 @@ func TestE2EPolicy_WhatIsNotANewEncryptionStillWorks(t *testing.T) {
 	status, body = fxPost(t, f.URL+"/api/ai/upload", tok, map[string]any{"path": "alpha://rapor.pdf.fxe", "content": fxeBody + " v2"})
 	require.Equal(t, http.StatusOK, status, "replacing a .fxe that is there: %s", body)
 	// …a file into the encrypted folder, and an ordinary file.
-	status, body = fxUploadStatus(t, f.URL, tok, "alpha://Kasa", "ek.bin", "filexe2e\x01cipher")
+	status, body = fxUploadStatus(t, f.URL, tok, "alpha://Kasa", "ek.bin", sealedtest.File("one", 40))
 	require.Equal(t, http.StatusOK, status, "a file into an encrypted folder: %s", body)
 	status, body = fxUploadStatus(t, f.URL, tok, "alpha://", "notlar.txt", "plain")
 	require.Equal(t, http.StatusOK, status, "an ordinary file: %s", body)

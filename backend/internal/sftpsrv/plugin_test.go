@@ -27,7 +27,6 @@ import (
 	"github.com/pkg/sftp"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/identitystore"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -100,7 +99,7 @@ func newPluginFSWithCaps(t *testing.T, caps plugin.Capabilities) (*fs, *testplug
 		t.Fatalf("new server: %v", err)
 	}
 
-	hash, err := authlocal.HashPassword("SftpPass!1")
+	hash, err := dbtest.HashPassword("SftpPass!1")
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}

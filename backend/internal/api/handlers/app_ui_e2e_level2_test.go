@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 // ── A file of a folder whose NAMES are encrypted (level 2) ───────────────
@@ -76,7 +77,7 @@ func TestAppUIE2E_ALevel2FileIsNotHeldToAKindTheServerCannotRead(t *testing.T) {
 
 	// The save: ciphertext over the file as it was opened, though the stored
 	// name says no `.sketch` - the browser chose the app by the decrypted name.
-	next := "filexe2e\x01" + "the-level-2-ciphertext"
+	next := sealedtest.File("the-level-2-ciphertext", 40)
 	code, body = f.uiSave(t, "sketch", "editor", target+"&e2e=1&expect="+url.QueryEscape(f.statSig(t, rel)), next)
 	require.Equal(t, http.StatusOK, code, "level 2: the server cannot read the kind: %s", body)
 	assert.Equal(t, next, f.readFile(t, rel))
@@ -90,7 +91,7 @@ func TestAppUIE2E_ALevel2FileIsNotHeldToAKindTheServerCannotRead(t *testing.T) {
 	assert.Equal(t, next, f.readFile(t, rel))
 
 	// ... and, without the door, 0.55's refusal.
-	code, body = f.uiSave(t, "sketch", "editor", target, "filexe2e\x01other")
+	code, body = f.uiSave(t, "sketch", "editor", target, sealedtest.File("other", 40))
 	require.Equal(t, http.StatusForbidden, code, body)
 	c, _ = e2eErrCode(t, body)
 	assert.Equal(t, "encrypted", c)
@@ -98,9 +99,9 @@ func TestAppUIE2E_ALevel2FileIsNotHeldToAKindTheServerCannotRead(t *testing.T) {
 	// A shortened name (`<hash>.fxl`) is a stored name too.
 	long := "kasa/" + level2LongName
 	f.writeFile(t, long, sketchCiphertext)
-	code, body = f.uiSave(t, "sketch", "editor", "path="+url.QueryEscape("main://"+long)+"&e2e=1", "filexe2e\x02streamed")
+	code, body = f.uiSave(t, "sketch", "editor", "path="+url.QueryEscape("main://"+long)+"&e2e=1", sealedtest.Stream("streamed", 40))
 	require.Equal(t, http.StatusOK, code, body)
-	assert.Equal(t, "filexe2e\x02streamed", f.readFile(t, long))
+	assert.Equal(t, sealedtest.Stream("streamed", 40), f.readFile(t, long))
 }
 
 // The server still holds every name it CAN read to its kind: a level-1
@@ -114,7 +115,7 @@ func TestAppUIE2E_AReadableNameIsStillHeldToItsKind(t *testing.T) {
 	// LOOKS like ciphertext is a name the server reads - and it is no .sketch.
 	f.markEncrypted(t, f.st, f.root, "plain")
 	f.writeFile(t, "plain/"+level2Name, sketchCiphertext)
-	code, body := f.uiSave(t, "sketch", "editor", "path="+url.QueryEscape("main://plain/"+level2Name)+"&e2e=1", "filexe2e\x01new")
+	code, body := f.uiSave(t, "sketch", "editor", "path="+url.QueryEscape("main://plain/"+level2Name)+"&e2e=1", sealedtest.File("new", 40))
 	require.Equal(t, http.StatusUnprocessableEntity, code, body)
 	c, _ := e2eErrCode(t, body)
 	assert.Equal(t, "not_applicable", c)
@@ -125,7 +126,7 @@ func TestAppUIE2E_AReadableNameIsStillHeldToItsKind(t *testing.T) {
 	f.markEncrypted(t, f.st, f.root, "kasa")
 	f.markNamesEncrypted(t, "kasa")
 	f.writeFile(t, "kasa/notes.txt", sketchCiphertext)
-	code, body = f.uiSave(t, "sketch", "editor", "path="+url.QueryEscape("main://kasa/notes.txt")+"&e2e=1", "filexe2e\x01new")
+	code, body = f.uiSave(t, "sketch", "editor", "path="+url.QueryEscape("main://kasa/notes.txt")+"&e2e=1", sealedtest.File("new", 40))
 	require.Equal(t, http.StatusUnprocessableEntity, code, body)
 	c, _ = e2eErrCode(t, body)
 	assert.Equal(t, "not_applicable", c)
@@ -145,12 +146,12 @@ func TestAppUIE2E_ALevel2SaveStillNeedsThePersonsWriteRight(t *testing.T) {
 	target := "path=" + url.QueryEscape("main://"+rel) + "&e2e=1"
 
 	viewer, _, _ := f.loginRegular(t, "ada", model.GrantViewer)
-	code, body := f.uiSaveAs(t, viewer, target, "filexe2e\x01by-a-viewer")
+	code, body := f.uiSaveAs(t, viewer, target, sealedtest.File("by-a-viewer", 40))
 	require.Equal(t, http.StatusForbidden, code, body)
 	assert.Equal(t, sketchCiphertext, f.readFile(t, rel))
 
 	editor, _, _ := f.loginRegular(t, "grace", "editor")
-	code, body = f.uiSaveAs(t, editor, target, "filexe2e\x01by-an-editor")
+	code, body = f.uiSaveAs(t, editor, target, sealedtest.File("by-an-editor", 40))
 	require.Equal(t, http.StatusOK, code, body)
-	assert.Equal(t, "filexe2e\x01by-an-editor", f.readFile(t, rel))
+	assert.Equal(t, sealedtest.File("by-an-editor", 40), f.readFile(t, rel))
 }

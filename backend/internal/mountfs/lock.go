@@ -55,8 +55,12 @@ func ParseLockMode(s string) (LockMode, error) {
 
 const (
 	// lockLinger is how long a lock outlives the last open file: a program
-	// closes a document and opens it again while it saves.
+	// closes a document and opens it again while it saves. The server may say
+	// another time (file_locks.release_seconds).
 	lockLinger = 30 * time.Second
+	// lockLingerMin is the shortest one: shorter, and a save that closes the
+	// document lets somebody else in halfway.
+	lockLingerMin = 5 * time.Second
 	// lockNewAfter is how long a new file is open before it is locked, so that
 	// copying a folder in asks for none.
 	lockNewAfter = 2 * time.Second
@@ -118,6 +122,8 @@ type lock struct {
 	again time.Time
 	due   time.Time // of the next renewal
 	every time.Duration
+	// linger is how long it outlives the last open file, as the server said.
+	linger time.Duration
 	// told: that others are not told of it, or who has it, has been said.
 	told bool
 	// idle is since when no program here has it open, zero while one does.
@@ -248,7 +254,7 @@ func (k *locks) ask(ctx context.Context, p string, l *lock, open bool) *cliclien
 	first, told := false, l.told
 	switch {
 	case err == nil:
-		l.every = renewEvery(got)
+		l.every, l.linger = renewEvery(got), time.Duration(got.ReleaseSeconds)*time.Second
 		l.token, l.due, l.told = got.Token, now.Add(l.every), false
 		k.silent, k.offSaid = false, false
 	case errors.As(err, &locked) && k.ours(locked.Holder):
@@ -294,6 +300,14 @@ func renewEvery(l *cliclient.FileLock) time.Duration {
 		return time.Duration(l.RenewSeconds) * time.Second
 	}
 	return lockRenew
+}
+
+// lingers is how long l is kept once the file is closed.
+func (l *lock) lingers() time.Duration {
+	if l.linger <= 0 {
+		return lockLinger
+	}
+	return max(l.linger, lockLingerMin)
 }
 
 // ours reports whether a lock is this computer's own, from another run. The
@@ -465,7 +479,7 @@ func (k *locks) tick(ctx context.Context) {
 			l.idle = time.Time{}
 		case l.idle.IsZero(), l.idle.After(now): // the clock was set back
 			l.idle = now
-		case now.Sub(l.idle) >= lockLinger:
+		case now.Sub(l.idle) >= l.lingers():
 			if l.token == "" {
 				delete(k.held, p)
 				continue

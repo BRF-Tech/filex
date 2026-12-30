@@ -18,12 +18,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/config"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/testutil"
+	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
 )
 
 // sharedWithMe calls the endpoint and returns the decoded body.
@@ -96,7 +96,7 @@ func seedNode(t *testing.T, store db.Store, st *model.Storage, rel string, dir b
 // seedUser creates a plain (non-admin) account and returns it.
 func seedSharedUser(t *testing.T, store db.Store, email, pw string) *model.User {
 	t.Helper()
-	hash, err := authlocal.HashPassword(pw)
+	hash, err := dbtest.HashPassword(pw)
 	require.NoError(t, err)
 	u, err := store.CreateUser(context.Background(), email, hash, model.RoleUser, "en", "UTC")
 	require.NoError(t, err)

@@ -588,6 +588,8 @@ password stays as it was: when somebody else may know it, reset that too.
 | An SSH key, an S3 access key, an NFS export | **keeps working**, counted apart | deleted |
 | A share link, a file request | keeps working: it is not a sign-in ([SHARING.md](SHARING.md)) | keeps working |
 
+The person ends the CLI's session with
+[`filex client logout`](CLI.md#signing-out), which leaves API keys alone.
 A browser or CLI session that nothing ends lasts 12 hours. An API key, an SSH
 key, an S3 key and an NFS export last until their own end date, or until somebody
 deletes them.
@@ -886,14 +888,14 @@ green light and behave very differently when one of them breaks.
 ### `GET /api/files/manager` ![user](https://img.shields.io/badge/-user-blue)
 List the contents of a directory (`action=index`, the default). The same
 route reads a file (`action=preview`, `action=download`, both honour `Range`),
-lists only the subfolders (`action=subfolders`) and asks what changed
-(`action=changes`, below).
+lists only the subfolders (`action=subfolders`), describes one file
+(`action=file`) and asks what changed (`action=changes`, below).
 
 **Query**
 | Param  | Notes |
 |--------|-------|
-| `action` | `index` (default) \| `subfolders` \| `changes` \| `search` \| `preview` \| `download` |
-| `path` | `<storage>://<folder>`, e.g. `docs://reports/2026`; empty = the first storage's root |
+| `action` | `index` (default) \| `subfolders` \| `file` \| `changes` \| `search` \| `preview` \| `download` |
+| `path` | `<storage>://<folder>`, e.g. `docs://reports/2026`; empty = the first storage's root. With `file`, the file. |
 | `sort` | `index` / `subfolders`: `name` (default), `modified`, `size` or `type`; a leading `-` reverses it. Folders always come first. An unknown key answers `400 bad_sort`. |
 | `filter` | `search`: the query. `search` also takes the [narrowing parameters](SEARCH.md#narrowing-a-search) (`type`, `min_size`, `modified_after`, `under`, `owner`, `hidden`…). |
 
@@ -921,6 +923,13 @@ lists only the subfolders (`action=subfolders`) and asks what changed
 `last_modified` is Unix milliseconds. `id` is the catalogue id (versions, tags
 and comments are addressed by it); a folder listed straight from the storage
 before a scan catalogued it carries rows without one.
+
+**One file.** `action=file` answers the same shape with the one row of the file
+at `path` in `files` (empty when nothing is there), and what its folder's
+listing says about the folder: `perm`, `read_only`, `e2e_root`,
+`e2e_vault_root`. The folder is not listed for it. The document page
+(`/files/edit`) asks it to learn whether the file is encrypted before it reads
+a byte.
 
 **One order.** The rows come back folders first, then by name (case and the
 four Latin i's folded, numbers as numbers: `Disk 2` before `Disk 10`), whichever
@@ -1815,6 +1824,13 @@ A person's import from another cloud is under `/api/files/imports`
 there and queues an `import` operation that copies through `ops.Transfer`.
 Routes and answers: [IMPORT-NEXTCLOUD.md](IMPORT-NEXTCLOUD.md#api).
 
+A person's rules are under `/api/files/rules` (`handlers/rules.go`), an
+administrator's view of all of them under `/api/admin/rules`
+(`handlers/rules_admin.go`). `internal/rules` reads arrivals from the journal of
+changes (`file_changes`) and carries each file's run through the explorer's own
+handlers as the rule's owner (`handlers/rules_do.go`): the operations queue
+checks no permission. Routes and answers: [RULES.md](RULES.md#api).
+
 The presigned S3 multipart upload (`POST /api/files/upload/init`, `/finalize`
 and `/abort`) was **removed in 0.54.0**: no filex client spoke it any more. A
 caller still sending it is refused (the route is gone); move it to
@@ -1976,7 +1992,7 @@ PIN-protected, time-limited, optionally download-capped public links.
 
 ### `POST /api/files/share` ![user](https://img.shields.io/badge/-user-blue)
 Needs **editor** on the item and the `share.links` permission (a file request,
-`kind: "drop"`: `share.upload_links`); an API token needs `write`. The same rule
+`kind: "drop"`: `share.upload_links`, and `files.create` in the folder); an API token needs `write`. The same rule
 answers `POST /api/ai/share` and the MCP `file_share` tool. A link then
 answers only while its creator still holds that right on the item -
 [SHARING.md → A link follows its creator](SHARING.md#a-link-follows-its-creator).
@@ -2461,7 +2477,8 @@ writes a `"` in a part's filename as `%22`; see
 limits, quota accounting and owner notification as the no-JS form and the
 drop in parts below - one set of rules. **401** `bad_pin` · **429** `locked` / `rate_limited` ·
 **410** `expired` · **404** `not_found` (also when the link's creator no longer
-holds `share.upload_links` there) · **413** `file_too_large` (the link's own
+holds `share.upload_links` or `files.create` there) · **403**
+`file_not_allowed` (a name its creator may not add there) · **413** `file_too_large` (the link's own
 limit, or its creator's largest file) · **415** `ext_not_allowed` (outside the
 link's list, or a type its creator's role blocks) · **422** `too_many_files` /
 `exceeds_remaining` · **400** `name_too_long` (an uploader name over
@@ -2712,7 +2729,86 @@ a version asked for that cannot be taken is then the same 503) - otherwise the g
 recording the same bytes twice would spend a retention slot on a duplicate.
 
 ### `DELETE /api/admin/versions/{id}` ![admin](https://img.shields.io/badge/-admin-red)
-Hard-delete one version row **and** its backing `.versions/…` object.
+Hard-delete one version row **and** its backing `.versions/…` object. **409**
+`protected` while the protection period holds it; `?override_reason=` is the
+platform operator's way past it
+([TRASH-VERSIONING.md](TRASH-VERSIONING.md#deleting-something-earlier)).
+
+---
+
+## Going back to an earlier moment
+
+What it does and who may: [TRASH-VERSIONING.md](TRASH-VERSIONING.md#going-back-to-an-earlier-moment).
+Times are RFC 3339 in UTC. An API key may use the `GET`s and make a preview;
+everything else answers it **403** `rewind_session_only`.
+
+### `POST /api/admin/rewinds` ![admin](https://img.shields.io/badge/-admin-red)
+```json
+{ "storage_id": 3, "path": "Projects", "at": "2026-12-28T14:00:00Z",
+  "account_ids": [12], "new_files": "trash", "new_files_folder": "" }
+```
+Starts a preview: **202** `{"id": 7}`. `path` `""` is the whole storage, no
+`account_ids` everybody (200 at the most). `new_files` is what happens to files
+made since: `trash`, `keep` or `folder`, which needs `new_files_folder`
+(**400** `rewind_folder_required`).
+
+### `GET /api/admin/rewinds` ![admin](https://img.shields.io/badge/-admin-red)
+`?limit=&cursor=`: `{"items": [Rewind], "next_cursor"}`, the newest first.
+
+### `GET /api/admin/rewinds/{id}` ![admin](https://img.shields.io/badge/-admin-red)
+```json
+{ "id": 7, "storage_id": 3, "storage_name": "Files", "path": "/Projects", "at": "…",
+  "account_ids": [12], "new_files": "trash", "new_files_folder": null,
+  "state": "ready", "created_by": { "id": 1, "name": "…" },
+  "created_at": "…", "ready_at": "…", "started_at": null, "finished_at": null, "error": null,
+  "record_since": "…",
+  "counts": { "restore": 280, "from_trash": 20, "created": 3, "uncertain": 0, "impossible": 1, "skipped": 2, "conflict": 4 },
+  "selected_count": 303,
+  "selected_counts": { "restore": 280, "from_trash": 20, "created": 3, "uncertain": 0, "conflict": 0 },
+  "selected_new_files": { "trash": 3, "folder": 0, "keep": 0 },
+  "bytes_needed": 73400320, "bytes_free": null,
+  "progress": { "done": 0, "failed": 0, "skipped": 0, "total": 0 }, "op_id": 51 }
+```
+`state` is `preparing`, `ready`, `running`, `stopped`, `done` or `failed`;
+the 24 hours in which it can be started count from `ready_at`,
+`record_since` is when the record of changes begins, `bytes_free` `null` when
+the storage cannot say. The job is a `rewind-preview` or `rewind` of the
+operations queue, `op_id`.
+
+### `GET /api/admin/rewinds/{id}/items` ![admin](https://img.shields.io/badge/-admin-red)
+`?status=&result=&selected=&q=&limit=&cursor=`: `{"items": [Item], "next_cursor"}`,
+at most 500 at a time. An item has `id`, `node_id`, `path`, `kind` (`file`, or
+`folder` for one there is only something to say about), `status`, `reason` and
+`reason_text`, `version_at`, `size_now`, `size_then`, `changed_by`,
+`last_changed_at`, `moved_from`, `selected`, `new_files`, `result` (`pending`,
+`started`, `done`, `skipped`, `failed`; `null` before the run) and `result_text`.
+`?tz=` (an IANA zone, here and on `report.csv`) is the clock a time inside
+`reason_text` is said on; without it, the account's own time zone.
+
+### `PATCH /api/admin/rewinds/{id}/items` ![admin](https://img.shields.io/badge/-admin-red)
+`{"ids": […]}` or `{"filter": {"status", "q"}}`, with `selected` and/or
+`new_files`: `{"changed": N}`. Only while the preview is `ready`; what is
+`impossible` or `skipped` is never selected.
+
+### `POST /api/admin/rewinds/{id}/start`, `/stop`, `/resume` ![admin](https://img.shields.io/badge/-admin-red)
+The rewind as it is then. **409** says why not: `rewind_state`,
+`rewind_too_old` (a preview is good for 24 hours), `rewind_nothing_selected`,
+`rewind_busy` (one run for a storage at a time), `rewind_no_room`,
+`rewind_read_only`. `resume` goes on after a stop and after a failure.
+
+### `DELETE /api/admin/rewinds/{id}` ![admin](https://img.shields.io/badge/-admin-red)
+A preview nobody started; **409** `rewind_started` otherwise.
+
+### `GET /api/admin/rewinds/{id}/report.csv` ![admin](https://img.shields.io/badge/-admin-red)
+Every file, with the reasons and results in the caller's language.
+
+### `GET /api/admin/rewinds/timeline` ![admin](https://img.shields.io/badge/-admin-red)
+`?storage_id=&path=&from=&to=` (14 days unless given, 40 at the most):
+`{"record_since", "gaps": [{"from", "to"}], "hours": [{"at", "modified", "deleted", "created", "renamed"}]}`.
+
+### `GET /api/admin/rewinds/accounts` ![admin](https://img.shields.io/badge/-admin-red)
+`?storage_id=&path=&at=`: the accounts that changed something there since,
+`{"items": [{"id", "name", "email", "changes", "last_at"}]}`, the busiest 500.
 
 ---
 
@@ -2767,6 +2863,9 @@ a same-origin browser can upgrade with its session instead.
 The WebSocket. Subscribe to the folders on screen and receive **presence**
 frames (who else is here, what they have focused) and **change** frames
 (something in this folder moved).
+
+It also carries the sealed notes of an encrypted folder's open computers
+([REALTIME.md → An encrypted folder's channel](REALTIME.md#an-encrypted-folders-channel)).
 
 ⚠ Two things break integrations if they are not known:
 
@@ -3890,6 +3989,41 @@ other processes -, compare-and-set per session), blobs under
 codes and rules: [APP-PLUGINS-API.md → Editing together](APP-PLUGINS-API.md#editing-together-coedit-056);
 settings: [CONFIGURATION.md → Editing together](CONFIGURATION.md#editing-together).
 
+### Editing a text together
+
+`/api/files/coedit/*` is the same relay for filex's own text editor: no app,
+and nothing to grant. Whoever may open the file joins, and whoever may change
+it (`files.modify`) writes. Requests, answers and codes are those of
+[the app's routes](APP-PLUGINS-API.md#the-servers-routes), with these
+differences:
+
+| Route | |
+|---|---|
+| `POST …/coedit/join` `{path, e2e?, watch?, unsent?}` | `422 coedit_not_text` for a file that is not a text, `413 coedit_too_large` above 5 MB, `409 coedit_locked {holder, since, message}` for somebody who may change the file while another program has it open. `e2e: true` in an encrypted folder: the page has the folder key |
+| `POST …/coedit/{sid}/append` | `kind` is `text` and nothing else. There is no lease: an entry lands only when `base` is the head of the log, and whoever was second gets `409 coedit_conflict {head}`, puts their change on top of the other's and sends it again |
+| `PUT …/coedit/{sid}/save?client=&token=&through=[&e2e=1]` | the text as the log up to `through` makes it → `{saved, path, name, size, modified?, conflict?}`. It names no path: it lands on the session's file, wherever that is by now. `409 coedit_save_order` when the file already holds a later save. A file changed outside the session is not overwritten: the text goes to a conflict copy beside it (`conflict`), and so do the session's next saves. In an encrypted folder such a save is refused instead (`412 changed`) |
+| `GET …/coedit/status?path=` | who has a file open, in this editor or an app's → `{active, app?, members: [{user, name, can_edit}], unsaved, saved_at?, saved_by?}`. For whoever may read the file |
+| `POST …/{sid}/key`, `ticket`, `leave`, `PUT`/`GET …/{sid}/blob/{name}` | as the app's |
+
+Audited on the file: `file.coedit_join`, `file.coedit_watch`,
+`file.coedit_saved`, `file.coedit_leave`.
+
+After `409 coedit_locked` filex's own viewer shows the file instead, and asks
+`GET /api/files/locks?path=` until it is free.
+
+**An encrypted folder's key changes.** The page that changes it asks this of
+the sessions of the folder's files, after it wrote the key file with both keys
+in it. Each asks `files.modify` on the folder; `{sessions}` is a list of
+`{session, doc, path, app, members, unsaved, sealed_key, saved_to?}`.
+
+| Route | |
+|---|---|
+| `GET …/coedit/rekey?path=` | → `{sessions}` |
+| `POST …/coedit/rekey/ask` `{path}` | every member is asked to save (`{"type":"rekey","until_ms"}` on their socket) and nobody joins for 60 s (`409 coedit_not_ready`) → `{sessions, until_ms}` |
+| `POST …/coedit/rekey/close` `{path}` | every member is out (`ended`, `rekeyed`; they join again with the new key). The sessions answered wait for their keys, and nobody joins them for 2 minutes; a member without a connection finds its session again |
+| `POST …/coedit/rekey/{sid}/reseal` `{was, sealed, file?: {from, to}, saved_to?: {from, to}}` | the session's key, opened with the old folder key and sealed with the new one. `file` when the page rewrote the header of the session's file meanwhile: its `<size>:<last_modified ms>` before and after. `409 coedit_key_changed` when the sealed key is not `was` any more, or the file is not the version the session holds; `409` while somebody is in the session |
+| `POST …/coedit/rekey/end` `{path}` | people may join again |
+
 A plugin job is cancelled like any other op:
 [`POST /api/files/ops/:id/cancel`](#post-apifilesopsidcancel-) (`409 FINISHED`
 once it has ended).
@@ -3958,7 +4092,12 @@ address is not confirmed yet) and `sso_linked: true` when it is bound to an SSO 
 address, or may have, and nobody confirmed it
 ([SSO.md](SSO.md#an-address-nobody-confirmed)). `email_change` (`email`,
 `mailed`, `created_at`, `expires_at`) is the address the person asked to change
-to; with `mailed: false` it waits for an administrator. `linked_by` lists the
+to; with `mailed: false` it waits for an administrator. Since 0.76 `two_factor`
+is `on`, `off`, or `required`: the account's role requires two-factor
+authentication and it is not set up, so the next sign-in can do nothing else
+first. An account bound to an SSO identity is never `required`, because its
+second step is the identity provider's; the field is absent when the server
+could not read the roles. `linked_by` lists the
 providers besides SSO the account is bound to a person of (`windows`, `pam`,
 `proxy-header`, `ldap:<directory>`), on `GET /api/admin/users/{id}`.
 
@@ -4317,6 +4456,59 @@ up to 30 seconds old (a write is always held to the live ones), and when they
 cannot be read the answer comes without the block and the server log says why.
 Switched off, multi-tenant mode adds no block.
 
+### Quota breakdown and open uploads
+
+Admin only; since 0.76. What the lines mean:
+[QUOTAS.md](QUOTAS.md#what-fills-a-quota-and-the-open-uploads). Each route also
+answers under `/api/ai/admin/quota/…` for an admin-scoped key.
+
+A tenant's administrator is answered for their own tenant; `?tenant=` naming
+another one is `404 tenant not found`. The platform operator gets the whole
+server, or the tenant `?tenant=<id>` names. On a single-tenant install
+`?tenant=` is `409 not_multi_tenant`.
+
+**`GET /api/admin/quota/breakdown`**
+
+```json
+{ "scope": "tenant", "tenant": { "id": 3, "name": "Acme" }, "quota_bytes": 107374182400,
+  "counted_bytes": 734003200, "used_bytes": 729003200, "pending_bytes": 5000000,
+  "live_bytes": 700000000, "trash_bytes": 29003200, "unmatched_bytes": 0,
+  "version_bytes": 81000000, "version_count": 412, "gone_version_bytes": 0, "gone_version_count": 0,
+  "shared_storage_bytes": 0,
+  "measured_at": "2026-12-29T10:15:00Z" }
+```
+
+`counted_bytes` = `used_bytes` + `pending_bytes`; `used_bytes` = `live_bytes` +
+`trash_bytes` + `unmatched_bytes`. `version_bytes` is counted by no quota;
+`gone_version_bytes` is the part of it kept of files that were deleted on the
+storage itself, until the protection period ends. The whole server's answer has `"scope": "server"` and `unowned_bytes`, and no
+`tenant`, `quota_bytes` or `shared_storage_bytes`.
+
+**`GET /api/admin/quota/uploads`** `?limit=` (50, at most 200) `&offset=`
+`&sort=last_activity|total_bytes|received_bytes` `&dir=asc|desc` - the longest
+idle first unless told otherwise
+
+```json
+{ "total": 1, "limit": 50, "offset": 0, "idle_ttl_seconds": 86400, "sweep_interval_seconds": 3600,
+  "uploads": [ { "id": "0f0c…", "state": "staging", "cancellable": true,
+    "storage_id": 4, "storage_name": "team", "path": "/videos/launch.mp4",
+    "owner_id": 12, "owner_name": "Alice", "total_bytes": 5000000, "reserved_bytes": 5000000,
+    "received_bytes": 1048576, "started_at": "2026-12-29T09:00:00Z",
+    "last_activity_at": "2026-12-29T09:01:12Z", "cleanup_at": "2026-12-30T09:01:12Z" } ] }
+```
+
+`state` is `staging` (arriving), `committing` (being stored; `cleanup_at` is
+`null`) or `failed` (storing it failed; the file is listed). `reserved_bytes` is
+what `pending_bytes` counts for the row: `0` once the upload is a file, and in a
+tenant's list for one on a shared storage.
+
+**`DELETE /api/admin/quota/uploads/{id}`** cancels one that is still arriving:
+`{ "ok": true, "id": "…", "released_bytes": 5000000 }`. `404 upload not found`
+for an id that does not exist or is another tenant's, `409`
+`upload_being_stored` or `upload_already_file` for one past cancelling
+([UPLOADS.md](UPLOADS.md#an-administrator-cancels-an-upload)). Audited as
+`upload.cancel`.
+
 ### `GET /api/files/quota/storages` ![user](https://img.shields.io/badge/-user-blue)
 
 "How full is this drive", for somebody who is not an administrator: for each
@@ -4529,7 +4721,8 @@ administers everything. See
 [MULTI-TENANCY.md](MULTI-TENANCY.md#instance-wide-admin-surfaces).
 
 ### `GET /api/admin/protection` ![admin](https://img.shields.io/badge/-admin-red)
-Returns the trash-retention window, the version keep count, the share-link life
+Returns the [protection period](PROTECTION.md#the-protection-period-recoverydays)
+(`recovery_days`, `recovery_days_choices`), the trash-retention window, the version keep count, the share-link life
 ceiling, the drafts limit (`drafts_limit`, with `drafts_limit_min` /
 `drafts_limit_max`), the [damaged file check](PROTECTION.md#damaged-file-check)
 (`file_check`: its settings, its latest pass and the damaged files) and the whole `antivirus` block - the switch, the mode, the clamd
@@ -4984,7 +5177,7 @@ dashboard's `recent_activity` rows as `user_name`, and permission grants as
 `share.delete` · `share.revoke` · `sharex.upload` · `storage.create` ·
 `storage.delete` · `storage.sync_trigger` · `storage.test` ·
 `storage.update` · `sync.action` · `totp.disable` · `totp.enroll` ·
-`totp.verify` · `trash.empty` · `uploader.create` · `uploader.delete` ·
+`totp.verify` · `trash.empty` · `upload.cancel` · `uploader.create` · `uploader.delete` ·
 `uploader.key_rotate` · `uploader.update` · `user.create` · `user.delete` ·
 `user.password_reset` · `user.quota_recompute` · `user.quota_set` · `user.two_factor_reset` ·
 `user.update` · `version.delete` · `version.restore` · `login.unlocked` ·
@@ -5051,7 +5244,7 @@ no route changes or deletes a row. Both routes are `admin.audit`'s.
 ### `GET /api/admin/file-activity` ![admin](https://img.shields.io/badge/-admin-red)
 **Query**: `?from=&to=` (RFC 3339) `&user=` (part of the account's address)
 `&user_id=&storage_id=&path=` (part of the path or the destination)
-`&action=&protocol=` (comma lists) `&result=ok|error&tenant_id=&page=1&page_size=50`
+`&action=&protocol=&client=` (comma lists) `&result=ok|error&tenant_id=&page=1&page_size=50`
 (at most 500), `&lang=` for the words.
 
 **Response 200**
@@ -5067,7 +5260,8 @@ no route changes or deletes a row. Both routes are `admin.audit`'s.
       "user": "alice@acme.example",
       "credential": "token:laptop",
       "ip": "203.0.113.24",
-      "protocol": "webdav",
+      "protocol": "web",
+      "client": "mount",
       "action": "modify",
       "path": "/Reports/q1.xlsx",
       "size_before": 18211,
@@ -5076,7 +5270,8 @@ no route changes or deletes a row. Both routes are `admin.audit`'s.
       "user_name": "Alice",
       "storage_name": "Documents",
       "action_label": "changed",
-      "protocol_label": "WebDAV",
+      "protocol_label": "Web",
+      "client_label": "Mounted drive",
       "result_label": "OK"
     }
   ],
@@ -5085,6 +5280,7 @@ no route changes or deletes a row. Both routes are `admin.audit`'s.
   "page_size": 50,
   "actions": [{ "value": "create", "label": "created" }],
   "protocols": [{ "value": "web", "label": "Web" }],
+  "clients": [{ "value": "mount", "label": "Mounted drive" }],
   "results": [{ "value": "ok", "label": "OK" }],
   "storages": [{ "id": 2, "name": "Documents" }],
   "stats": { "written": 90321, "dropped": 0, "queued": 0 }
@@ -5095,6 +5291,11 @@ no route changes or deletes a row. Both routes are `admin.audit`'s.
   `copy` · `mkdir` · `download` · `permission_set` · `permission_revoke` ·
   `version_restore`. `protocol`: `web` · `api` · `mcp` · `webdav` · `s3` ·
   `sftp` · `ftps` · `nfs` · `share` · `office` · `plugin` · `system`.
+- `client` is the program the operation came from: `browser` · `desktop` ·
+  `mobile` · `mount` · `sync` · `cli`; missing for any other and for rows
+  written before it was recorded. filex's own programs say it in the header
+  `X-Filex-Client`, and a browser is known by its user agent. ⚠ It is what the
+  program says about itself: nothing is allowed or refused by it.
 - `credential` is what the operation came through beside the account:
   `token:<label>` (an API key; ` (<identity>)` when it acts as one),
   `s3:<access key id>`, `ssh-key:<name>`, `share:<link id>`,
@@ -5116,7 +5317,7 @@ no route changes or deletes a row. Both routes are `admin.audit`'s.
 ### `GET /api/admin/file-activity.csv` ![admin](https://img.shields.io/badge/-admin-red)
 The same filter (without `page`), every row as CSV, newest first, at most a
 million: `id, time, tenant_id, user, credential, ip, protocol, action,
-storage, path, destination, size_before, size_after, version, result`.
+storage, path, destination, size_before, size_after, version, result, client`.
 Written as it is read (`Content-Disposition: attachment;
 filename="file-activity-<UTC time>.csv"`). A cell that starts with `=`, `+`,
 `-`, `@` or a tab or carriage return is prefixed with `'`, so a spreadsheet

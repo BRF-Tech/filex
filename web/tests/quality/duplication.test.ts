@@ -412,6 +412,20 @@ const CONCEPT_EXEMPTIONS: ConceptExemption[] = [
       "time it is there. That is not \"render this instant in the viewer's zone\", " +
       'which is what the shared formatter does.',
   },
+  {
+    concept: 'datetime-format',
+    file: 'web/src/lib/zonedTime.ts',
+    reason:
+      'Rewind asks for a moment in a zone the person PICKS on that page (and says ' +
+      "it in UTC beside it). It reads the clock of that zone to turn a typed time into " +
+      "an instant, and writes it back in that zone; the shared formatter only knows the " +
+      "viewer's own.",
+  },
+  {
+    concept: 'datetime-format',
+    file: 'packages/core/src/lib/rules.ts',
+    reason: "The name of a weekday (a weekly rule's day), not a moment: there is no instant to put in a time zone.",
+  },
 
   // -- debt: a second implementation, recorded until it is removed ----------
   {

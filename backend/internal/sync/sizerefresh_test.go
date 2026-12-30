@@ -185,3 +185,18 @@ func TestSizeRefresher_RefreshesAreMarkedDerived(t *testing.T) {
 		}
 	}
 }
+
+// A recompute that takes long is not run back to back while changes keep
+// coming: whoever makes them waits for the same database.
+func TestSizeRefresher_ALongRecomputeRests(t *testing.T) {
+	rec := &countingRecompute{delay: 60 * time.Millisecond}
+	r := NewSizeRefresher(rec.fn, nil, 5*time.Millisecond, 20*time.Millisecond)
+	for stop := time.Now().Add(500 * time.Millisecond); time.Now().Before(stop); time.Sleep(5 * time.Millisecond) {
+		r.Touch(4, "a")
+	}
+	if n := rec.n(4); n != 1 {
+		t.Fatalf("%d recomputes in half a second, each 60 ms: want 1 and a rest", n)
+	}
+	// And the last change is counted.
+	waitFor(t, "the recompute after the rest", func() bool { return rec.n(4) == 2 })
+}

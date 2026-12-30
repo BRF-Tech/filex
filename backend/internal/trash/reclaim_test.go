@@ -25,6 +25,7 @@ import (
 func reclaimFixture(t *testing.T) (db.Store, *trash.Service, *[]int64, int64) {
 	t.Helper()
 	_, store := dbtest.NewTestDB(t)
+	dbtest.NoProtection(t, store)
 	st, err := store.CreateStorage(context.Background(), &model.Storage{
 		Name: "s", Driver: "local", MountPath: "s", Enabled: true, ConfigJSON: []byte(`{}`),
 	})

@@ -110,8 +110,15 @@ const props = defineProps<{
    * `true` only when the server SAID so; absent = not offered.
    */
   shortLinks?: boolean;
+  /**
+   * #630 - the end-to-end encrypted folder the item is (in), by name. Taking
+   * somebody's access away stops the server from handing them its files, not
+   * the password they know from opening a copy: the dialog then offers to
+   * replace the folder's key too (`change-key`). Absent: nothing is offered.
+   */
+  encryptedFolder?: string;
 }>();
-const emit = defineEmits<{ (e: 'close'): void }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'change-key'): void }>();
 
 /* #117 — the dialog on a storage's ROOT is the whole storage given to people
    and groups: no link, no file request (lib/storageRoot). Decided from the
@@ -174,6 +181,8 @@ const email = ref('');
 const level = ref<'viewer' | 'editor' | 'owner'>('viewer');
 const busy = ref(false);
 const notice = ref('');
+/** Whose access was taken away from an encrypted folder just now. */
+const keyOfferFor = ref('');
 const noAccount = ref(false);
 /* #191 (the maintainers' rule, 2026-10-08): the language a mail to somebody
  * with NO account here is written in - and the language an account opened by
@@ -604,6 +613,7 @@ async function removeGrant(g: Grant) {
   try {
     if (isGroup(g)) await props.api.deleteGroupPermission(g.id);
     else await props.api.deletePermission(g.id);
+    if (props.encryptedFolder) keyOfferFor.value = glabel(g);
     await reload();
   }
   catch (e) { notice.value = e instanceof Error ? e.message : String(e); }
@@ -1352,6 +1362,17 @@ async function nativeShare(body: SheetWords | null) {
                   </button>
                 </div>
                 <div v-if="notice" class="fe-share__notice">{{ notice }}</div>
+                <div v-if="keyOfferFor" class="fe-share__invite" role="status" data-testid="share-key-offer">
+                  <p class="fe-share__hint">{{ t('access.ui.key_offer', { name: keyOfferFor, folder: encryptedFolder ?? '' }) }}</p>
+                  <div class="fe-share__inviterow">
+                    <button type="button" class="fe-share__btn" data-testid="share-key-later" @click="keyOfferFor = ''">
+                      {{ t('access.ui.key_offer_later') }}
+                    </button>
+                    <button type="button" class="fe-share__btn fe-share__btn--primary" data-testid="share-key-change" @click="emit('change-key')">
+                      {{ t('access.ui.key_offer_change') }}
+                    </button>
+                  </div>
+                </div>
                 <div v-if="inviteResult?.tempPassword" class="fe-share__notice">
                   {{ t('access.ui.temp_password') }} <code class="fe-share__pin">{{ inviteResult.tempPassword }}</code>
                 </div>

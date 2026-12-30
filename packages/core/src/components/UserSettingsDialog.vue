@@ -53,7 +53,7 @@
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { AssistantMe } from '../lib/assistant';
-import { Bell, CloudDownload, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, UploadCloud, User as UserIcon, X } from 'lucide-vue-next';
+import { Bell, CloudDownload, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, UploadCloud, User as UserIcon, Workflow, X } from 'lucide-vue-next';
 import ChoiceButtons, { type ChoiceOption } from './ChoiceButtons.vue';
 import ChoiceSelect, { type SelectOption } from './ChoiceSelect.vue';
 import { ONLYOFFICE_VIEWER, openHandlersFor, type OpenHandler } from '../lib/appViewer';
@@ -71,6 +71,8 @@ import DevicesPanel from './DevicesPanel.vue';
 import UploadersPanel from './UploadersPanel.vue';
 import ImportPanel from './ImportPanel.vue';
 import { importsClient } from '../lib/imports';
+import RulesPanel from './RulesPanel.vue';
+import { rulesClient } from '../lib/rules';
 import { formatInstant, localeTag, useLocale } from '../composables/useLocale';
 import { useSystemDark } from '../composables/useSystemDark';
 import { DEFAULT_BRAND_NAME } from '../composables/usePublicBranding';
@@ -158,9 +160,12 @@ const sections = computed<{ key: Section; icon: typeof UserIcon }[]>(() => [
   ...(props.host.api.uploaders ? [{ key: 'uploaders' as Section, icon: UploadCloud }] : []),
   // Import from another cloud (ImportPanel), while the server offers it.
   ...(props.host.api.importsCall && props.host.capabilities?.imports ? [{ key: 'import' as Section, icon: CloudDownload }] : []),
+  // What happens to files by itself (RulesPanel).
+  ...(props.host.api.rulesCall && props.host.capabilities?.rules ? [{ key: 'rules' as Section, icon: Workflow }] : []),
   { key: 'ai', icon: Sparkles },
 ]);
 const importsApi = props.host.api.importsCall ? importsClient(props.host.api.importsCall) : null;
+const rulesApi = props.host.api.rulesCall ? rulesClient(props.host.api.rulesCall) : null;
 
 /* ── the AI assistant (task #269) ───────────────────────────────────── */
 const assistantMe = ref<AssistantMe | null>(null);
@@ -2497,6 +2502,15 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
           <section v-else-if="section === 'import' && importsApi" class="fx-us__pane" data-testid="user-settings-import">
             <ImportPanel
               :client="importsApi"
+              :locale="host.locale"
+              :theme="host.mode.get()"
+              :error-text="(err: unknown, fallback: string) => host.errorText(err, fallback)"
+            />
+          </section>
+
+          <section v-else-if="section === 'rules' && rulesApi" class="fx-us__pane" data-testid="user-settings-rules">
+            <RulesPanel
+              :client="rulesApi"
               :locale="host.locale"
               :theme="host.mode.get()"
               :error-text="(err: unknown, fallback: string) => host.errorText(err, fallback)"

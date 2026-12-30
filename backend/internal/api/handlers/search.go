@@ -29,6 +29,8 @@ type Search struct {
 	// AI answers `scope=meaning` (search_meaning.go). Nil or switched off:
 	// that scope is refused, and nothing else changes.
 	AI *aisearch.Service
+	// PlainMarks: as Manager.PlainMarks.
+	PlainMarks PlainMarker
 }
 
 // NewSearch constructs a Search handler.
@@ -207,6 +209,9 @@ type searchResult struct {
 	// #189); absent otherwise. An app's interface opened from a search
 	// result is told it.
 	Encrypted string `json:"encrypted,omitempty"`
+	// Plaintext: the file lies in an encrypted folder and is not encrypted
+	// (plaintextAmong).
+	Plaintext bool `json:"plaintext,omitempty"`
 	// Score is the ranker's number for this hit, bigger is better within a
 	// tier (filex 0.54, audit D7: the admin search test printed 0.000 for
 	// every row because the client made it up).
@@ -602,8 +607,14 @@ func (h *Search) Search(w http.ResponseWriter, r *http.Request) {
 	// it.
 	h.describeHits(r.Context(), results)
 	roots := newE2eRoots(h.Store).withVaults(h.ACL)
+	found := make([]*model.Node, len(results))
+	for i := range results {
+		found[i] = results[i].Node
+	}
+	plain := roots.plaintextAmong(r.Context(), h.PlainMarks, found)
 	ids := make([]int64, 0, len(results))
 	for i := range results {
+		results[i].Plaintext = plain[results[i].ID]
 		results[i].E2eRoot = roots.of(r.Context(), results[i].StorageID, results[i].Storage, results[i].Path)
 		results[i].Encrypted = roots.encryptedOf(r.Context(), results[i].StorageID, results[i].Path, results[i].Type != model.NodeTypeDirectory)
 		results[i].Kind = nodefilter.KindOf(results[i].Name, results[i].Mime, results[i].Type == model.NodeTypeDirectory)

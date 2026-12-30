@@ -635,7 +635,9 @@ test('saved again in the middle of a staged upload: given up before the commit, 
     assert.equal(behind.committed, 1);
     assert.equal(behind.hash.digest('hex'), vb.sha256, 'what was committed is one version of the document');
 
-    // Another size: given up at the next part.
+    // Another size: given up at the next part READ. The one after the part
+    // that travels was read before the change, whole and of the old version,
+    // so it may still go up; nothing after it does, and nothing is committed.
     writeSynthetic(doc, size, 11);
     const v2 = (await ow.hashLocalVersion(doc))!;
     const grow = new HashingStaged(256 * 1024);
@@ -651,7 +653,7 @@ test('saved again in the middle of a staged upload: given up before the commit, 
     } finally {
       await r.close();
     }
-    assert.equal(grow.puts.length, 1, 'not one more part of a file that is no longer the version');
+    assert.equal(grow.puts.length, 2, 'only the part read before the change went up after it');
     assert.equal(grow.committed, 0);
     assert.equal(grow.aborted, 1);
   } finally {

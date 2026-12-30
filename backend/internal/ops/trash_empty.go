@@ -67,6 +67,8 @@ type TrashEmptyRequest struct {
 	Reach []int64
 	// Tenant is TenantKey of the caller: whose run it is.
 	Tenant string
+	// Override: also what the protection period holds (trash.EmptyJob).
+	Override bool
 }
 
 // TenantKey names whose "empty the trash" a caller's is: its tenant, or ""
@@ -83,6 +85,7 @@ func TenantKey(ctx context.Context) string {
 type trashParams struct {
 	days  int
 	reach []int64 // nil: every storage
+	over  bool    // trash.EmptyJob.Override
 }
 
 func (p trashParams) encode() []string {
@@ -93,6 +96,9 @@ func (p trashParams) encode() []string {
 			ids[i] = strconv.FormatInt(id, 10)
 		}
 		out = append(out, "reach="+strings.Join(ids, ","))
+	}
+	if p.over {
+		out = append(out, "override=1")
 	}
 	return out
 }
@@ -126,6 +132,8 @@ func decodeTrashParams(srcs []string) (trashParams, error) {
 				}
 				p.reach = append(p.reach, id)
 			}
+		case "override":
+			p.over = v == "1"
 		default:
 			return trashParams{reach: []int64{}}, fmt.Errorf("ops: trash-empty: unknown parameter %q", k)
 		}
@@ -158,8 +166,12 @@ func trashJob(op *Op) trash.EmptyJob {
 		Before:    trash.EmptyCutoff(op.CreatedAt, op.trash.days),
 		StorageID: op.StorageID,
 		Reach:     op.trash.reach,
+		Override:  op.trash.over,
 	}
 }
+
+// TrashJobOf is the purge an OpTrashEmpty row stands for, for its answer.
+func TrashJobOf(op *Op) trash.EmptyJob { return trashJob(op) }
 
 // SubmitTrashEmpty queues "empty the trash now" and starts it.
 //
@@ -181,7 +193,7 @@ func (s *Service) SubmitTrashEmpty(ctx context.Context, req TrashEmptyRequest) (
 	} else if cur != nil {
 		return cur, ErrTrashBusy
 	}
-	params := trashParams{days: req.OlderThanDays, reach: req.Reach}
+	params := trashParams{days: req.OlderThanDays, reach: req.Reach, over: req.Override}
 	srcJSON, _ := json.Marshal(params.encode())
 	id, err := s.insertOp(ctx, "", OpTrashEmpty, req.StorageID, req.StorageID, string(srcJSON), req.Tenant, 0)
 	if err != nil {

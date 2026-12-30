@@ -75,6 +75,8 @@ func textNode(id int64, name, path string, size int64) *model.Node {
 }
 
 func TestContentIndexer_Eligible(t *testing.T) {
+	// A picture is only eligible where Tesseract is installed (content_ocr_test.go).
+	t.Setenv("FILEX_TESSERACT_BIN", "no-tesseract-here")
 	ci := queue.NewContentIndexer(fakeNodes{}, nil, nil, 1024)
 
 	assert.True(t, ci.Eligible(textNode(1, "a.txt", "/a.txt", 100)))
@@ -145,6 +147,8 @@ func TestContentIndexer_HandleSkipsGracefully(t *testing.T) {
 }
 
 func TestContentIndexer_EnqueueOnlyEligible(t *testing.T) {
+	// A picture is only eligible where Tesseract is installed (content_ocr_test.go).
+	t.Setenv("FILEX_TESSERACT_BIN", "no-tesseract-here")
 	ctx := context.Background()
 	drv := setupSQLite(t)
 	ci := queue.NewContentIndexer(fakeNodes{}, nil, nil, 1024)

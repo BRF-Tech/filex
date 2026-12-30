@@ -1,8 +1,10 @@
 # End-to-end encrypted folders
 
 A folder in filex can be made **end-to-end encrypted**: its files - and, at
-[level 2](#encryption-levels), their names - are encrypted and decrypted in the
-browser with WebCrypto, and **no password or key is ever sent to the server**.
+[level 2](#encryption-levels), their names - are encrypted and decrypted on your
+own device: in the browser with WebCrypto, or by the `filex` program on your
+computer ([`filex mount`](CLI.md#encrypted-folders-on-the-drive), the desktop app's
+drive, `filex encrypt`). **No password or key is ever sent to the server**.
 The server stores opaque blobs it cannot read and does not participate in the
 crypto at all.
 
@@ -34,6 +36,7 @@ body) for larger ones; single encrypted file (`.fxe`) **v1**. See
 - [Recovery](#recovery) - [user recovery key](#the-user-recovery-key) · [key escrow](#key-escrow-optional-operator-recovery) · [adopting escrow later](#adopting-escrow-on-an-installation-that-already-exists) · [offering an existing folder a slot](#offering-an-existing-folder-an-escrow-slot) · [what escrow cannot do](#what-escrow-can-and-cannot-do) · [before v0.31](#folders-created-before-v031)
 - [Feature trade-offs](#feature-trade-offs)
 - [Editing in an app](#editing-in-an-app) - [the kind is the browser's](#the-kind-is-the-browsers) · [the app's own store, sealed](#the-apps-own-store-sealed)
+- [Live notes](#live-notes) - what the computers of one folder tell each other
 - [Ways plaintext still reaches the server](#ways-plaintext-still-reaches-the-server)
 - [Using it](#using-it) - [taking a folder out: `filex decrypt`](#taking-a-folder-out-filex-decrypt) · [a copy that opens needs the key file](#a-copy-that-opens-needs-the-key-file)
 - [What the server knows](#what-the-server-knows)
@@ -51,8 +54,8 @@ The **contents** of the files inside the folder, and - at
 [level 2](#encryption-levels), contents and names - the **names** of its files
 and folders. An attacker holding the server disk, the S3 bucket, a
 database backup, a stolen host, or a legal seizure order gets ciphertext. So
-does filex itself. Encryption and decryption happen only in
-the browser; the server sees a blob that starts with the `filexe2e` magic and
+does filex itself. Encryption and decryption happen only on
+your device, in the browser or in the `filex` program; the server sees a blob that starts with the `filexe2e` magic and
 nothing else.
 
 ⚠ **The server operator is in that list only while [key escrow](#key-escrow-optional-operator-recovery)
@@ -88,8 +91,8 @@ These are deliberate, and they are all still true today:
 | Keys in the memory of an open tab | The key lives in RAM for the session | XSS and malicious extensions are the host's problem |
 | The JavaScript the server serves you | A hostile server can serve hostile JS | Inherent to browser-based E2E |
 
-**Trust assumption.** The client (your browser plus the filex frontend bundle)
-is trusted. The server is *honest-but-curious* - it follows the protocol but may
+**Trust assumption.** The client (your browser plus the filex frontend bundle,
+or the `filex` program and the desktop app on your computer) is trusted. The server is *honest-but-curious* - it follows the protocol but may
 read whatever it can. This is the same class of model as the Proton and
 Bitwarden web clients.
 
@@ -149,6 +152,7 @@ unlock. What copies files carries it along:
   "salt": "<base64 16B>",
   "iter": 600000,
   "verify": "<base64: 12B IV || AES-GCM('filex-e2e-verify-v1')>",
+  "key_id": { "id": "<base64url 8B>", "of": "<base64url 8B>" },
   "fmk": "wrapped",
   "fmk_pw": "<base64: 12B IV || AES-GCM(KEK, FMK)>",
   "rk":  { "salt": "<base64 16B>", "blob": "<base64: 12B IV || AES-GCM(RKEK, FMK)>" },
@@ -163,6 +167,7 @@ unlock. What copies files carries it along:
 | `salt` / `iter` / `verify` | The password slot, unchanged since v1. `verify` is still what a wrong password fails against. |
 | `fmk` | `"wrapped"` - the FMK is random and lives in `fmk_pw`. `"kek"` - the FMK *is* the password-derived KEK, which is how a v1 folder is upgraded in place without rewriting files. |
 | `fmk_pw` | Present only when `fmk` is `"wrapped"`. |
+| `key_id` | Which folder key this is, without a way back to it (since 0.76). A program that has the folder open compares it to tell a new password from a new key before it saves ([Uploads say which key](#uploads-say-which-key)). Written when a folder is created and when its password changes; absent in older ones, and then nothing is compared. |
 | `rk` | The user recovery key slot. Absent means the folder has no recovery key. |
 | `esc` | The escrow slot, and the only authority on which escrow key opens this folder. **Absent means no escrow key opens it**, and no configuration change adds one - including [adopting escrow](#adopting-escrow-on-an-installation-that-already-exists) afterwards. The folder's **owner** can add one with the password ([offering an existing folder a slot](#offering-an-existing-folder-an-escrow-slot)); nobody else can. `kid` names *which* escrow key: a folder restored from another installation carries that installation's `kid` and does not open with yours. |
 | `rekey` | v3 with `req: [..., "rekey"]` only: a [re-key](#re-keying-a-folder-from-before-v031-or-on-purpose) in progress. `{from, pending: true}` - `from` is the PREVIOUS folder key sealed under the current one, so the files not re-wrapped yet stay readable. Removed when the re-key finishes. |
@@ -220,8 +225,10 @@ offsets, a [re-key](#re-keying-a-folder-from-before-v031-or-on-purpose)
 re-wraps both versions the same way - for a large file only its first 97
 bytes are rewritten, and the body is re-sent unread.
 
-The server **only recognises the magic prefix** - that is enough to skip
-thumbnailing, content indexing and document conversion. It can never decrypt.
+The server **recognises the magic prefix** - that is enough to skip
+thumbnailing, content indexing and document conversion - and, where a file goes
+into an encrypted folder, [the shape of the whole
+file](#what-the-server-can-tell-without-the-key). It can never decrypt.
 
 ⚠ **This layout did not change when recovery was added, and that is the point.**
 In v1 the DEK was wrapped by the password KEK; now it is wrapped by the FMK, and
@@ -372,8 +379,9 @@ filex puts it in the folder's name because then:
 
 **A wrapped name key, not one derived from the FMK.** In the browser the FMK
 is a non-extractable WebCrypto key - for a folder upgraded from v1 it *is* the
-password-derived key - so there are no raw bytes to feed a KDF without
-breaking that invariant. A random key sealed under the FMK (AES-GCM, like
+password-derived key - so once a folder is open there are no raw bytes to feed
+a KDF. (The [live notes](#live-notes) derive theirs from a second,
+equally non-extractable import made at the moment of unlocking.) A random key sealed under the FMK (AES-GCM, like
 every other slot) is reached by whatever reaches the FMK: the password, the
 recovery key, the escrow key. There is no new recovery path and no new secret
 to lose.
@@ -441,7 +449,9 @@ rules:
   writing the same name again writes the same file - and a restored item
   needs it where it was;
 - every view hides sidecars. An item whose sidecar is missing is shown as
-  "🔒 Unreadable name"; its content still decrypts.
+  "🔒 Unreadable name"; its content still decrypts. The name itself is not
+  lost to someone who remembers it: it leads to the same hash, and saving the
+  file under it again writes the sidecar.
 
 This is gocryptfs's `gocryptfs.longname.*` scheme. Sidecars left behind by
 deleted items are hidden and harmless; nothing cleans them up yet.
@@ -452,6 +462,13 @@ Folder names are encrypted exactly like file names, followed by the folder's
 id, and a subfolder's children are sealed under that id. **The encrypted
 folder's own name is not**: it lives in a folder that is not encrypted, and it
 is how you find it. Give it a name that says nothing.
+
+Two clients that create one **file** at the same moment ask the server for the
+same stored name, and it refuses the second. Two that create one **folder** do
+not: each picks an id of its own, so the server sees two names. A client
+therefore looks at the parent's listing before it creates a folder, and again
+after; when another folder of the same name is there too, one of the two
+removes the empty one it has just made.
 
 Every level of a path costs its stored name plus a separator. On S3 a whole
 key is limited to **1024 bytes**: with typical 20-character folder names (48
@@ -532,8 +549,8 @@ stop for it.
 
 The same pass fixes names later - **Encryption settings → Fix N names**,
 shown when there is something to fix: a file written into the folder over
-SFTP or S3 (it keeps its plaintext name, and is shown with it), and
-an item moved in from another folder outside filex ([folder ids](#folder-ids)).
+SFTP or S3 by an earlier version (it keeps its plaintext name, and is shown
+with it), and an item moved in from another folder outside filex ([folder ids](#folder-ids)).
 It renames; it does not encrypt the content of such a file
 ([below](#ways-plaintext-still-reaches-the-server)).
 
@@ -640,13 +657,17 @@ and still opened, in any filex or offline with
   [key escrow](#key-escrow-optional-operator-recovery), the dialog says before
   anything happens that its operator holds a key, and the file gets an escrow
   slot.
-- **Delete the original for good** (administrators only, off by default): once
-  the encrypted copy is saved, every version the original kept (its row and
-  its stored bytes) is deleted, then the original goes to the trash and that
-  trash entry is purged - so no plaintext of it stays on this server. Backups
-  and copies made before are not reached, and there is no undo. When the file
-  is someone else's, or nobody's on record, the dialog names its owner and asks
-  for a second, separate confirmation before anything happens.
+- **Delete the original for good** (off by default; offered to the file's
+  owner and to an administrator, a tenant's included, who may delete for good
+  there): once the encrypted copy is saved, the original goes to the trash, and
+  its trash entry, its versions, and the versions kept of its owner's earlier
+  files at the same path are deleted, **without waiting for the
+  [protection period](TRASH-VERSIONING.md#encrypting-is-not-held-back)** - so
+  no plaintext of it stays on this server. Not ticked, the period keeps them
+  like any deleted file. Backups and copies made before are not reached, and
+  there is no undo. When the file is someone else's, or nobody's on record, the
+  dialog names its owner and asks for a second, separate confirmation before
+  anything happens.
 - **Hide the file name too** (off by default): the file is stored as
   `encrypted-<8 hex digits>.fxe`, which says neither what it is called nor what
   type it is. The real name is sealed inside the header; the explorer shows it
@@ -711,8 +732,8 @@ anything happens:
 
 | What | After "Encrypt" |
 |---|---|
-| The original | **In the trash**, until the trash's retention period or an administrator empties it. Deleting a trashed item for good is an administrator's action; its owner cannot purge it - an administrator can, in this dialog (**Delete the original for good**) |
-| Earlier versions of it | **Still in its version history**; only an administrator can delete versions - and **Delete the original for good** does |
+| The original | **In the trash**, until its retention period ends or somebody empties it, and not before the [protection period](TRASH-VERSIONING.md#the-protection-period) is over (30 days unless it was changed) - or, with **Delete the original for good**, nowhere |
+| Earlier versions of it | **Still in its version history** - deleted with **Delete the original for good** |
 | A thumbnail made from it | **Stays on the server** until the original is deleted for good (a trashed file keeps its thumbnail so a restore is instant) |
 | Its search-index entry | **Removed** when it goes to the trash |
 | Backups, replicas, copies and downloads made before | **Still hold it** |
@@ -886,12 +907,15 @@ finishes (`POST /api/files/e2e/cleanup`, recorded in the audit log as
 | **Extracted text** in the search index | Always - a cache |
 | **Older versions** of the folder's files | When chosen in the dialog (on by default) - owner or administrator only |
 | **Trash entries** deleted from the folder | When chosen in the dialog (on by default) - owner or administrator only |
-| Audit log, notifications, ops history | **No, by design** - they are the record; they name files, not contents |
+| Audit log, notifications, ops history, the record of file changes | **No, by design** - they are the record; they name files, not contents |
 | Backups, replicas, storage snapshots, S3 object versions | **No** - outside filex |
 | Anything anyone already copied | **No** |
 
 The choice is kept in the key file (`conv.cleanup`), so a resumed run honours
-it.
+it. The [protection period](TRASH-VERSIONING.md#encrypting-is-not-held-back)
+does not hold these back: a readable copy kept for 30 days is what encrypting
+the folder is meant to end. While it is on, the versions of a file that is still
+readable on the storage stay (`versions_held` in the answer).
 
 ## Changing the password
 
@@ -939,6 +963,21 @@ the same re-wrap again (a file already under the new key is skipped). A file
 that fails is counted and left under the previous key; the folder is not
 declared done until none is.
 
+A file that is being [edited together](BACKEND.md#editing-a-text-together)
+meanwhile has a session whose key is sealed with the folder key. Those files
+come first, before step 2 goes through the folder: the members are asked to
+save and taken out, the file's key is re-wrapped, and a session with unsaved
+work gets its key back sealed with the new folder key. The editors stay open
+and ask for the new password. A session that could not be moved counts as a
+file that failed.
+
+Every other page that has the folder open hears of the new key over the
+folder's [live channel](#live-notes), or finds it within 30 seconds without
+one. It locks the folder and asks for the new password. A text that is open
+stays open with what was typed; what was already decrypted stays on screen, and
+nothing new is encrypted with the old key. After an ordinary password change
+nobody is asked: the key is the same.
+
 What changes for the person:
 
 - **the recovery key**: if the change was made WITH the recovery key, that key
@@ -953,7 +992,9 @@ What changes for the person:
 
 A folder with its own key can be re-keyed **on purpose**: tick **Also replace
 the folder key**. That is the answer to "the old password may be known to
-someone" (next section), and the way to revoke a leaked recovery key.
+someone" (next section), and the way to revoke a leaked recovery key. The share
+dialog offers it when you take somebody's access to the folder, or to something
+in it, away: they may still know the password.
 
 ### After a recovery-key unlock
 
@@ -1038,6 +1079,11 @@ different content under a different key is history, and stays.
   password **and** such a copy can still read the folder. **Re-key** (tick
   **Also replace the folder key**) when that matters: the current files move
   to a new folder key that no old copy reaches.
+- **What a person already had.** Somebody whose access you take away gets
+  nothing more from the server, but still knows the password, and a program of
+  theirs may have kept the folder key: what they copied stays readable to them,
+  and so does whatever they get hold of later under that key. A new password
+  alone does not change the key; re-key the folder for that.
 - **Old versions of files.** A re-key rewrites each file's header, so the
   previous version of each file (and the trash, and backups) keeps the old
   wrapping, which the old password - with an old key file - still opens. Delete
@@ -1668,22 +1714,23 @@ read content is **off or limited** inside an encrypted folder:
 | **Saved searches** | **Off** (0.69) - **Save search** is not offered while an encrypted folder is open, since a saved search keeps its query, folder and filters on the server as typed |
 | **Thumbnails** | **Not generated** - the thumbnail pipeline marks files under a marked subtree `skipped`; grid, list and gallery all show a generic icon |
 | **Preview** (text, images, media, PDF) | **Works while unlocked** - the client downloads the ciphertext, decrypts it in memory and hands a blob URL to the normal viewers |
-| **Text editing / saving** | **Off** in filex's own viewer - preview is read-only. Saving would write plaintext through the server, so the save-text endpoint is not wired up inside an encrypted folder. An app that asks for encrypted folders edits there (0.56): [Editing in an app](#editing-in-an-app) |
-| **Open in a new tab** | **Off** - the standalone viewer route fetches raw bytes from the server, which would show ciphertext |
+| **Text editing / saving** | **Works** for texts in an unlocked encrypted folder, alone or together: the page seals the file and every change ([E2E-OFFICE.md → Texts](E2E-OFFICE.md#texts)). The save-text endpoint, which takes plaintext, is not used there. In a vault filex's own viewer is read-only. An app that asks for encrypted folders edits there (0.56): [Editing in an app](#editing-in-an-app) |
+| **Open in a new tab** | **Works**, and asks for the folder's password again: the tab is a page of its own and holds no key until you type it - see [In a tab of its own](#in-a-tab-of-its-own). Not for a vault's file or a `.fxe`: open those from their folder |
 | **OnlyOffice** | **Off** - the document server would have to read the file. The backend's config endpoint sniffs the magic and returns **415 `file is e2e-encrypted`**, and the UI does not offer OnlyOffice at all |
 | **Convert** | **Off** - the action is hidden; ciphertext is meaningless to the converter |
 | **Apps** (an action, *Open with* an app's interface, a screen) | **Off** for every app but one you allowed to edit in the browser (the end of this row) - the explorer offers an encrypted file no other app, in its folder and in Recent, Starred, a tag, a search or Shared with me alike, because the server stamps every file row with `encrypted`; and every app door - an action's run, a screen's event, an interface's read, call and save - answers `403 encrypted`. The server decrypts nothing for an app: an interface opened on such a file anyway is told so (`FileInfo.encrypted`) and gets it read-only, its bytes refused ([APP-PLUGINS-API.md → Which rows say `encrypted`](APP-PLUGINS-API.md#which-rows-say-encrypted)). **0.56:** one exception, the browser's - an app whose manifest asks for `encrypted_folders` (grant `files:e2e-plaintext`) is offered a file of a folder you have unlocked and edits it in the clear in its own frame, while the server carries only ciphertext ([Editing in an app](#editing-in-an-app)) |
 | **Share links / file requests** | **Off** - the whole **Share** entry is hidden, inside the folder and on the folder's own row in its parent (since v0.50), and so is the details panel's **Create link**, because a recipient would download ciphertext with no way to decrypt it and a file request would store a visitor's upload in the folder unencrypted. The server refuses such a link on every door with `409 E2E_ENCRYPTED` - the explorer's Share, `POST /api/ai/share` and the MCP `file_share` tool, and a file request through the MCP `file_request_create` tool (until v0.50 the API minted it anyway). Note this also hides per-item permissions for that folder |
 | **Password change** | **Works** - **Encryption settings… → Change password…**, with the current password or the recovery key. A folder with its own key rewrites only its key file; a folder from before v0.31 re-wraps every file's key, resumably. See [Changing the password](#changing-the-password) |
 | **Desktop "keep local" / folder sync pinning** | **Off** - not offered for encrypted folders or their contents |
-| **Reads over DAV / CLI** | Return the raw ciphertext (magic and all). Those surfaces have no key and cannot decrypt |
+| **`filex mount`** | **Works** with the folder's password or recovery key (`--unlock`): files are decrypted and encrypted on your computer ([CLI.md](CLI.md#encrypted-folders-on-the-drive)). A folder that is not unlocked is listed and does not open |
+| **Reads over WebDAV, SFTP, FTPS, NFS, S3 and `filex client`** | Return the raw ciphertext (magic and all). They have no key and cannot decrypt. The commands that take the password do: `filex mount` above, [`filex coedit`](CLI.md#filex-coedit---editing-a-file-together) for a text, and `filex decrypt` for a copy |
 | **The AI surface (REST `/api/ai` + MCP)** | Says what it sees and refuses what it cannot do: every row of `file_list` / `file_info` / `file_search` carries `encrypted: true` and `e2e_root`, the key file is never listed, `file_read` and `/api/ai/download` answer `409 E2E_ENCRYPTED` instead of ciphertext, and the key file is never written, moved or deleted from there (`403 RESERVED_NAME`). See [MCP.md](MCP.md#encrypted-folders-and-fxe) |
-| **Writes over WebDAV** | **Refused** with `403` when the file is not encrypted ([WebDAV](WEBDAV.md#encrypted-folders)) |
-| **Writes over SFTP, FTP, NFS and S3** ⚠ | **Not encrypted.** See [below](#ways-plaintext-still-reaches-the-server) |
+| **Writes over WebDAV, SFTP, FTPS, NFS and S3** | **Refused** when the file is not encrypted, or its name is not in a folder whose names are ([PROTOCOLS.md → Encrypted folders](PROTOCOLS.md#encrypted-folders)). What is encrypted already goes in, so a copy of such a folder can be put back |
+| **Saves of a document open in ONLYOFFICE** | **Refused** once the folder is encrypted: the Document Server saves in the clear. The editors are told, and the document is left as it is |
 | **Uploads through the file API** (your own client, the CLI, desktop sync) | **Refused** with `409 E2E_PLAINTEXT_REFUSED` when the file is not encrypted: the client has to encrypt first, as the explorer does. See [below](#ways-plaintext-still-reaches-the-server) |
 | **Writes over the AI surface and uploaders** | **Refused** with `409 E2E_PLAINTEXT_REFUSED` (since v0.50): `file_write`, `/api/ai/upload`, upload tickets, the zip `file_zip` writes and the files `file_unzip` extracts, and the same for `archive_create` and `archive_extract`. No parameter turns this off (`allow_plaintext` did up to 0.74.3). An [uploader](UPLOADERS.md) and the deprecated ShareX endpoint are refused the same way |
-| **Versioning** | **Works** - versions store ciphertext; a restored version decrypts with the same folder password |
-| **Trash / restore** | **Works** - the bytes are untouched |
+| **Versioning** | **Works** - versions store ciphertext; a restored version decrypts with the same folder password. A version from before the folder was encrypted is not restored into it (`409 E2E_PLAINTEXT_REFUSED`); it stays in the history |
+| **Trash / restore** | **Works** - the bytes are untouched. ⚠ Something deleted before the folder was encrypted comes back readable ([below](#ways-plaintext-still-reaches-the-server)) |
 | **ClamAV** | Scans ciphertext, so it finds nothing. Harmless, but do not mistake a clean scan for a scanned file |
 | **Copy / move** | **Refused across an encryption boundary** (HTTP 409). Inside one encrypted folder it works normally - at level 2 an item moved or copied to another folder gets its name re-sealed for that folder in the same step ([folder ids](#folder-ids)) - and the encrypted folder itself can be moved. See [below](#ways-plaintext-still-reaches-the-server). ⚠ With encrypted names, a copy or move onto a name that is **already taken** is refused (409) instead of getting a `-copy` suffix: a name the server made up could never be decrypted. Rename one of the two first |
 | **New document / Request files** | **Off** - the server would write the template (or a visitor's upload) in the clear, and name it itself |
@@ -1724,7 +1771,7 @@ hands the plaintext to the app's sandboxed frame only.
    the same folder key - a file of an encrypted folder as its own upload
    writes it (`filexe2e`) - and sends only the ciphertext to the app's save
    door with `e2e=1` and the file's listing signature (`expect`). The server
-   refuses a body that does not start like an encrypted file (`422
+   refuses a body that is not an encrypted file from its start to its end (`422
    not_encrypted`) and a save over a version written meanwhile (`412
    changed`), writes a new version and records `app_plugin.e2e_save`.
 
@@ -1735,7 +1782,7 @@ pictures):
 
 ![Choose an app… on a file of a folder whose names are encrypted: the app beside filex's viewer, no "Always use this app"](https://filex.sh/shots/e2eapp/open-with-encrypted-1280.aa5c86c8c9bb.png)
 
-![A file of an encrypted folder open in an app, decrypted by the browser](https://filex.sh/shots/e2eapp/app-encrypted-folder-1280.856d3586a9e2.png)
+![A file of an encrypted folder open in an app, decrypted by the browser](https://filex.sh/shots/e2eapp/app-encrypted-folder-1280.68d1b5691059.png)
 
 **Editing together.** An app also granted `files:co-edit` (the office
 editor) edits such a file with the others who open it, as it does in an
@@ -1749,6 +1796,31 @@ in one order without being able to open one - and a person who cannot
 unlock the folder cannot join. A change not yet placed when the connection
 goes is kept in your browser sealed with the folder key, never in the
 clear, and sent when you open the file again.
+
+### In a tab of its own
+
+A document of an encrypted folder also opens by its address - *Open in new
+tab*, a kept link to `/files/edit`, a document window of the desktop app. The
+page asks the server what the file is before it reads any of it, shows the
+folder's lock screen, and opens the document once you type the password: in
+the app that opens its kind (with the others who have it open, as above); a
+text in filex's own editor, alone or with others
+([E2E-OFFICE.md → Texts](E2E-OFFICE.md#texts)); anything else decrypted in
+filex's own viewer, to look at only. ONLYOFFICE's document server is never
+handed it.
+
+- **The address holds no password and no key.** In a folder whose names are
+  encrypted (level 2) it holds only the stored name: not the kind, not the
+  app. The tab is then titled *Encrypted item*, because a browser keeps a
+  tab's title in its history.
+- **The keys are that page's own**, in memory: another tab does not get them,
+  and closing the page - or leaving it, even to come back with Back - drops
+  them. What was typed in a text and had not reached the server stays in the
+  browser, sealed with the folder key, and is put back at the next opening.
+- **A recovery key** is typed in the folder: *Unlock with a recovery key* on
+  this page takes you there.
+- **A vault's file and a `.fxe`** have no address that opens them: the page
+  says so and takes you to the folder.
 
 What the server decides without the key:
 
@@ -1813,7 +1885,7 @@ name key while the folder is unlocked:
   administrator's switch, an encrypted folder that is not a vault, the
   person's read right (and, for a save, their write right on the file), the
   write gates, `expect` and ciphertext only. A name in such a folder that the
-  server CAN read (written in the clear over SFTP, or not reached yet by a
+  server CAN read (written in the clear by an earlier version, or not reached yet by a
   [level change](#changing-the-level)) is held to its kind as at level 1.
 
 ⚠ What this means: at level 2, "this app opens only these kinds" is the
@@ -1894,18 +1966,104 @@ the account, as for a folder).
 
 ---
 
+## Live notes
+
+Several computers can have one encrypted folder open. They tell each other what
+they do there over the [realtime socket](REALTIME.md#an-encrypted-folders-channel):
+that a file is being edited, was saved, has a new name. A note carries real
+names, so it is sealed with a key derived from the folder key, and the server
+only passes it on.
+
+What the server does learn from it: which accounts have the folder open live,
+when each of them sends a note, and roughly how long the note is (its length is
+rounded up to 256 bytes).
+
+⚠ **A note is news, never the truth.** A reader that hears "saved" asks the
+server for the file's version; a reader that hears nothing finds out the usual
+way. Nobody writes, deletes or locks anything because a note said so.
+
+What the web and desktop apps do with the notes:
+
+- **A new folder key** locks the folder there
+  ([Re-keying](#re-keying-a-folder-from-before-v031-or-on-purpose)).
+- **Saved**: a file of the folder that is on screen is loaded again, and the
+  page says who saved it. Without a note it is found out from the server, like
+  any file on screen: from the folder's change frames, and every 30 seconds.
+- **Asked to edit together**: a text that another program holds is only shown.
+  **Ask to edit together** sends `invite` with the file's path. Whoever the
+  server names as the holder of the file is shown it, and the program that
+  showed it answers `invited` with the same path. The person who asked reads
+  who saw it, or, after ten seconds without an answer, that nobody could be
+  reached. Either way editing starts by itself there once the file is free. An
+  ordinary folder has no such channel: the file is shown, and can be edited once
+  it is free.
+
+What a drive of [`filex mount`](CLI.md#filex-mount---the-server-as-a-folder) does with them, for the
+folders unlocked on it:
+
+- It **says** what was saved (with the version), renamed and deleted through it.
+  The temporary files programs make while they save are left out.
+- **Saved, renamed, deleted** by somebody else: the folder is listed again, and
+  the notice about a newer version of an open file names who saved it.
+  ⚠ Attached over WebDAV (`filex mount --via dav`, and `filex vault mount`), a
+  file you had opened before can still be the older one for up to a minute on
+  Windows and macOS, and on Windows a program is not always told that somebody
+  else is editing the file; two saves are both kept. Over SMB and WinFsp the file
+  is the new one the next time it is opened
+  ([CLI.md](CLI.md#how-the-drive-is-attached)).
+- **A new folder key**, said or noticed because a note is sealed with another
+  one: the key file is read again. From then on nothing is saved into the folder,
+  what was written waits, and the person is asked for the new password.
+- **Asked to edit together**: when a program on this computer has the file open
+  and the drive holds its lock, the person is told. `invited` is answered only
+  when somebody can see that, in a terminal or in a program that watches the drive.
+
+⚠ **The seal does not say who wrote it.** Everybody who can open the folder has
+the key, so a note says "somebody who knows the folder key wrote this". Who, is
+the name the server stamps beside it from the connection.
+
+The bytes are in the [format reference](#format-reference), under *Live notes*.
+
+---
+
 ## Ways plaintext still reaches the server
 
-Encryption happens in the browser, in the filex web UI. Anything that puts bytes
-into the folder without going through that code path stores them **exactly as
-they arrive** - and the server cannot fix this, because it has no key.
+Encryption happens in the browser, in the app or in the `filex` command. The
+server has no key: it cannot encrypt what arrives unencrypted, so it refuses it.
 
-⚠ **A file written into an encrypted folder over SFTP, FTP, NFS or S3
-stays plaintext** - its content *and* its name. It
-sits in the encrypted folder, looks like it belongs there, and is readable by
-anyone with server access. In a level-2 folder the explorer at least notices
-the name: it is shown as written, and **Encryption settings → Fix N names**
-renames it. Its content stays plaintext.
+⚠ **What still brings plaintext in:**
+
+- **Restoring from the trash** something that was deleted before the folder was
+  encrypted. Refusing would leave it in the trash with no way out until it is
+  purged. Encrypting a folder offers to drop those entries.
+- **Whoever writes to the storage itself**, past filex (a shell on the server, a
+  tool with the bucket's own key).
+- **A readable name, sent through the file API** by your own client into a
+  folder whose names are encrypted: the API judges the content. The explorer
+  shows such a name as written, and **Encryption settings → Fix N names**
+  renames it.
+
+✅ **The explorer marks such a file: "Not encrypted".** The badge is on its row
+in the list, the grid and the gallery, in Recent, Starred, a tag view and search
+results, and the details panel says what it means. The server looks at the first
+bytes of a file of an encrypted folder - ciphertext starts with the magic of
+[the format](#format-reference) - and the row then carries `plaintext: true`
+([API.md](API.md)). It reads eight bytes, needs no key and learns nothing about a
+file that is encrypted.
+
+- A file written through filex is looked at right after the write. One that was
+  already there, or was put on the storage past filex, is looked at the first
+  time a list shows it: the list does not wait, and the badge appears a moment
+  later. What was seen is kept with the size and date (or etag) it was seen for,
+  so each content is read once.
+- While a folder is being encrypted in place, the files it has not reached yet
+  carry the badge too.
+- No badge is not a promise: a file nobody has looked at yet, or one the storage
+  could not hand over, carries none.
+- **To encrypt the file**, upload it again in the explorer with the folder
+  unlocked, in place of the one that is there. The plaintext it replaces stays in
+  the version history, as with any overwrite, until that version is deleted.
+- Files inside a vault are not judged; nothing but the vault itself writes there.
 
 ✅ **The AI surface (REST `/api/ai`, the MCP tools) and uploaders refuse it**
 (since v0.50): a write into an encrypted folder answers `409
@@ -1917,15 +2075,21 @@ is ignored. The
 rule is `plaintextRefusal` in
 `backend/internal/api/handlers/ai_e2e.go`.
 
-✅ **WebDAV refuses it** with `403`: a file whose first bytes are not
-ciphertext, and a move or a copy that brings one in from outside. Until 0.75 it
-was stored as it came. What is encrypted already goes in, so a copy of an
-encrypted folder or a vault can be put back file by file; the exceptions, and
-what a mapped Windows drive cannot do, are in
-[WebDAV → Encrypted folders](WEBDAV.md#encrypted-folders). The rule is the file
-API's, in `backend/internal/plaindoor`. ⚠ Files written there in the clear
-before stay as they are: open the folder in the web app, take them out and
-upload them again.
+✅ **WebDAV, SFTP, FTPS, NFS and S3 refuse it**: a file that is not
+ciphertext from its start to its end, a move or a copy that brings one in from outside, and, where the
+names are encrypted, a new readable name. Earlier versions stored it as it
+came. What is encrypted already goes in, so a copy of an encrypted folder or a
+vault can be put back file by file. What each of them answers, and what an NFS
+mount and a mapped Windows drive cannot do, is in
+[PROTOCOLS.md → Encrypted folders](PROTOCOLS.md#encrypted-folders). They ask one
+rule (`Door` in `backend/internal/plaindoor`), on the file API's. ⚠ Files
+written there in the clear before stay as they are: open the folder in the web
+app, take them out and upload them again.
+
+✅ **A document that was open when its folder was encrypted** is not saved in the
+clear: ONLYOFFICE's save is refused, over the document and beside it, and the
+people editing are told to download their edit. An app's save, its copy beside
+the file included, is refused the same way.
 
 ✅ **The files the server writes itself are refused there too**, with the same
 `409 E2E_PLAINTEXT_REFUSED`: a new document, a saved draft, an archive created
@@ -1964,16 +2128,47 @@ ask the same questions each time. Whatever writes asks for itself.
   server that leaves dotfiles out of its listings.
 
 ✅ **An upload through the ordinary file API is looked at.** In an encrypted
-folder a file that does not start as an encrypted file does (the magic of
-[the format](#format-reference)) answers `409 E2E_PLAINTEXT_REFUSED`; only the
+folder a file that is not a whole encrypted file ([the
+format](#format-reference)) answers `409 E2E_PLAINTEXT_REFUSED`; only the
 key file and the `.fxl.name` files are taken as they are. That is so for one
 request, for an upload in parts (at commit, and again when its turn comes) and
 for text saved by the editor. A request with several files is refused whole,
 before any of them is written.
 
-⚠ It is the shape that is looked at. The server has no key, so it cannot tell
-whether the file was encrypted with **this** folder's key; a client of your own
-has to see to that.
+#### What the server can tell without the key
+
+Every door asks the same three questions of a file that goes into an encrypted
+folder (`internal/plaindoor`, `internal/e2e/sealed.go`):
+
+1. **Is it as long as its header says?** A streamed file, a `.fxe` and a vault's
+   files say or imply their size; the older single-pass format does not.
+2. **Does its body look like ciphertext?** Readable text shows from about 60 bytes
+   on, up to 100 for text with many letters outside ASCII, and so does a
+   run of zeros.
+3. **Does it have the header of the encrypted file that is there, and other
+   content?** Every encryption draws a new key or a new nonce, so only a program that
+   changed the encrypted bytes makes such a file. One added byte is enough.
+
+⚠ What is left is for the key alone to tell, and goes in:
+
+- a **new** file made of an encrypted one with only a few bytes added, or
+  with compressed data added (a zip, a photo), when it is in the single-pass
+  format and no file with that header is at the name. Over NFS that includes
+  what is added to a copy within a minute after it arrived;
+- a file encrypted with another key than **this** folder's. A client of your own
+  has to see to that.
+
+Such a file does not open: the decryption checks all of it.
+
+#### Uploads say which key
+
+A client can have the server make one check of that kind: it sends the
+`key_id.id` of the key it used as `e2e_key`, with either form of upload
+([UPLOADS.md](UPLOADS.md#encrypted-folders-e2e_key)). When the folder's key file
+names another key by then, because somebody re-keyed the folder on another
+computer, the file is refused with `409 E2E_KEY_CHANGED` instead of being stored
+where nobody can open it. Without `e2e_key`, or when the key file has no
+`key_id`, nothing is compared. `filex mount` sends it; the browser does not.
 
 ⚠ Not looked at: a document that is open in ONLYOFFICE while its folder becomes
 an encrypted one, and a version or a trash entry kept from before that and
@@ -1985,7 +2180,7 @@ server-side byte copies that never touch the crypto, so the explorer would put a
 plaintext file inside an encrypted folder with no warning at all.
 
 Since v0.31 the server refuses any transfer that crosses an encryption boundary,
-with `409` and a message naming the file:
+with `409` and a message naming the file (`code: E2E_BOUNDARY` beside it):
 
 | Attempt | Answer |
 |---|---|
@@ -1999,16 +2194,16 @@ with `409` and a message naming the file:
 The rule lives in `backend/internal/e2e/guard.go` and is called from every
 transfer surface - the async ops queue (web UI paste, drag, duplicate,
 cross-storage transfer), the synchronous move, and the AI/MCP `file_move` and
-`file_zip` tools (`409 E2E_BOUNDARY` there), and asked again by the queue as
+`file_zip` tools (where the code is the `error` itself), and asked again by the queue as
 each item's turn comes, because the folder may have been encrypted while the
 job waited - so it is not something one client
 remembers and another forgets. A zip of the encrypted folder itself is allowed
 and carries its key file, so `filex decrypt` can open it.
 
 **Rule: put files into an encrypted folder only by uploading them through the
-filex web UI, with the folder unlocked.** SFTP, FTP, NFS and S3 *write*
-surfaces are still unguarded (see [Not implemented](#not-implemented)); the file
-API, WebDAV, the AI surface and an uploader refuse.
+filex web UI or the app, with the folder unlocked**, or encrypt a folder with
+[`filex encrypt`](CLI.md#filex-encrypt---make-a-folder-an-encrypted-folder) and
+upload that. Every other way in refuses.
 
 One mitigation is already in place, and it is only a mitigation: a plaintext
 file that lands in an encrypted folder by one of these routes is **still not
@@ -2096,11 +2291,11 @@ entry with a readable (and meaningless) name, shown as such.
 
 | | |
 |---|---|
-| ![Creating an encrypted folder](https://filex.sh/shots/e2e-recovery/create-encrypted-folder.53bf8b7bace4.png) | ![The recovery key, shown once](https://filex.sh/shots/e2e-recovery/recovery-key-shown-once.cb6404f1e496.png) |
+| ![Creating an encrypted folder](https://filex.sh/shots/e2e-recovery/create-encrypted-folder.53bf8b7bace4.png) | ![The recovery key, shown once](https://filex.sh/shots/e2e-recovery/recovery-key-shown-once.42deacfd251d.png) |
 | Creating the folder. The escrow notice appears only when the installation has escrow on. | The recovery key, shown once. The dialog will not close until you tick that you saved it. |
-| ![The lock screen](https://filex.sh/shots/e2e-recovery/locked-folder.49d9d48b5550.png) | ![Unlocking with a recovery key](https://filex.sh/shots/e2e-recovery/unlock-with-recovery-key.7144aacea4b1.png) |
+| ![The lock screen](https://filex.sh/shots/e2e-recovery/locked-folder.804c6108c701.png) | ![Unlocking with a recovery key](https://filex.sh/shots/e2e-recovery/unlock-with-recovery-key.91085fdd18eb.png) |
 | A wrong password, and the way out underneath it. | The recovery-key dialog. The **Escrow key** tab appears only when both the installation and the folder have escrow. |
-| ![The escrow tab](https://filex.sh/shots/e2e-recovery/unlock-with-escrow-key.441d9f46729b.png) | ![The offer to a pre-v0.31 folder](https://filex.sh/shots/e2e-recovery/legacy-folder-upgrade-offer.9881d11cc494.png) |
+| ![The escrow tab](https://filex.sh/shots/e2e-recovery/unlock-with-escrow-key.574fcceb5161.png) | ![The offer to a pre-v0.31 folder](https://filex.sh/shots/e2e-recovery/legacy-folder-upgrade-offer.aa36f39a0f4e.png) |
 | Escrow says up front that the owner will be told. | A folder from before v0.31, just opened by password: the offer is visible, and it discloses the escrow consequence. |
 
 Retake them with
@@ -2144,7 +2339,7 @@ with any password.** Who brings it:
 | A `.zip`: the web app's **Download** of the folder, a share link, an agent's `file_zip` | is in it |
 | A copy or a move inside filex, the trash, a [replica](REPLICATION.md) | goes along |
 | `filex sync`, the desktop app's *Keep on this computer* | is copied by filex 0.75.1 or later (the one on your computer; the server may be older). **Until then it was left out, without a word**: the first run after the update brings it |
-| `filex mount` | is **not** listed: a copy taken off the drive is without it |
+| `filex mount` | is listed only with [`--encrypted-raw`](CLI.md#encrypted-folders-on-the-drive), the way to back a folder up encrypted from the drive. Before, it was not listed: a copy taken off the drive is without it |
 | A script over `filex client ls` or `GET /api/files/manager?action=index` | is **not** listed: a listing that says `"e2e": true` is of an encrypted folder, and the file is fetched by its name |
 | Files On-Demand on Windows | encrypted folders are not shown there at all |
 
@@ -2237,8 +2432,9 @@ A caller that runs them does the same.
 
 There is **no encryption or decryption anywhere in the backend.** (`filex
 encrypt` and `filex decrypt` ship in the same binary, but they are its command
-line, run on a user's machine: nothing in the server imports
-`internal/e2edecrypt`, and a test keeps it so.) The server only carries
+line, run on a user's machine: nothing in the server reaches
+`internal/e2edecrypt`, directly or through another package, and a test keeps it
+so.) The server only carries
 *awareness* of the two artifacts the client leaves behind, so that pipelines
 stop doing pointless - and potentially leaky - work:
 
@@ -2368,10 +2564,6 @@ limitation you can hit today:
   but only on a server where `FILEX_E2E_VAULT` is on (off by default), only
   for a new, empty folder, and an existing folder is never converted to it -
   [format](E2E-VAULT-FORMAT.md), [roadmap](E2E-ROADMAP.md#3-the-vault-level).
-- **Its owner purging the original after "Encrypt with E2EE…".** It goes to
-  the trash, and its versions stay in its history; only an administrator can
-  delete either for good - the encrypt dialog offers it to one
-  ([what the server already saw](#what-the-server-already-saw-of-the-original)).
 - **Streaming a decrypted download over 1 GB in Firefox or Safari.** They have
   no File System Access API; the download is refused, said, and handed to
   `filex decrypt` ([where it is saved](#where-a-decrypted-download-goes)).
@@ -2379,9 +2571,11 @@ limitation you can hit today:
   leaves its (hidden, harmless) sidecar behind.
 - **Searching a locked folder, or searching encrypted names from outside the
   folder.** The server cannot; the browser can only once it holds the key.
-- **Encrypting names written over DAV / CLI / AI.** They arrive in the clear
-  (over the AI surface: a folder made with `file_mkdir`); the explorer flags them and can rename them, but
-  only when someone opens the folder.
+- **Encrypting the names other programs bring.** In a folder whose names are
+  encrypted, WebDAV, SFTP, FTPS, NFS and S3 refuse a new readable name. The file
+  API and the AI surface take one: a folder made with `filex client mkdir` or
+  `file_mkdir`, or an encrypted file uploaded under a readable name. The explorer flags them and
+  can rename them, but only when someone opens the folder.
 - **Sharing an encrypted folder.** There is no way to hand a recipient a link
   that also carries the key, so sharing is simply off - and refused by the
   server on every door since v0.50 (`409 E2E_ENCRYPTED`).
@@ -2399,16 +2593,16 @@ limitation you can hit today:
   another.
 - **Detecting offline escrow use.** The notification covers the supported path
   only. See [what escrow can and cannot do](#what-escrow-can-and-cannot-do).
-- **Editing files in place with filex's own viewer.** Preview is read-only
-  inside an encrypted folder. An app that asks for encrypted folders edits
+- **Editing files in place with filex's own viewer, other than texts.** Texts
+  are edited in an unlocked encrypted folder
+  ([E2E-OFFICE.md → Texts](E2E-OFFICE.md#texts)), not in a vault; everything
+  else is only shown there. A [`filex mount`](CLI.md#encrypted-folders-on-the-drive)
+  drive hands every kind of file to the programs of your computer. An app that asks for encrypted folders edits
   there since 0.56 ([Editing in an app](#editing-in-an-app)) - the office
   editor app among them ([E2E-OFFICE.md](E2E-OFFICE.md)), in a folder whose
   names are encrypted too and in a vault ([In a vault](#in-a-vault)) - but
-  not a `.fxe`, and editing together there is not built yet.
-- **A server-side guard against plaintext writes over SFTP, FTP, NFS and S3.**
-  The file API, WebDAV, the AI surface and uploaders are guarded; a write, a
-  move or a copy over these four is not - see [Ways plaintext still
-  reaches the server](#ways-plaintext-still-reaches-the-server).
+  not a `.fxe`. Several people can edit one document together in an encrypted
+  folder; in a vault one person at a time writes.
 - **Re-encrypting on move.** filex refuses a transfer across an encryption
   boundary rather than re-encrypting or decrypting the bytes, because it holds
   no key to do either with. Move the file by downloading and re-uploading it.
@@ -2450,6 +2644,16 @@ this list is right and the prose is a bug.
 - `fmk: "wrapped"` - 32 random bytes; `fmk_pw` = sealed blob of the FMK under
   the KEK.
 - `fmk: "kek"`, and every `v: 1` marker - the FMK **is** the KEK's 32 bytes.
+
+**Key id** (`key_id`, optional)
+
+- `id` = HKDF-SHA-256(IKM = the FMK, empty salt, info = ASCII
+  `filex-e2e-keyid-v1`, length 8), base64url without padding.
+- `of` = the first 8 bytes of SHA-256 of the `verify` **string** as it is in the
+  same key file, base64url without padding.
+- A reader takes `id` only while `of` matches. A program that does not know the
+  field carries it along unchanged when it writes a new password or key, and
+  `of` then no longer fits: the id counts as absent.
 
 **Recovery key**
 
@@ -2553,6 +2757,34 @@ this list is right and the prose is a bug.
 - `rekey.from` = sealed blob of the previous FMK (32 bytes) under the current
   FMK; `rekey.pending` = `true`. A reader tries the current FMK first and the
   previous one when a DEK does not unwrap.
+
+**Live notes** (what `e2e.note` carries on the
+[socket](REALTIME.md#an-encrypted-folders-channel); nothing of it is stored)
+
+- `key` = the folder key's id = HKDF-SHA-256(FMK, no salt, info
+  `filex-e2e-keyid-v1`), 8 bytes. A reader with another id has another folder
+  key and reads the key file again.
+- `sn` = 16 random bytes the sender draws for each connection; `ctr` = a whole
+  number that counts the notes sealed under that `sn`, from 1, at most 2⁵³ - 1.
+- Note key = HKDF-SHA-256(FMK, no salt, info `filex-e2e-live-v1` ‖ `sn`), 32
+  bytes.
+- `ct` = AES-256-GCM(note key, IV = 4 zero bytes ‖ `ctr` as 8 bytes big-endian,
+  associated data = `filex-e2e-live-v1` ‖ `sn` ‖ `ctr` as 8 bytes big-endian).
+  Here, unlike everywhere else, the IV is a counter and there is associated
+  data; the IV is not sent.
+- `key`, `sn` and `ct` are base64url without padding, in the one canonical
+  spelling. `ct` is at most 4096 bytes decoded.
+- Plaintext = UTF-8 JSON followed by spaces up to a multiple of 256 bytes:
+  `{"action", "path", "new_path", "version", "host", "at"}`, absent when empty.
+  `action` is `editing`, `saved`, `renamed`, `deleted`, `closed`, `rekeyed`,
+  `invite` or `invited`; `path` and `new_path` are inside the folder, with real names, `/`
+  between them and none in front; `at` is Unix milliseconds in the server's
+  time (`now` of `e2e.joined`).
+- A reader **refuses** a note that does not open; one whose `ctr` is not higher
+  than the last it read under that `sn`; one under an `sn` it first read from
+  another connection (`from.conn`); and one whose `at` is more than 2 minutes
+  from the server's time, either way. A `ctr` that skips says a note was
+  missed: ask the server what changed. An `action` it does not know it ignores.
 
 **What to reuse, for a program that is not a folder** (a single encrypted
 document): the password → KEK derivation with its `verify` blob, the random

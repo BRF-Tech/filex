@@ -175,6 +175,22 @@ func (l *Loader) Load(ctx context.Context, u *model.User) (*Result, error) {
 	return res, nil
 }
 
+// Settings is Load's Result.Settings alone: the limits of the role u holds.
+// Those depend on nothing that is stored per account, so it asks the store for
+// nothing beyond the install's rules, which are cached.
+func (l *Loader) Settings(ctx context.Context, u *model.User) (model.PermRuleSettings, error) {
+	if u == nil || u.Role == model.RoleAdmin {
+		return model.PermRuleSettings{}, nil
+	}
+	snap, err := l.snapshot(ctx)
+	if err != nil {
+		return model.PermRuleSettings{}, err
+	}
+	in := Input{UserID: u.ID, Role: u.Role, ProviderID: u.ProviderID, Rules: snap.rules}
+	in.CustomRoleID, _ = EffectiveRole(snap.members[u.ID], snap.groups[u.ID], snap.rules, u.ProviderID)
+	return Resolve(in).Settings, nil
+}
+
 // Preview resolves u as Load would after change has been applied to the
 // input: what the account WOULD hold with other exceptions, another custom
 // role or another built-in role. u may be a new account that is not stored

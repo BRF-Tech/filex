@@ -26,6 +26,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
+	"github.com/brf-tech/filex/backend/internal/testutil/sealedtest"
 )
 
 const (
@@ -364,11 +365,12 @@ func TestPerm_WebDAVEncryptionPolicyLetsThePermittedThrough(t *testing.T) {
 	token := resp.Header.Get("Lock-Token")
 	require.NotEmpty(t, token)
 	assert.Equal(t, model.E2ERequestUsed, dbtest.E2EStatus(t, ha.store, r.ID), "the LOCK did not spend the approval")
-	resp = ha.req(t, http.MethodPut, "/dav/depo/Acik/kilitli.fxe", permUser, permPass, "filexfxe\x01", map[string]string{"If": "(" + token + ")"})
+	fxe := sealedtest.Fxe("kilitli", 5)
+	resp = ha.req(t, http.MethodPut, "/dav/depo/Acik/kilitli.fxe", permUser, permPass, fxe, map[string]string{"If": "(" + token + ")"})
 	require.Less(t, resp.StatusCode, 300, "the PUT after the LOCK was asked again: %s", bodyString(t, resp))
 	got, err = os.ReadFile(filepath.Join(root, "Acik", "kilitli.fxe"))
 	require.NoError(t, err)
-	assert.Equal(t, "filexfxe\x01", string(got))
+	assert.Equal(t, fxe, string(got))
 }
 
 // layRenames writes into root what the MOVE tests need: plain files, a
@@ -379,7 +381,7 @@ func layRenames(t *testing.T, root string) {
 	t.Helper()
 	for rel, body := range map[string]string{
 		"Acik/izinli.bin": "plain", "Acik/notlar.txt": "plain", "Acik/rapor.bin": "plain", "Acik/m.json": "{}",
-		"Acik/a.fxe": "cipher", "Acik/c.fxe": "cipher", "Acik/Dosyalar/not.txt": "plain", "Acik/ek.fxe": "filexfxe\x01",
+		"Acik/a.fxe": "cipher", "Acik/c.fxe": "cipher", "Acik/Dosyalar/not.txt": "plain", "Acik/ek.fxe": sealedtest.Fxe("ek", 5),
 		"Acik/yedek.bin": "plain", "Acik/eski.fxe": "cipher", "Kasa/.filex-e2e.json": `{"v":2}`,
 	} {
 		p := filepath.Join(root, filepath.FromSlash(rel))

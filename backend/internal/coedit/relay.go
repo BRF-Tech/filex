@@ -13,13 +13,15 @@ import (
 	"hash/fnv"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/filelock"
 	"github.com/brf-tech/filex/backend/internal/model"
 )
 
-// Kind names what an entry is. The first three are written by members and
+// Kind names what an entry is. The first four are written by members and
 // carry a sealed payload the relay cannot read; the last three are the
 // relay's own and carry plain metadata.
 type Kind string
@@ -31,6 +33,11 @@ const (
 	KindLock Kind = "lock"
 	// KindRelease releases an editor's locks.
 	KindRelease Kind = "release"
+	// KindText is one change of a text (TextApp): what is kept, put in and
+	// taken out. It needs no lease: a change lands only on the head it was
+	// written against, and whoever was second puts its own on top of the
+	// other's and sends it again.
+	KindText Kind = "text"
 	// KindJoin records a member joining, with the indexUser it was given.
 	KindJoin Kind = "join"
 	// KindLeave records a member leaving (or dropped).
@@ -39,10 +46,21 @@ const (
 	KindSaved Kind = "saved"
 )
 
-// MemberKind reports whether a member may append k.
-func MemberKind(k Kind) bool {
+// TextApp is the app of a session of filex's own text editor: no installed
+// app, and none may go by the name (handlers/coedit.go).
+const TextApp = "filex-text"
+
+// MemberKind reports whether a member of a session of app may append k.
+func MemberKind(app string, k Kind) bool {
+	if app == TextApp {
+		return k == KindText
+	}
 	return k == KindChanges || k == KindLock || k == KindRelease
 }
+
+// changesFile reports whether an entry of kind k changes the document: a save
+// has to hold it.
+func changesFile(k Kind) bool { return k == KindChanges || k == KindText }
 
 // Key modes (OpenRequest.KeyMode).
 const (
@@ -122,7 +140,9 @@ type Departure struct {
 	App       string
 	Member    model.CoEditMember
 	// Reason: "left" (it said so), "timeout" (its page went away), "closed"
-	// (the session ended).
+	// (the session ended), "revoked" (the person may no longer read or change
+	// the file), "rekeyed" (the folder's key was changed), "locked" (another
+	// program got the file first).
 	Reason string
 }
 
@@ -216,7 +236,9 @@ var (
 	ErrNoIdentity  = errors.New("coedit: who is joining is not known")
 	ErrFull        = errors.New("coedit: the session has as many members as it may")
 	ErrNoServerKey = errors.New("coedit: no secret key to keep a session key with (FILEX_SECRET_KEY)")
-	ErrBusy        = errors.New("coedit: the session kept changing under this request")
+	// ErrKeyChanged: the sealed key is no longer the one the caller opened.
+	ErrKeyChanged = errors.New("coedit: the session key was sealed again meanwhile")
+	ErrBusy       = errors.New("coedit: the session kept changing under this request")
 	// ErrNothingToWatch: a person who may only read the file opened it while
 	// no session is there to join. A watcher never starts one - its starter
 	// stores the base document every member builds on, which a person who
@@ -250,6 +272,9 @@ type Relay struct {
 	// cursors throttles what each member's cursor costs the database
 	// (cursors.go).
 	cursors cursorWriter
+	// locks is the table that says who is editing a file (lock.go), nil
+	// without one.
+	locks atomic.Pointer[filelock.Service]
 }
 
 // New builds a relay over opts.Store.
@@ -402,6 +427,12 @@ type Hello struct {
 	Key []byte
 	// SealedKey is the sealed session key (KeyFolder), "" until set.
 	SealedKey string
+	// Doc is the document key the session's members know (the sealed key is
+	// bound to it): the file's, or the one it had when the session began.
+	Doc string
+	// LockedBy is the lock another program holds on the file: it had the file
+	// open before this member came to change it. nil when there is none.
+	LockedBy *model.FileLock
 }
 
 // DocKey is the session key of a file: one session per storage and path.
@@ -515,7 +546,7 @@ func (r *Relay) Open(ctx context.Context, req OpenRequest, who Identity) (Hello,
 				return ErrFull
 			}
 			rev := s.Rev
-			m, err := r.addMember(ctx, s, who, person, now)
+			m, err := r.addMember(ctx, s, req, who, person, now)
 			if err != nil {
 				return err
 			}
@@ -542,6 +573,9 @@ func (r *Relay) Open(ctx context.Context, req OpenRequest, who Identity) (Hello,
 			r.cursors.forget(replaced.SID, "")
 		}
 		r.hub.publish(hello.SID)
+		if hello.Me.CanEdit {
+			hello.LockedBy = r.HoldLock(ctx, hello.SID)
+		}
 		return hello, nil
 	}
 	return Hello{}, ErrBusy
@@ -551,6 +585,9 @@ func (r *Relay) Open(ctx context.Context, req OpenRequest, who Identity) (Hello,
 // new session (true, nil), or the opener is refused.
 func (r *Relay) reusable(s *model.CoEditSession, req OpenRequest, now int64) (bool, error) {
 	idle := s.Members == 0
+	if now < s.RekeyUntilMs {
+		return false, ErrNotReady
+	}
 	if !ready(s) {
 		// Its creator never stored the base and nobody is in it: nobody ever
 		// will. With its creator still in it, the opener waits.
@@ -615,13 +652,14 @@ func (r *Relay) newSession(req OpenRequest, now int64) (*model.CoEditSession, er
 }
 
 // addMember records who joining s, with s read in this transaction.
-func (r *Relay) addMember(ctx context.Context, s *model.CoEditSession, who Identity, person string, now int64) (*model.CoEditMember, error) {
+func (r *Relay) addMember(ctx context.Context, s *model.CoEditSession, req OpenRequest, who Identity, person string, now int64) (*model.CoEditMember, error) {
 	s.NextClient++
 	s.NextIndex++
 	seq := s.Head + 1
 	m := &model.CoEditMember{
 		SID: s.SID, Client: fmt.Sprintf("c%d", s.NextClient), TokenHash: who.TokenHash, UserID: who.User, UserRef: userRef(s.UserSalt, person),
 		Name: who.Name, IndexUser: s.NextIndex, CanEdit: who.CanEdit, JoinSeq: seq, SeenMs: now,
+		StorageID: req.StorageID, Path: req.Path,
 	}
 	if err := r.store.InsertCoEditMember(ctx, m); err != nil {
 		return nil, err
@@ -649,7 +687,7 @@ func (r *Relay) hello(s *model.CoEditSession, m *model.CoEditMember, created boo
 	h := Hello{
 		SID: s.SID, Created: created, Me: wireMember(m),
 		Head: uint64(s.Head), ChangesHead: uint64(s.ChangesHead), SavedThrough: uint64(s.SavedThrough),
-		KeyMode: s.KeyMode,
+		KeyMode: s.KeyMode, Doc: s.Scope(),
 	}
 	switch s.KeyMode {
 	case KeyServer:
@@ -772,8 +810,7 @@ func (r *Relay) Session(ctx context.Context, sid string) (*model.CoEditSession, 
 }
 
 // Leave removes a member: its lease goes, its socket is told, and the log
-// records it (every bridge then drops its locks). reason is "left" or
-// "timeout".
+// records it (every bridge then drops its locks). reason: Departure.Reason.
 func (r *Relay) Leave(ctx context.Context, sid, client, reason string) error {
 	var (
 		gone *model.CoEditMember
@@ -810,6 +847,9 @@ func (r *Relay) Leave(ctx context.Context, sid, client, reason string) error {
 	r.hub.end(sid, client, reason)
 	r.hub.publish(sid)
 	r.cursors.forget(sid, client)
+	if gone.CanEdit {
+		r.HoldLock(context.WithoutCancel(ctx), sid)
+	}
 	if r.opts.OnDeparture != nil && gone != nil {
 		r.opts.OnDeparture(ctx, Departure{SID: sid, StorageID: sess.StorageID, Path: sess.Path, App: sess.App, Member: *gone, Reason: reason})
 	}
@@ -845,7 +885,7 @@ type AppendRequest struct {
 
 // Append puts a member's entry in the log and returns its seq.
 func (r *Relay) Append(ctx context.Context, sid, client string, req AppendRequest) (uint64, error) {
-	if !MemberKind(req.Kind) {
+	if !MemberKind("", req.Kind) && !MemberKind(TextApp, req.Kind) {
 		return 0, ErrKind
 	}
 	if len(req.CT) == 0 {
@@ -859,6 +899,9 @@ func (r *Relay) Append(ctx context.Context, sid, client string, req AppendReques
 		m, err := r.writer(ctx, sid, client)
 		if err != nil {
 			return false, err
+		}
+		if !MemberKind(s.App, req.Kind) {
+			return false, ErrKind
 		}
 		if int64(req.Ctr) <= m.LastCtr {
 			return false, ErrCounter
@@ -884,8 +927,10 @@ func (r *Relay) Append(ctx context.Context, sid, client string, req AppendReques
 		}
 		s.Head = next
 		s.LogBytes += int64(len(req.CT))
-		if req.Kind == KindChanges {
+		if changesFile(req.Kind) {
 			s.ChangesHead = next
+		}
+		if req.Kind == KindChanges {
 			s.LeaseUntilMs = now + r.opts.LeaseTTL.Milliseconds()
 		}
 		s.ActiveMs = now
@@ -961,7 +1006,8 @@ func (r *Relay) SavedTo(ctx context.Context, sid, client string, through uint64,
 	}
 	var seq uint64
 	err := r.change(ctx, sid, func(ctx context.Context, s *model.CoEditSession) (bool, error) {
-		if _, err := r.writer(ctx, sid, client); err != nil {
+		m, err := r.writer(ctx, sid, client)
+		if err != nil {
 			return false, err
 		}
 		if through > uint64(s.Head) {
@@ -980,6 +1026,7 @@ func (r *Relay) SavedTo(ctx context.Context, sid, client string, through uint64,
 		s.Head = next
 		s.SavedThrough = int64(through)
 		s.SavedSig = sig
+		s.SavedMs, s.SavedBy = now, m.Name
 		if to != "" {
 			s.SavedTo = to
 		}

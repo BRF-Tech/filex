@@ -17,8 +17,10 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/protoperm"
@@ -118,7 +120,21 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 	began := time.Now()
 	digest := md5.New()
 	sums := newChecksumSet(r.Header)
-	hashed := sums.Wrap(io.TeeReader(body, digest))
+	var hashed io.Reader = sums.Wrap(io.TeeReader(body, digest))
+
+	// Into an encrypted folder only what is encrypted (internal/plaindoor).
+	taken, err := h.door().Take(ctx, st.ID, key, hashed)
+	if errors.Is(err, plaindoor.ErrBody) {
+		if bodyMismatched(body) {
+			err = ErrDecodedLength
+		}
+		writeBodyError(w, r, err)
+		return
+	}
+	if h.refusesPlaintext(w, r, err) {
+		return
+	}
+	hashed = taken
 
 	// The last moment at which the bytes this PUT is about to replace still
 	// exist -- see writehook/overwrite.go. Single-part only: anything above a
@@ -132,7 +148,8 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, p *protocola
 		return
 	}
 	mimeType := mimeFor(r, key)
-	if err := storage.WriteWithMime(ctx, writer, key, hashed, size, mimeType); err != nil {
+	ctx, err = filesum.WriteWithMime(ctx, writer, key, hashed, size, mimeType)
+	if err != nil {
 		if bodyMismatched(body) {
 			// A driver that writes in place (local disk) has already put the
 			// bytes before the refusal under the key: they are not the object
@@ -235,6 +252,9 @@ func (h *Handler) putDirectoryMarker(w http.ResponseWriter, r *http.Request, p *
 	drv, err := h.cfg.Resolver(st.ID)
 	if err != nil {
 		WriteError(w, r, http.StatusInternalServerError, "InternalError", "storage unavailable")
+		return
+	}
+	if h.refusesPlaintext(w, r, h.door().Name(ctx, st.ID, dir)) {
 		return
 	}
 	mk, ok := drv.(storage.Mkdirer)
@@ -402,6 +422,40 @@ func (h *Handler) refusesEncryption(w http.ResponseWriter, r *http.Request, st *
 		return false
 	}
 	return true
+}
+
+// door is the rule that nothing readable is put into an end-to-end encrypted
+// folder, the one every protocol asks (internal/plaindoor).
+func (h *Handler) door() plaindoor.Door {
+	return plaindoor.Door{Store: h.cfg.Store, Resolve: h.cfg.Resolver}
+}
+
+// refusedDrain is how much of a refused body is still read.
+const refusedDrain = 64 << 20
+
+// refusesPlaintext answers the door's verdict, and reports whether there was
+// anything to answer.
+func (h *Handler) refusesPlaintext(w http.ResponseWriter, r *http.Request, err error) bool {
+	if err == nil {
+		return false
+	}
+	status, code, msg := plaintextAnswer(r, err)
+	// A client still sending when the connection closes sees a broken pipe and
+	// tries again, not the answer: the body is read out first, up to a bound.
+	_, _ = io.CopyN(io.Discard, r.Body, refusedDrain)
+	WriteError(w, r, status, code, msg)
+	return true
+}
+
+// plaintextAnswer is AccessDenied for a refusal and ServiceUnavailable, which a
+// client tries again, when nobody could tell; the message is the reason, in the
+// account's language.
+func plaintextAnswer(r *http.Request, err error) (int, string, string) {
+	if plaindoor.Refused(err) {
+		return http.StatusForbidden, "AccessDenied", plaindoor.Say(r.Context(), err)
+	}
+	logInternal(r, "encrypted folder lookup", err)
+	return http.StatusServiceUnavailable, "ServiceUnavailable", plaindoor.Say(r.Context(), err)
 }
 
 // encryptionRefusedMsg is the AccessDenied sentence of refusesEncryption.

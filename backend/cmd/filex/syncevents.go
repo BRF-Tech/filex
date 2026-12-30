@@ -14,6 +14,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/filesync"
+	"github.com/brf-tech/filex/backend/internal/readableplace"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/version"
 )
@@ -62,6 +63,7 @@ var syncEventCodes = []string{
 	"progress.transfer", "progress.transfer_bytes", "progress.transfer_eta", "progress.settling",
 	"hold",
 	"pass.in_step", "pass.done", "pass.done_failed", "pass.failed", "pass.action_failed",
+	"pass.on_drive", "pass.drive_inside", "pass.place_served", "pass.served_inside", "pass.place_unknown",
 	"pass.raced", "pass.skipped", "pass.removed",
 	"pass.name.synced_as", "pass.name.taken", "pass.name.server_refuses", "pass.name.image",
 	"lock.busy", "lock.acquired", "lock.failed",
@@ -369,8 +371,40 @@ func nameParams(nr filesync.NameReport) map[string]any {
 	return params
 }
 
+// placeReport is the report of a folder that is no place to sync
+// (readableplace.Error); "" for any other error.
+func placeReport(err error) (string, srvtext.Vars) {
+	var e *readableplace.Error
+	if !errors.As(err, &e) {
+		return "", nil
+	}
+	code := "pass.place_unknown"
+	switch {
+	case e.Certain() && e.Inside:
+		code = "pass.drive_inside"
+	case e.Certain():
+		code = "pass.on_drive"
+	case e.Inside:
+		code = "pass.served_inside"
+	case e.Kind == readableplace.Served:
+		code = "pass.place_served"
+	}
+	return code, srvtext.Vars{"path": e.Path}
+}
+
 // passFailed is a pass that could not run.
 func (r *syncReporter) passFailed(p filesync.Pair, err error) {
+	if code, vars := placeReport(err); code != "" {
+		var held *readableplace.Error
+		canAllow := errors.As(err, &held) && !held.Certain()
+		plain := fmt.Sprintf("%s: %v", p.ID, err)
+		if canAllow {
+			plain += fmt.Sprintf("; if you know that it is neither: filex sync allow %s", p.ID)
+		}
+		r.emit(true, plain, syncEvent{Event: "error", Pair: p.ID, Code: code,
+			Params: map[string]any{"path": vars["path"], "can_allow": canAllow}, vars: vars})
+		return
+	}
 	r.emit(true, fmt.Sprintf("%s: %v", p.ID, err), syncEvent{Event: "error", Pair: p.ID, Code: "pass.failed",
 		Params: map[string]any{"error": err.Error()}, vars: srvtext.Vars{"error": err.Error()}})
 }

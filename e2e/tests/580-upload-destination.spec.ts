@@ -140,9 +140,9 @@ async function search(page: Page, words: string, level: boolean) {
   if (level) {
     await page.route(asked, async (route) => {
       // A search asked again as the test ends is gone before its body is read.
-      const res = await route.fetch();
-      const body = await res.json().catch(() => null);
-      if (body) await route.fulfill({ response: res, json: { ...body, perm: 'owner' } });
+      const res = await route.fetch().catch(() => null);
+      const body = await res?.json().catch(() => null);
+      if (res && body) await route.fulfill({ response: res, json: { ...body, perm: 'owner' } });
       else await route.abort().catch(() => undefined);
     });
   }
@@ -346,6 +346,7 @@ test.describe('where a dropped folder lands', () => {
   });
 
   test('a hundred files ask about their folder once', async ({ page }) => {
+    test.setTimeout(120_000); // the wait for the files alone may take 60 s
     await openStorage(page);
     await expect(row(page, 'Team')).toBeVisible();
     let listed = 0;

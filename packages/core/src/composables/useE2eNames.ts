@@ -116,7 +116,7 @@ export function isBelowRoot(path: string, root: string): boolean {
 }
 
 /** The stored segments of `path` below `root`. */
-function segmentsBelow(path: string, root: string): string[] {
+export function segmentsBelow(path: string, root: string): string[] {
   const p = trimWire(path);
   const r = trimWire(root);
   const base = r.endsWith('://') ? r : `${r}/`;

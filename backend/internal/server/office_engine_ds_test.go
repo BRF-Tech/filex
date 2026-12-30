@@ -23,6 +23,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/storage/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/testutil/dbtest"
+	"github.com/brf-tech/filex/backend/internal/testutil/wasmfixture"
 	"github.com/brf-tech/filex/backend/internal/wasmplugin"
 )
 
@@ -155,7 +156,7 @@ func convertWorld(t *testing.T, ctx context.Context, manifest []byte, wasmPath s
 	st, err := store.CreateStorage(ctx, &model.Storage{Name: "docs", Driver: "local", MountPath: "/docs", Enabled: true,
 		ConfigJSON: []byte(`{"path":"` + filepath.ToSlash(root) + `"}`)})
 	require.NoError(t, err)
-	reg, err := wasmplugin.New(wasmplugin.Options{
+	reg, err := wasmplugin.New(wasmplugin.Options{CacheDir: wasmfixture.CacheDir(t),
 		Store: store, Dir: filepath.Join(t.TempDir(), "app-plugins"), SecretKey: "0123456789abcdef0123456789abcdef",
 		StorageResolver: func(int64) (storage.Driver, error) { return drv, nil },
 		Office:          office,

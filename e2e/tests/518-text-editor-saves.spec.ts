@@ -23,13 +23,13 @@
  *      it (not the browser's older copy);
  *   2. the second account reads the same text, in the editor and through the
  *      API (Turkish, dark);
- *   3. a file changed elsewhere while the editor holds older text: the save is
- *      refused and said in words, the file keeps the newer bytes, and Save
- *      again replaces it (English dark, Turkish light).
+ *   3. a file changed elsewhere while the editor holds older text: the file
+ *      keeps the newer bytes, and the person's text is saved beside it under
+ *      the name the notice says (English dark, Turkish light).
  *
  * Pictures: E2E_SHOTS_DIR, when set.
  */
-import { test, expect, type APIRequestContext, type Page, type Request } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { apiLogin, openSignedIn } from '../helpers/auth';
 import { dropStorageByName, seedLocalStorage } from '../helpers/seed';
 
@@ -52,12 +52,13 @@ async function fileText(api: APIRequestContext): Promise<string> {
   return r.text();
 }
 
-/** Every save-text request the page sends, as the server receives its body. */
-function recordSaves(page: Page): Array<Record<string, unknown>> {
-  const sent: Array<Record<string, unknown>> = [];
-  page.on('request', (req: Request) => {
-    if (req.method() === 'POST' && req.url().includes('/api/files/save-text')) {
-      sent.push((req.postDataJSON() ?? {}) as Record<string, unknown>);
+/** The size of the file every save of the page left (…/coedit/{sid}/save). The
+ *  request's own body is a Blob, which Playwright does not show. */
+function recordSaves(page: Page): number[] {
+  const sent: number[] = [];
+  page.on('response', async (res) => {
+    if (res.ok() && res.request().method() === 'PUT' && /\/coedit\/[0-9a-f]+\/save$/.test(new URL(res.url()).pathname)) {
+      sent.push(Number(((await res.json()) as { size?: number }).size ?? -1));
     }
   });
   return sent;
@@ -72,8 +73,8 @@ async function openExplorer(page: Page, who: { email: string; password: string }
 /** Opens the file (one click: the suite's open trigger) and waits for Monaco. */
 async function openEditor(page: Page) {
   await page.locator(`[data-fe-path="${QUALIFIED}"]`).first().click();
-  await expect(page.locator('.fe-preview__code-wrap')).toBeVisible();
-  await expect(page.locator('.fe-preview__code-editor:not(.is-hidden)'), 'the editor mounts').toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.fe-together')).toBeVisible();
+  await expect(page.locator('.fe-together .fe-code-editor .view-lines'), 'the editor mounts').toBeVisible({ timeout: 20_000 });
 }
 
 /**
@@ -92,13 +93,13 @@ async function saveKey(page: Page) {
 
 /** The text Monaco shows (its spaces are no-break spaces on screen). */
 async function editorText(page: Page): Promise<string> {
-  const raw = (await page.locator('.fe-preview__code-editor .view-lines').textContent()) ?? '';
+  const raw = (await page.locator('.fe-together .fe-code-editor .view-lines').textContent()) ?? '';
   return raw.split(NBSP).join(' ');
 }
 
 /** Replaces the editor's text the way a person does. */
 async function replaceText(page: Page, text: string) {
-  await page.locator('.fe-preview__code-editor .view-lines').click();
+  await page.locator('.fe-together .fe-code-editor .view-lines').click();
   await page.keyboard.press(`${mod(page)}+a`);
   await page.keyboard.type(text);
 }
@@ -168,12 +169,12 @@ test.describe('the text editor saves what it holds (#190)', () => {
     await saveKey(page);
     await page.keyboard.type(' the writer');
     await saveKey(page);
-    await page.getByRole('button', { name: 'Save (Ctrl+S)' }).click();
+    await page.getByTestId('together-save').click({ timeout: 2_000 }).catch(() => undefined) // saved already: nothing to press;
     await expect.poll(() => fileText(admin)).toBe('saved by the writer');
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/190-en-light-saved.png` });
 
-    // More text, and the viewer closed before the autosave's 1.5 s.
-    await page.locator('.fe-preview__code-editor .view-lines').click();
+    // More text, and the viewer closed at once.
+    await page.locator('.fe-together .fe-code-editor .view-lines').click();
     await page.keyboard.press(mod(page) === 'Meta' ? 'Meta+ArrowDown' : 'Control+End');
     await page.keyboard.type(' and a tail');
     await closeViewer(page);
@@ -183,10 +184,7 @@ test.describe('the text editor saves what it holds (#190)', () => {
     expect(await fileText(admin)).toBe('saved by the writer and a tail');
 
     expect(sent.length, 'saves were sent').toBeGreaterThan(0);
-    for (const body of sent) {
-      expect(typeof body.content, `a save without its text: ${JSON.stringify(body)}`).toBe('string');
-      expect(body.content, 'an empty save').not.toBe('');
-    }
+    for (const size of sent) expect(size, 'an empty save').toBeGreaterThan(0);
 
     // Opened again at once: the text it was closed with, not the browser's
     // copy from the first opening.
@@ -208,7 +206,7 @@ test.describe('the text editor saves what it holds (#190)', () => {
   });
 
   for (const c of [
-    { who: WRITER, theme: 'dark' as const, lang: 'en', said: /Changed elsewhere since you opened it/ },
+    { who: WRITER, theme: 'dark' as const, lang: 'en', said: /The file was changed elsewhere/ },
     { who: READER, theme: 'light' as const, lang: 'tr', said: /başka yerde değişti/ },
   ]) {
     test(`a file changed elsewhere is not written over (${c.lang}, ${c.theme})`, async ({ page }) => {
@@ -225,16 +223,20 @@ test.describe('the text editor saves what it holds (#190)', () => {
 
       await replaceText(page, `older text, edited (${c.lang})`);
       await saveKey(page);
-      const conflict = page.getByTestId('save-conflict');
+      const conflict = page.getByTestId('together-note');
       await expect(conflict).toBeVisible();
       await expect(conflict).toContainText(c.said);
       expect(await fileText(admin), 'the newer file keeps its bytes').toBe(`changed by someone else (${c.lang})`);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/190-${c.lang}-${c.theme}-conflict.png` });
 
-      // Save again: the person's text replaces it.
-      await saveKey(page);
-      await expect.poll(() => fileText(admin)).toBe(`older text, edited (${c.lang})`);
-      await expect(conflict).toHaveCount(0);
+      // The person's text is beside it, under the name the notice says.
+      const listed = await admin.get(`/api/files/manager?action=index&path=${encodeURIComponent(`${STORE}://`)}`);
+      const names = ((await listed.json()).files as Array<{ basename: string }>).map((f) => f.basename);
+      const said = (await conflict.textContent()) ?? '';
+      const copy = names.find((n) => n !== FILE && said.includes(n));
+      expect(copy, `a copy the notice names, of ${names.join(', ')}`).toBeTruthy();
+      const kept = await admin.get(`/api/files/manager?action=preview&path=${encodeURIComponent(`${STORE}://${copy}`)}`);
+      expect(await kept.text()).toBe(`older text, edited (${c.lang})`);
       await closeViewer(page);
     });
   }

@@ -4,7 +4,7 @@
 // server's; and the version a read hands over, as a save's `expect`.
 import { describe, expect, it } from 'vitest';
 
-import { saveAsideQuery, versionOf } from '@brftech/filex-core/src/lib/appSaveAside';
+import { conflictCopyName, saveAsideQuery, versionOf } from '@brftech/filex-core/src/lib/appSaveAside';
 import { decodeIn } from '@brftech/filex-core/src/lib/textDialect';
 
 describe('saveAsideQuery', () => {
@@ -20,6 +20,15 @@ describe('saveAsideQuery', () => {
     for (const bad of [{ beside: 7 }, { beside: 'do cx' }, { beside: '../x' }, { conflict: true }, { conflict: 'yes' }]) {
       expect(saveAsideQuery(bad)).toBeNull();
     }
+  });
+});
+
+describe('conflictCopyName', () => {
+  it('is the name the server gives its own copies', () => {
+    const at = Date.UTC(2026, 11, 28, 10, 15, 0, 123);
+    expect(conflictCopyName('teklif.docx', at)).toBe('teklif.filex-conflict-20261228T101500.docx');
+    expect(conflictCopyName('teklif.docx', at, 2)).toBe('teklif.filex-conflict-20261228T101500 (2).docx');
+    expect(conflictCopyName('.env', at)).toBe('.env.filex-conflict-20261228T101500');
   });
 });
 

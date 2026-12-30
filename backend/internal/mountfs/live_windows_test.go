@@ -3,14 +3,10 @@
 package mountfs
 
 import (
+	"errors"
 	"os"
-	"syscall"
 	"testing"
 )
-
-// closeSaysSo: Windows asks the file system to close after CloseHandle has
-// returned, and throws the answer away.
-const closeSaysSo = false
 
 // liveDriver: never by itself. A mount is a drive the person at this computer
 // sees in Explorer, so on Windows the tests mount only where liveEnv asks.
@@ -31,18 +27,29 @@ func liveMountpoint(t *testing.T) string {
 
 func closeACopy(*os.File) error { return nil }
 
-// openShared opens a file that may be renamed and deleted meanwhile. On Windows
-// the program that opens it has to allow that.
-func openShared(p string) (*os.File, error) {
-	name, err := syscall.UTF16PtrFromString(p)
-	if err != nil {
-		return nil, err
+// cgofuse panics where WinFsp is not installed. That is an error of the mount,
+// so that the drive is attached another way, and never the end of the process.
+func TestAMountWithoutItsDriverIsAnError(t *testing.T) {
+	var d driver
+	if err := d.hosted(func() bool { return false }); !errors.Is(err, ErrMountFailed) {
+		t.Error(err)
 	}
-	h, err := syscall.CreateFile(name, syscall.GENERIC_READ|syscall.GENERIC_WRITE,
-		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
-		nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
-	if err != nil {
-		return nil, err
+	if err := d.hosted(func() bool { return true }); err != nil {
+		t.Error(err)
 	}
-	return os.NewFile(uintptr(h), p), nil
+	if err := d.hosted(func() bool { panic("cgofuse: cannot find winfsp") }); !errors.Is(err, ErrNoDriver) {
+		t.Error(err)
+	}
+	// It would call functions that it did not find.
+	if err := d.hosted(func() bool { t.Error("asked again"); return true }); !errors.Is(err, ErrNoDriver) {
+		t.Error(err)
+	}
+	for _, dll := range []string{`C:\Program Files (x86)\WinFsp`, `C:\Program Files\WinFsp`} {
+		if _, err := os.Stat(dll); err == nil {
+			return // installed here: the mount itself is what TestLive tries
+		}
+	}
+	if srv, err := Mount(newRig(t).fs(nil), "Q:", false); !errors.Is(err, ErrNoDriver) {
+		t.Errorf("%v %v", srv, err)
+	}
 }

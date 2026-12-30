@@ -38,6 +38,7 @@ import (
 	"strings"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/leafname"
 )
 
 // ErrOutOfRoot is returned when a requested path escapes the confinement root.
@@ -113,10 +114,8 @@ func cleanRel(rel string) string {
 // every host, whatever its separator.
 func (r Root) heldBothWays(adapter, p string) bool {
 	_, rel := splitRaw(p)
-	if !strings.ContainsRune(rel, '\\') {
-		return true
-	}
-	return r.contains(Root{Adapter: adapter, Rel: cleanRel(strings.ReplaceAll(rel, `\`, "/"))})
+	other, two := leafname.OtherReading(rel)
+	return !two || r.contains(Root{Adapter: adapter, Rel: cleanRel(other)})
 }
 
 // parseRoot turns "<adapter>://<rel>" into a Root, or ok=false if empty.
@@ -375,6 +374,9 @@ func beginsObject(body []byte) bool {
 //   - PUT /api/files/plugins/ui/{plugin}/{view}/save - an app's interface
 //     saving a file, whole or a chunk of it (handlers/app_ui.go,
 //     app_ui_chunks.go).
+//   - PUT /api/files/coedit/{sid}/save and .../blob/{name} - a text saved by
+//     its editing session, and a sealed blob of the session
+//     (handlers/coedit_text.go, coedit.go). Neither names a path.
 //
 // ⚠⚠ Exempt a route here only when its handler reads the body as bytes and
 // never as JSON: a route on this list is a route this layer does not read. A
@@ -390,6 +392,8 @@ var rawBodyRoutes = []struct {
 	{http.MethodPost, []string{"api", "files", "upload", "resumable"}},
 	{http.MethodPatch, []string{"api", "files", "upload", "resumable", "*"}},
 	{http.MethodPut, []string{"api", "files", "plugins", "ui", "*", "*", "save"}},
+	{http.MethodPut, []string{"api", "files", "coedit", "*", "save"}},
+	{http.MethodPut, []string{"api", "files", "coedit", "*", "blob", "*"}},
 	// A vault's pack and index file (handlers/e2e_vault.go): up to 16 and
 	// 64 MiB of ciphertext, the vault folder in `?path=`.
 	{http.MethodPut, []string{"api", "files", "e2e", "vault", "pack"}},
