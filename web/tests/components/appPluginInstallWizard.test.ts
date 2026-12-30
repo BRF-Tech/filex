@@ -321,7 +321,7 @@ describe('AppPluginInstallWizard', () => {
     const office = w.find('[data-testid="app-plugin-office-missing"]');
     expect(office.exists()).toBe(true);
     expect(office.text()).toContain('ONLYOFFICE');
-    expect(office.text()).toContain('Dış servisler');
+    expect(office.text()).toContain('Ofis ve önizleme');
     expect(office.text()).toContain('Yeniden başlatma gerekmez');
     expect(office.text()).not.toContain('engines:');
     w.unmount();

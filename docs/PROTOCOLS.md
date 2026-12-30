@@ -21,7 +21,7 @@ be reached *as*:
    `FILEX_SECRET_KEY` before anybody mints an S3 access key.
 2. **Open Connections** - the entry in the file explorer's navigation panel, on
    every surface that draws it (the web app, the desktop app, any embed); admins
-   also reach it from *Connections* in the admin menu (*Files & storage*). It
+   also reach it from *Connections* in the admin menu (*Apps and connections*). It
    builds every command from *this* deployment - its host, its port, your login -
    and mints the credential the protocol takes ([below](#the-one-thing-to-understand-first-credentials)).
 3. **Paste the command into your client.** This page is the map; that panel is the
@@ -80,7 +80,7 @@ is simply the credential you can revoke without changing your password. On an in
 provider that is running is asked in turn when the local users table cannot judge the
 password, and a successful check is cached for five minutes because these protocols present
 the credential on every request. Operators switch that off per provider with its
-`protocol_login` setting (Admin → Identity providers; `auth.ldap.protocol_login: false` for
+`protocol_login` setting (Admin → Sign-in methods; `auth.ldap.protocol_login: false` for
 LDAP configured from the config file). S3 and NFS never take a password - they use access
 keys and exports.
 
@@ -185,7 +185,7 @@ mount of a whole bucket would be indistinguishable from no confinement at
 all. A key minted from a token limited to a folder is rooted at that folder.
 The API field is `chroot` ([BACKEND.md](BACKEND.md#getpost-apiauths3-keys-)).
 
-![Connections, S3, Access keys: a new key's bucket and folder chosen with Show folder as root ticked and what it does said under it, and a rooted key in the list](https://filex.sh/shots/s3keys/s3-key-root-1440.795ce460e475.png)
+![Connections, S3, Access keys: a new key's bucket and folder chosen with Show folder as root ticked and what it does said under it, and a rooted key in the list](https://filex.sh/shots/s3keys/s3-key-root-1440.b4d117632096.png)
 
 A key can also answer to a **bucket name of its own** (a *virtual bucket*,
 0.67, GitHub #161). An application that expects a bucket of its own, `agp`,
@@ -212,7 +212,7 @@ is refused with `s3_key_virtual_bucket_invalid`
 ([API-ERRORS.md](API-ERRORS.md)). The API field is `virtual_bucket`
 ([BACKEND.md](BACKEND.md#getpost-apiauths3-keys-)).
 
-![Connections, S3, Access keys: a key that answers to the virtual bucket ratings listed with the bucket and folder it stands for and its rooted pill, and a new key's virtual bucket name typed beside its bucket with the rule said under the form](https://filex.sh/shots/s3keys/s3-key-virtual-1440.af47275cb96b.png)
+![Connections, S3, Access keys: a key that answers to the virtual bucket ratings listed with the bucket and folder it stands for and its rooted pill, and a new key's virtual bucket name typed beside its bucket with the rule said under the form](https://filex.sh/shots/s3keys/s3-key-virtual-1440.8558b0935739.png)
 
 On top of
 that the **account's permissions** apply: `access.webdav`, `access.sftp`,
@@ -720,7 +720,7 @@ warning once; a good pair written afterwards is picked up.
 ### Plain FTP
 
 Scan-to-FTP firmware that cannot do TLS exists, so the
-server can permit it: **Admin → Login security → Connections without encryption → Allow
+server can permit it: **Admin → Sign-in limits → Connections without encryption → Allow
 plain FTP on the FTPS endpoint** (`ftps.allow_plain`, first value from
 `FILEX_FTPS_ALLOW_PLAIN`), off by default, applied at the next start. A client that asks for
 TLS stays on it on both channels either way, and the connection guide says what the server

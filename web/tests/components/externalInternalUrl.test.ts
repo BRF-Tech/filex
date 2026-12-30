@@ -134,7 +134,7 @@ beforeEach(() => {
   calls.probes.length = 0;
 });
 
-describe('the internal address on External services', () => {
+describe('the internal address on Office and previews', () => {
   it('is on both cards, under the URL, with the saved value and the URL as its placeholder', async () => {
     const w = await mountExternal('en');
     for (const id of ['drawio', 'onlyoffice']) {

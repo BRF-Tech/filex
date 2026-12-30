@@ -10,8 +10,9 @@
  * the menu does not offer this reader is not found either. What stays here is
  * only what neither can know: the API, the router and vue-i18n.
  *
- * Mounted once, in the top bar (components/TopNav.vue): a box on a wide
- * screen, a button and a layer over the window below 1024px. Ctrl+K (the
+ * Mounted once: a box at the head of the side menu on a wide screen
+ * (components/AdminNav.vue), a button in the top bar and a layer over the
+ * window below 1024px (components/TopNav.vue). Ctrl+K (the
  * explorer's palette key, as this person has it bound) opens it.
  */
 import { computed } from 'vue';
@@ -29,27 +30,17 @@ import {
 import { PanelSearchApi } from '@/api/panelSearch';
 import { useAdminNav } from '@/composables/useAdminNav';
 import { adminSearchItems, fileItem, remoteItem, type AdminSearchTarget } from '@/lib/adminSearch';
+import { englishText } from '@/lib/englishText';
 import { openNotificationTarget } from '@/lib/notificationNav';
-import en from '@/locales/en.json';
 
-defineProps<{ compact?: boolean }>();
+defineProps<{ compact?: boolean; fill?: boolean }>();
 
 const { t, locale } = useI18n();
 const router = useRouter();
 const { entries, routeFor } = useAdminNav();
 
-/** A key's English text, '' when the English catalogue has none. */
-function english(key: string): string {
-  let node: unknown = en;
-  for (const part of key.split('.')) {
-    if (!node || typeof node !== 'object') return '';
-    node = (node as Record<string, unknown>)[part];
-  }
-  return typeof node === 'string' ? node : '';
-}
-
 const items = computed<PanelSearchItem[]>(() =>
-  adminSearchItems({ entries: entries.value, routeFor, t: (key) => t(key), en: english }),
+  adminSearchItems({ entries: entries.value, routeFor, t: (key, named) => (named ? t(key, named) : t(key)), en: englishText }),
 );
 
 /** The kinds the server answers; a prefix for any other kind asks it nothing. */
@@ -98,6 +89,7 @@ function onChoose(item: PanelSearchItem): void {
   <PanelSearch
     :locale="String(locale)"
     :compact="compact"
+    :fill="fill"
     :items="items"
     :remote="remote"
     :files="files"

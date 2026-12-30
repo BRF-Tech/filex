@@ -1,9 +1,8 @@
 // The admin panel's menu, as data (lib/adminNav, GitHub #82, 0.51.0).
 //
-// The owner's grouping (2026-10-15, task #258, renewing the three entries of
-// 2026-10-03): the dashboard as a plain link, then Files & storage / People /
-// Settings / Maintenance & records, each a panel of sections. What is pinned
-// here:
+// The owner's grouping (2026-12-30, GitHub #215, renewing the four panels of
+// 2026-10-15): "Open files" and the dashboard as plain links, then eight
+// groups. What is pinned here:
 //   1. every admin page the router has (bar sub-pages and redirects) is in
 //      the menu EXACTLY once - a page added to the router without a place in
 //      the menu fails here instead of being unreachable from the panel;
@@ -122,49 +121,56 @@ describe('every admin page has one place in the menu', () => {
 });
 
 describe('the owner’s grouping', () => {
-  // The owner, 2026-10-15 (task #258): a fourth entry, Settings, holds every
-  // page that changes how the instance behaves, in three columns - General /
-  // Security & data / File processing & integrations. It renews the menu of
-  // 2026-10-03, whose "People & security" and "System" mixed settings with
-  // the things the instance has.
-  it('four entries, their sections, and the pages in each', () => {
+  // Approved on a clickable draft: a group says what it is ABOUT, so nothing
+  // about sign-in is outside Security and no group is called Settings.
+  it('eight groups, and the pages in each', () => {
     const shape = ADMIN_NAV.map((e) => [e.id, e.sections.map((s) => [s.id, s.pages.map((p) => p.route)])]);
     expect(shape).toEqual([
-      [
-        'files',
-        [
-          ['files', ['explore', 'admin-files', 'shares', 'trash', 'tagged', 'duplicates', 'rules', 'search']],
-          ['apps', []],
-          ['storage', ['storages', 'storage-space', 'connections', 'sync', 'replica', 'usage']],
-        ],
-      ],
+      ['files', [['files', ['shares', 'trash', 'admin-files', 'rewind', 'tagged', 'duplicates', 'rules']]]],
+      ['storage', [['storage', ['storages', 'storage-space', 'sync', 'replica', 'search', 'usage']]]],
       ['people', [['people', ['users', 'groups', 'roles', 'grants', 'tenants']]]],
+      ['security', [['security', ['auth-providers', 'login-security', 'bot-protection', 'encryption', 'protection']]]],
       [
-        'settings',
+        'connections',
         [
-          ['general', ['settings', 'branding', 'templates', 'appearance', 'tenancy', 'tenant-self']],
-          ['security', ['auth-providers', 'login-security', 'bot-protection', 'encryption', 'protection']],
-          ['integrations', ['archives', 'plugins', 'external', 'webhooks', 'notifications', 'api-mcp', 'ai-assistant', 'ai-search']],
+          ['connections', ['plugins', 'external', 'ai-assistant', 'ai-search', 'api-mcp', 'webhooks', 'connections']],
+          ['apps', []],
         ],
       ],
-      ['maintenance', [['maintenance', ['queue', 'tools', 'audit', 'file-activity', 'rewind', 'doctor', 'updates', 'about']]]],
+      ['look', [['look', ['branding', 'appearance', 'templates', 'notifications']]]],
+      ['system', [['system', ['settings', 'archives', 'tenancy', 'tenant-self', 'updates', 'about']]]],
+      ['activity', [['activity', ['audit', 'file-activity', 'queue', 'doctor', 'tools']]]],
     ]);
   });
 
-  // Settings comes BEFORE Maintenance & records, not last - the order the
-  // owner approved: Dashboard | Files & storage | People | Settings |
-  // Maintenance & records.
-  it('the entries read Files & storage, People, Settings, Maintenance & records', () => {
-    const top = (en as { nav: { top: Record<string, string> } }).nav.top;
-    expect(ADMIN_NAV.map((e) => top[e.label.split('.').pop()!])).toEqual([
-      'Files & storage',
+  it('the groups read in the order approved, each with a mark of its own', () => {
+    const group = (en as unknown as { nav: { group: Record<string, string> } }).nav.group;
+    expect(ADMIN_NAV.map((e) => group[e.label.split('.').pop()!])).toEqual([
+      'Files',
+      'Storage',
       'People',
-      'Settings',
-      'Maintenance & records',
+      'Security',
+      'Apps and connections',
+      'Look and messages',
+      'System',
+      'Activity and health',
     ]);
-    // The Settings page is the General column's "General": a page called
-    // Settings under a menu called Settings would name nothing.
+    expect(new Set(ADMIN_NAV.map((e) => e.icon)).size).toBe(ADMIN_NAV.length);
+    // A group's own section is named like the group: the menu draws no second heading.
+    for (const e of ADMIN_NAV) expect(e.sections[0].label, e.id).toBe(e.label);
     expect(adminNavPages().find((p) => p.route === 'settings')!.label).toBe('nav.general');
+  });
+
+  // A renamed page is found by the name a guide or a habit still uses
+  // (lib/adminSearch formerNames).
+  it('an old name belongs to a page of the menu and is not its present name', () => {
+    const nav = (en as unknown as { nav: Record<string, string> & { was: Record<string, string> } }).nav;
+    const labels = new Set(adminNavPages().map((p) => p.label));
+    expect(Object.keys(nav.was).length).toBeGreaterThan(10);
+    for (const [key, old] of Object.entries(nav.was)) {
+      expect(labels.has(`nav.${key}`), key).toBe(true);
+      expect(nav[key], key).not.toBe(old);
+    }
   });
 
   it('every label, heading and short line is in the catalogue', () => {
@@ -181,10 +187,10 @@ describe('the owner’s grouping', () => {
   it('a sub-page is placed by its parent; the dashboard and the public pages by nothing', () => {
     expect(adminNavSectionOf('users')?.section.id).toBe('people');
     expect(adminNavSectionOf('protection')?.section.id).toBe('security');
-    expect(adminNavSectionOf('protection')?.entry.id).toBe('settings');
-    expect(adminNavSectionOf('audit')?.section.id).toBe('maintenance');
-    expect(adminNavSectionOf('tenant-self')?.section.id).toBe('general');
-    expect(adminNavSectionOf('api-mcp')?.section.id).toBe('integrations');
+    expect(adminNavSectionOf('protection')?.entry.id).toBe('security');
+    expect(adminNavSectionOf('audit')?.section.id).toBe('activity');
+    expect(adminNavSectionOf('tenant-self')?.section.id).toBe('system');
+    expect(adminNavSectionOf('api-mcp')?.section.id).toBe('connections');
     expect(adminNavSectionOf('dashboard')).toBeNull();
     expect(adminNavSectionOf('login')).toBeNull();
   });
@@ -244,19 +250,19 @@ const PLATFORM_PAGES = [
 describe('who sees what - the router guard’s rule, per page', () => {
   it('an administrator of a single-tenant install: the dashboard and every page but the two tenant pages', () => {
     const d = drawn(buildAdminNav(ctx({ platform: true })));
-    expect(Object.keys(d)).toEqual(['dashboard', 'files', 'people', 'settings', 'maintenance']);
+    expect(Object.keys(d)).toEqual(['explore', 'dashboard', 'files', 'storage', 'people', 'security', 'connections', 'look', 'system', 'activity']);
     const all = Object.values(d).flat();
     expect(all).toContain('encryption');
     expect(all).toContain('tenancy');
     expect(all).not.toContain('tenants');
     expect(all).not.toContain('tenant-self');
-    expect(all).toHaveLength(1 + 46 - 2); // dashboard link + 46 pages (Rules since GitHub #101, Rewind since GitHub #213, Storage space since #664, the AI assistant's since #269, the AI search's since #222, Bot protection since #294, Templates since #314, File activity since #519) - the two tenant pages
+    expect(all).toHaveLength(2 + 45 - 2); // the drive's and the dashboard's links + 45 pages (Rules since GitHub #101, Rewind since GitHub #213, Storage space since #664, the AI assistant's since #269, the AI search's since #222, Bot protection since #294, Templates since #314, File activity since #519) - the two tenant pages
   });
 
-  it('Multi-tenant mode to whoever may configure the instance (#167), under Settings → General', () => {
+  it('Multi-tenant mode to whoever may configure the instance (#167), under System', () => {
     const d = drawn(buildAdminNav(ctx({ platform: true })));
-    expect(d.settings).toContain('tenancy');
-    expect(adminNavSectionOf('tenancy')?.section.id).toBe('general');
+    expect(d.system).toContain('tenancy');
+    expect(adminNavSectionOf('tenancy')?.section.id).toBe('system');
     // A delegated administrator is not offered it: the route names no admin.* permission.
     const theirs = Object.values(drawn(buildAdminNav(ctx({ isAdmin: false, perms: ['admin.users'], platform: true })))).flat();
     expect(theirs).not.toContain('tenancy');
@@ -264,19 +270,17 @@ describe('who sees what - the router guard’s rule, per page', () => {
 
   it('a delegated administrator holding admin.users: Files, Users and Groups - nothing else', () => {
     const d = drawn(buildAdminNav(ctx({ isAdmin: false, perms: ['admin.users'] })));
-    expect(d).toEqual({ files: ['explore'], people: ['users', 'groups'] });
+    expect(d).toEqual({ explore: ['(link)'], people: ['users', 'groups'] });
   });
 
   it('a delegated administrator holding admin.monitor: the dashboard, Sync, Usage and the Queue', () => {
     const d = drawn(buildAdminNav(ctx({ isAdmin: false, perms: ['admin.monitor'], platform: true })));
-    expect(d).toEqual({ dashboard: ['(link)'], files: ['explore', 'sync', 'usage'], maintenance: ['queue'] });
+    expect(d).toEqual({ explore: ['(link)'], dashboard: ['(link)'], storage: ['sync', 'usage'], activity: ['queue'] });
   });
 
-  it('a delegated administrator holding admin.audit: the Audit log and File activity alone under Maintenance & records', () => {
+  it('a delegated administrator holding admin.audit: the Audit log and File activity alone under Activity and health', () => {
     const d = drawn(buildAdminNav(ctx({ isAdmin: false, perms: ['admin.audit'], platform: true })));
-    expect(d.maintenance).toEqual(['audit', 'file-activity']);
-    expect(d.people).toBeUndefined();
-    expect(d.settings).toBeUndefined();
+    expect(d).toEqual({ explore: ['(link)'], activity: ['audit', 'file-activity'] });
   });
 
   it('Tenants to the platform operator, My tenant to a tenant’s administrator, never both', () => {
@@ -299,13 +303,17 @@ describe('who sees what - the router guard’s rule, per page', () => {
     const theirs = Object.values(d).flat();
     for (const page of PLATFORM_PAGES) expect(theirs, page).not.toContain(page);
     expect(d).toEqual({
+      explore: ['(link)'],
       dashboard: ['(link)'],
-      files: ['explore', 'admin-files', 'shares', 'trash', 'tagged', 'duplicates', 'rules', 'storages', 'storage-space', 'connections', 'sync'],
+      files: ['shares', 'trash', 'admin-files', 'rewind', 'tagged', 'duplicates', 'rules'],
+      storage: ['storages', 'storage-space', 'sync'],
       people: ['users', 'groups', 'roles', 'grants'],
-      settings: ['branding', 'templates', 'tenant-self', 'encryption', 'notifications', 'api-mcp'],
-      maintenance: ['tools', 'audit', 'file-activity', 'rewind', 'about'],
+      security: ['encryption'],
+      connections: ['api-mcp', 'connections'],
+      look: ['branding', 'templates', 'notifications'],
+      system: ['tenant-self', 'about'],
+      activity: ['audit', 'file-activity', 'tools'],
     });
-    expect(Object.keys(d)).toEqual(['dashboard', 'files', 'people', 'settings', 'maintenance']);
   });
 
   it('the platform’s own administrator of a multi-tenant install is offered them all', () => {
@@ -315,13 +323,13 @@ describe('who sees what - the router guard’s rule, per page', () => {
 
   it('an installed app’s screen is a row of the Apps section, by its icon NAME, for an administrator', () => {
     const app = { key: 'sign/envelopes', plugin: 'sign', view: 'envelopes', label: 'Signatures', icon: 'sign' };
-    const files = buildAdminNav(ctx({ apps: [app] })).find((e) => e.id === 'files')!;
-    const apps = files.sections!.find((s) => s.id === 'apps')!;
+    const group = buildAdminNav(ctx({ apps: [app] })).find((e) => e.id === 'connections')!;
+    const apps = group.sections!.find((s) => s.id === 'apps')!;
     expect(apps.items).toEqual([
       { id: 'app-sign/envelopes', label: 'Signatures', href: '/admin/admin-app/sign/envelopes', active: false, iconName: 'sign' },
     ]);
     // A delegated administrator is not offered it: the route names no admin.* permission.
-    const theirs = buildAdminNav(ctx({ isAdmin: false, perms: ['admin.users'], apps: [app] })).find((e) => e.id === 'files')!;
+    const theirs = buildAdminNav(ctx({ isAdmin: false, perms: ['admin.users'], apps: [app] })).find((e) => e.id === 'connections')!;
     expect(theirs.sections!.find((s) => s.id === 'apps')!.items).toEqual([]);
   });
 });
@@ -344,7 +352,7 @@ describe('the page being looked at', () => {
   });
 
   it('the dashboard link is marked on the dashboard', () => {
-    const [dash] = buildAdminNav(ctx());
+    const dash = buildAdminNav(ctx()).find((e) => e.id === 'dashboard');
     expect(dash).toMatchObject({ id: 'dashboard', href: '/admin/dashboard', active: true });
   });
 

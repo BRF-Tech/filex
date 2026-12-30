@@ -161,7 +161,7 @@ func (a *Address) Load(ctx context.Context) error {
 	v := ""
 	if strings.TrimSpace(raw) != "" {
 		if v, err = a.Check(raw); err != nil {
-			slog.Warn("public address: the address saved on the admin panel no longer fits this install and is not used; set it again under Admin → Settings → General",
+			slog.Warn("public address: the address saved on the admin panel no longer fits this install and is not used; set it again under Admin → General",
 				slog.String("stored", raw), slog.String("reason", err.Error()))
 			v = ""
 		}

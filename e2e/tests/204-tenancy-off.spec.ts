@@ -15,6 +15,7 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import { dismissInstallBanner, loginAs } from '../helpers/auth';
+import { openMenuGroup } from '../helpers/menu';
 
 // This file waits for a quiet network. The panel's service worker fetches its
 // whole precache (some 500 files) behind the first page, and on a loaded
@@ -42,9 +43,9 @@ const PAGES = [
   '/admin/appearance',
 ];
 
-/** One mega menu on the page (lesson #994: the cross-fade draws two for 120 ms). */
+/** One side menu on the page (lesson #994: the cross-fade draws two for 120 ms). */
 async function settled(page: Page) {
-  await expect(page.getByTestId('mega-menu')).toHaveCount(1);
+  await expect(page.getByTestId('side-menu')).toHaveCount(1);
 }
 
 test.describe('Multi-tenant mode off', () => {
@@ -72,7 +73,7 @@ test.describe('Multi-tenant mode off', () => {
     await page.goto('/admin/dashboard');
     await expect(page.getByTestId('account-menu')).toBeVisible({ timeout: 20_000 });
     await settled(page);
-    await page.getByTestId('nav-top-people').click();
+    await openMenuGroup(page, 'people');
     await expect(page.getByTestId('nav-panel-people')).toBeVisible();
     await expect(page.getByTestId('nav-users')).toBeVisible();
     await expect(page.getByTestId('nav-tenants')).toHaveCount(0);

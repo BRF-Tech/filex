@@ -96,7 +96,7 @@ describe('About: office documents', () => {
     for (const office of [false, undefined]) {
       const w = mountOffice(office);
       expect(w.find('[data-testid="about-tool-Office"]').text()).toBe('Not found');
-      expect(w.find('[data-testid="about-office-hint"]').text()).toContain('Settings → External services');
+      expect(w.find('[data-testid="about-office-hint"]').text()).toContain('Admin → Office and previews');
       // 0.57: the Office editor app's engine draws them too (server/office_backends.go).
       expect(w.find('[data-testid="about-office-hint"]').text()).toContain('Office editor app');
     }
@@ -105,6 +105,6 @@ describe('About: office documents', () => {
   it('in Turkish', () => {
     const w = mountOffice(false, 'tr');
     expect(w.find('[data-testid="about-tool-Office"]').element.parentElement?.textContent).toContain('Ofis belgeleri');
-    expect(w.find('[data-testid="about-office-hint"]').text()).toContain('Dış servisler');
+    expect(w.find('[data-testid="about-office-hint"]').text()).toContain('Ofis ve önizleme');
   });
 });

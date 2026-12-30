@@ -146,7 +146,7 @@ func TestOfficeEngine_NoDocumentServerSaysWhatToConnect(t *testing.T) {
 		require.NotNil(t, he, "%v", err)
 		assert.Equal(t, wire.ErrUnavailable, he.Code)
 		assert.Contains(t, he.Message, "ONLYOFFICE")
-		assert.Contains(t, he.Message, "External services")
+		assert.Contains(t, he.Message, "Office and previews")
 		code, engine := classifyJobError(model.AppPluginJobFailed, he.Message)
 		assert.Equal(t, "office_unconfigured", code)
 		assert.Equal(t, "office", engine, "the engine by its own id, whichever name the app used")

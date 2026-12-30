@@ -63,7 +63,7 @@ commands for Linux, Docker, Windows and macOS, with the key, filex's address and
 the storage's number already in them; replace `/path/to/the/folder` with the
 folder on that machine that is the storage.
 
-![The filex-watch card on a storage's page right after Make a key: the key shown once, the keys' table and the Linux install commands](https://filex.sh/shots/filexwatch/filex-watch-key-1440.64f0c29c10da.png)
+![The filex-watch card on a storage's page right after Make a key: the key shown once, the keys' table and the Linux install commands](https://filex.sh/shots/filexwatch/filex-watch-key-1440.7fd8502b6fb0.png)
 
 A storage can have up to 20 keys - one per machine is the rule of thumb. The
 same card lists them with what each one's agent last said (its version, host and
@@ -163,7 +163,7 @@ sends one empty report and says what filex answered:
 `ok - storage "media" takes this key's reports`, or why not. The card on the
 storage's page shows the agent from its first report on.
 
-![The filex-watch card with two keys, one showing what its agent last said: version, host, folder and last report](https://filex.sh/shots/filexwatch/filex-watch-1440.7e366ab5405b.png)
+![The filex-watch card with two keys, one showing what its agent last said: version, host, folder and last report](https://filex.sh/shots/filexwatch/filex-watch-1440.f9ca423e395c.png)
 
 ## Settings
 
@@ -200,7 +200,7 @@ that is not there), each with what to set.
   not WebDAV, SFTP, FTP, NFS or S3. A leaked key makes filex look at one
   storage's folders sooner; it lists, reads and writes nothing.
 - It is an API key of its own kind: filex keeps only its hash, it is listed on
-  the API / MCP page among the API keys as well (where it can be revoked too), and
+  the API keys and MCP page among the API keys as well (where it can be revoked too), and
   the card shows when it was last used.
 - It reports **as the administrator who made it**, as they are now: an account
   that is switched off, no longer an administrator, or no longer in a tenant

@@ -1591,7 +1591,7 @@ reading two names assumes two things.
 | Ending it | sign out | oturumu kapat | log out, çıkış yap |
 | The short name a person signs in with | username | kullanıcı adı | login name, giriş adı |
 | An electronic mail address, or a message | email | e-posta | e-mail, mail |
-| filex reading a storage to bring its catalogue up to date (Sync runs, Sync now, Last sync) | sync | senkron (noun), senkronize et (verb) | eşitleme, senkronizasyon |
+| filex reading a storage to bring its catalogue up to date (Storage scans, Sync now, Last sync) | sync | senkron (noun), senkronize et (verb) | eşitleme, senkronizasyon |
 | The sync mode `lazy`: the opened folder read from disk and watched (#351, 2026-11-15) - and the offer to switch to it | Live watching; Switch to live watching | Canlı izleme; Canlı izlemeye geç | Lazy catalog, Tembel katalog; "Live watch" for anything else |
 | The sync mode `fsnotify`: the whole storage watched, walked again after each burst | Watch the whole storage | Tüm depoyu izle | Live watch, Canlı izleme |
 | The desktop app keeping a copy of folders on a computer, both ways (folder sync, "Syncing…") - and any other tool that does the same | folder sync, sync | klasör eşitleme, eşitle | klasör senkronu, senkronizasyon |

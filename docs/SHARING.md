@@ -41,7 +41,7 @@ in front of filex). Anything that is not a browser navigating
 (`curl -O`, wget, a backup script) still gets the **bytes**, not a page.
 
 **Every one of these pages, and every mail a share sends, is a template** the
-administrator can rewrite (*Admin → Settings → Templates*,
+administrator can rewrite (*Admin → Page and email templates*,
 [TEMPLATES.md](TEMPLATES.md)): the PIN gate, "this link is not available", the
 waits, the pages without JavaScript, the frame of the public link page and a
 title, an introduction and a footer line on it. On a multi-tenant install a

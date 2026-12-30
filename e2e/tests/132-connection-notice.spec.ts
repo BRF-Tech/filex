@@ -84,12 +84,12 @@ test.describe('A connection that drops is one notice, not one per request', () =
     // polling underneath at the product's own 15 s cadence, unchanged.
     /* ⚠ Panel routes only. `nav-explore` leaves AdminLayout for the drive's
        full-bleed shell, and the walk would lose the navigation it is using.
-       Since 0.51 (GitHub #82) a page sits in a mega-menu panel: its entry is
+       Since 0.51 (GitHub #82) a page sits in a side-menu group: its entry is
        opened first, the way a person would (the dashboard is a plain link). */
     const walk: Array<[entry: string | null, testid: string]> = [
       ['people', 'nav-users'],
       ['files', 'nav-shares'],
-      ['files', 'nav-storages'],
+      ['storage', 'nav-storages'],
       ['system', 'nav-settings'],
       [null, 'nav-dashboard'],
     ];

@@ -123,6 +123,23 @@ func TestVersion_AsksForOneByte(t *testing.T) {
 	}
 }
 
+// GitHub #216: a server from 0.76.1 on answers with the headers alone.
+func TestVersion_AnswerWithoutABody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Filex-Version-Only") == "" {
+			t.Error("the bytes were asked for too")
+		}
+		w.Header().Set("X-Filex-Version", "5:1790000000250")
+		w.Header().Set("X-Filex-Content", "etag")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	v, err := New(Conn{URL: srv.URL, Token: "t"}).Version(context.Background(), "docs://f")
+	if err != nil || v.Size != 5 || v.Expect() != "5:1790000000250" || v.Content != "etag" || v.Asked.IsZero() {
+		t.Fatalf("version = %+v, %v", v, err)
+	}
+}
+
 func TestReadRangeOf_IsOfThatVersion(t *testing.T) {
 	ctx := context.Background()
 	c, _ := serveFile(t, "hello", "5:1790000000250")

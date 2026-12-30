@@ -28,7 +28,7 @@ neither belongs in a sentence alone.
 Office editor app, in the browser; their thumbnails and the apps' office
 conversions come from the office engine that app brings (0.4.0, run by filex
 in a process of its own) or from an ONLYOFFICE Document Server you connect
-under External services, on every tag, and filex runs no LibreOffice anywhere. The
+under Office and previews, on every tag, and filex runs no LibreOffice anywhere. The
 full recipe with LibreOffice and its Java runtime
 measured **642 MB** compressed and **1.6 GB** on disk on alpine:3.24; without
 them, **225 MB** and **550 MB** (the gzip and the size of the image's
@@ -37,7 +37,7 @@ filesystem, built from `docker/Dockerfile` on 2026-10-02).
 | Tag | Size | Includes |
 |---|---|---|
 | `ghcr.io/brf-tech/filex:latest` | ~241 MB | The full toolchain. Alias for `full`. |
-| `ghcr.io/brf-tech/filex:full` | ~241 MB | + ffmpeg, ghostscript, poppler-utils, ImageMagick with `imagemagick-heic` and libheif's HEVC decoder `libheif-libde265` (HEIC, HEIF and AVIF thumbnails through libheif, since 0.50; +3 MB), rsvg-convert (the SVG fallback; SVG thumbnails are built in on every image since 0.50), fonts. No LibreOffice and no JRE: office thumbnails come from a connected ONLYOFFICE Document Server, on every tag. On `:slim` a file whose tool is missing is listed under Admin → Tools → Thumbnail repair with the tool it needs. poppler-utils also brings the `pdftoppm` that [OCR of scanned PDFs](SEARCH.md#scanned-pdf-indexing) needs (0.69); no image ships Tesseract, its other half. |
+| `ghcr.io/brf-tech/filex:full` | ~241 MB | + ffmpeg, ghostscript, poppler-utils, ImageMagick with `imagemagick-heic` and libheif's HEVC decoder `libheif-libde265` (HEIC, HEIF and AVIF thumbnails through libheif, since 0.50; +3 MB), rsvg-convert (the SVG fallback; SVG thumbnails are built in on every image since 0.50), fonts. No LibreOffice and no JRE: office thumbnails come from a connected ONLYOFFICE Document Server, on every tag. On `:slim` a file whose tool is missing is listed under Admin → Maintenance tools → Thumbnail repair with the tool it needs. poppler-utils also brings the `pdftoppm` that [OCR of scanned PDFs](SEARCH.md#scanned-pdf-indexing) needs (0.69); no image ships Tesseract, its other half. |
 | `ghcr.io/brf-tech/filex:slim` | **~62 MB** | The Go binary and the embedded admin UI. Nothing else. |
 | `:vX.Y.Z` / `:full-vX.Y.Z` | ~241 MB | Pinned full. |
 | `:slim-vX.Y.Z` | ~62 MB | Pinned slim. |
@@ -127,7 +127,7 @@ services:
 
 ⚠ `FILEX_CLAMAV_ADDR` - like every `FILEX_CLAMAV*` variable except `_BIN` - is
 a **seed**, read on a boot where the setting has no stored row and never again.
-After that the switch, the mode and the address live on *Settings → Protection*
+After that the switch, the mode and the address live on *Admin → Data protection*
 ([PROTECTION.md](PROTECTION.md#antivirus-clamav)).
 
 Bring up with:
@@ -354,7 +354,7 @@ two ways:
   address, never the LAN. It is the address the sign-in attempt limit counts
   by and the access and audit logs record. Up to 0.49 this header was believed
   from anyone ([CONFIGURATION.md → Trusted proxies](CONFIGURATION.md#trusted-proxies)).
-  Since 0.57 the variable seeds the **Sign-in security** list at the first
+  Since 0.57 the variable seeds the **Sign-in limits** list at the first
   start, and the saved list wins after that (below).
 - **`X-Forwarded-Proto`**: `https` from any peer marks the session cookie
   `Secure` (it can only add the flag). `http`, which makes a tenant's links -
@@ -375,7 +375,7 @@ What `auto` trusts in Docker, measured on Docker 29:
 
 ⚠ **A proxy on the host or on another machine must be listed**, or every
 visitor resolves to the proxy's address and shares one sign-in counter. The
-**Sign-in security** page names a peer that sends forwarded addresses without
+**Sign-in limits** page names a peer that sends forwarded addresses without
 being trusted and offers to add it (`auto, <address>`); by hand:
 
 ```yaml
@@ -393,7 +393,7 @@ networks:
 
 ⚠ Since 0.57 the variable is a
 [seed](CONFIGURATION.md#variables-that-seed-a-stored-setting): it is written
-into the **Sign-in security** list on the first start where that list holds
+into the **Sign-in limits** list on the first start where that list holds
 nothing, and the saved list wins from then on. On an install that already
 has one, add the address on the page, or change the variable and run
 `docker compose exec filex filex settings reseed login.trusted_proxies`.

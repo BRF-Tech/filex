@@ -7,8 +7,8 @@ then treats the person like any other account: storage permissions, shares,
 quotas and roles are filex's own.
 
 There is one provider per operating system. Each is a page provider on
-**Admin → Identity providers**, switched on there without a restart (see
-[SSO.md → Managing providers](SSO.md#managing-providers-on-the-identity-providers-page)),
+**Admin → Sign-in methods**, switched on there without a restart (see
+[SSO.md → Managing providers](SSO.md#managing-providers-on-the-sign-in-methods-page)),
 and each is **tested for real before it can be switched on**: an operating-system
 provider can only be tested by signing somebody in, so the test takes a real
 account. There is no "switch on anyway".
@@ -17,7 +17,7 @@ account. There is no "switch on anyway".
 and nowhere else: the environment has no place for the test that switches them
 on. Written into `FILEX_AUTH_DRIVERS` (or `auth.drivers` in `config.yaml`), the
 entry is refused at start with a warning of its own - *windows/pam is switched on
-from Admin → Identity providers, where its setup is checked; it cannot be set
+from Admin → Sign-in methods, where its setup is checked; it cannot be set
 from the environment* (with the provider's `name` and where it was written,
 `from`) - and the start goes on: every other provider in the list runs as usual.
 
@@ -257,9 +257,9 @@ once.
 
 ### Switching it on
 
-![The Windows account page under Admin → Identity providers, on a Linux server: Test now stops at the step that failed, and Save and apply asks for a test account first](https://filex.sh/shots/authproviders/auth-provider-windows-1440.60247d07bdcf.png)
+![The Windows account page under Admin → Sign-in methods, on a Linux server: Test now stops at the step that failed, and Save and apply asks for a test account first](https://filex.sh/shots/authproviders/auth-provider-windows-1440.38f42a97ec09.png)
 
-**Admin → Identity providers → Windows account → Test now** signs a real account
+**Admin → Sign-in methods → Windows account → Test now** signs a real account
 in. Give it an account of this machine (or the domain) and its password in the
 card's **Test account** box - the password is used for that one call: it is
 **never stored, logged, audited or sent back**, and the page empties its box as
@@ -417,7 +417,7 @@ Three answers are kept apart:
 |---|---|---|
 | yes | PAM accepted the password and the account | signs in |
 | no | wrong password, unknown user, locked or expired account | `401`, like any wrong password |
-| could not decide | `pamtester` missing, sudo wants a password, PAM itself failing, a timeout | **not** a wrong password: logged with the reason for the operator (`Admin → Identity providers → Linux account (PAM) → Test now` shows which step) |
+| could not decide | `pamtester` missing, sudo wants a password, PAM itself failing, a timeout | **not** a wrong password: logged with the reason for the operator (`Admin → Sign-in methods → Linux account (PAM) → Test now` shows which step) |
 
 A password containing a line break or a NUL is refused up front: the password
 goes to a pipe one line at a time, and a second line would answer a prompt the
@@ -425,7 +425,7 @@ person was never shown.
 
 ### Set it up
 
-![The Linux account (PAM) page, saved switched on with a test account on a server without pamtester: each step of the test, the failed one with the command that fixes it, and the provider left off](https://filex.sh/shots/authproviders/auth-provider-pam-1440.385a36ac65f3.png)
+![The Linux account (PAM) page, saved switched on with a test account on a server without pamtester: each step of the test, the failed one with the command that fixes it, and the provider left off](https://filex.sh/shots/authproviders/auth-provider-pam-1440.fc409195dd3e.png)
 
 The provider will not switch on until every step below is true, and **Test now**
 says which one is not, with the command that fixes it.
@@ -541,7 +541,7 @@ terminal or with none (`setsid`), it reads the password from the pipe. A wrong o
 prints `Password: pamtester: Authentication failure` and exits 1; the right one
 prints `pamtester: successfully authenticated` and exits 0.
 
-**5. Switch it on.** In **Admin → Identity providers → Linux account (PAM)** fill
+**5. Switch it on.** In **Admin → Sign-in methods → Linux account (PAM)** fill
 in the settings you need and give a **test account** - the username and password
 of a real account on this machine, in the card's **Test account** box (its
 password box is emptied once each test or save is answered). **Test now** runs,
@@ -648,6 +648,6 @@ draft, `test_account`) and changes nothing.
 | … `pam_error` | PAM itself is failing (`pamtester: System error`, sssd down) | `/etc/pam.d/filex`, the system log |
 | … `timeout` | PAM or a directory behind it is slow | check the backend; raise `timeout_seconds` |
 | Right password, still refused | the account is expired or locked (`acct_mgmt`), or a service account, or `auto_create` is off | `chage -l alex`; the audit row `auth.first_login_refused` names the reason |
-| Right password, still refused, `429` with `Retry-After` on the web form | filex's sign-in limit has locked the account or the address | **Admin → Sign-in security** lists the locks and unlocks them ([sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits)) |
+| Right password, still refused, `429` with `Retry-After` on the web form | filex's sign-in limit has locked the account or the address | **Admin → Sign-in limits** lists the locks and unlocks them ([sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits)) |
 | `503 busy` | more simultaneous sign-ins than `max_concurrent` | raise it, or look for a client hammering the form |
 | Card says *failed* after an upgrade of the OS | a package was removed, sudoers changed | **Test now** names the step |

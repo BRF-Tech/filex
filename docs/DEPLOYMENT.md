@@ -45,7 +45,7 @@ it terminate TLS itself. Whatever proxy you pick must:
   A proxy **on the host** in front of filex's container (it arrives from the
   gateway), a proxy **on another machine**, one that reaches filex over
   `100.64.0.0/10` (Tailscale, Cloudflare WARP) and a CDN in front of your proxy
-  must be listed (`auto, <address>`) - the **Sign-in security** page names such
+  must be listed (`auto, <address>`) - the **Sign-in limits** page names such
   a peer and offers to add it ([Trusted proxies](CONFIGURATION.md#trusted-proxies)).
   Since 0.57 the variable is a [seed](CONFIGURATION.md#variables-that-seed-a-stored-setting):
   the first start writes it into that page's list, and from then on the saved
@@ -552,8 +552,8 @@ own container or service, each reached over the network:
 
 | Service | What it gives you | Configured |
 |---|---|---|
-| **ClamAV** (`clamav/clamav`) | virus scanning of every file written | `FILEX_CLAMAV_ADDR=clamav:3310` seeds it; after the first boot, *Settings → Protection* |
-| **ONLYOFFICE Document Server** | optional, and not in the default install since 0.57: an office engine (office thumbnails and the apps' office conversions; no image carries LibreOffice) and in-browser editing. The [Office editor app](ONLYOFFICE.md#the-office-editor-app) edits Word, Excel and PowerPoint - and from its 0.4.0 the older formats and `.csv` - in the browser and brings an [office engine](ONLYOFFICE.md#the-office-engine-without-a-document-server) of its own, so it needs none; connect one for what that engine does not do yet | *Settings → External services*, applies with no restart |
+| **ClamAV** (`clamav/clamav`) | virus scanning of every file written | `FILEX_CLAMAV_ADDR=clamav:3310` seeds it; after the first boot, *Admin → Data protection* |
+| **ONLYOFFICE Document Server** | optional, and not in the default install since 0.57: an office engine (office thumbnails and the apps' office conversions; no image carries LibreOffice) and in-browser editing. The [Office editor app](ONLYOFFICE.md#the-office-editor-app) edits Word, Excel and PowerPoint - and from its 0.4.0 the older formats and `.csv` - in the browser and brings an [office engine](ONLYOFFICE.md#the-office-engine-without-a-document-server) of its own, so it needs none; connect one for what that engine does not do yet | *Admin → Office and previews*, applies with no restart |
 | **drawio** | diagram editing | same |
 | **S3 server** (`versity/versitygw`) | an S3 storage on your own disk | the `versitygw` Compose profile or `versitygw.enabled` in Helm; [STORAGE.md → A local S3 server](STORAGE.md#a-local-s3-server) |
 
@@ -575,7 +575,7 @@ antivirus:
 
 ⚠ Like every other zero-touch value in that chart these are **first-boot
 seeds**, not live switches: once the install has a stored row, the switch, the
-mode and the address are edited in *Settings → Protection* and editing the
+mode and the address are edited in *Admin → Data protection* and editing the
 values file does nothing. Details, including what an unreachable daemon does
 (it fails the scan loudly; it never marks a file clean), are in
 [PROTECTION.md](PROTECTION.md#antivirus-clamav).
@@ -732,7 +732,7 @@ filex migrate down       # roll back exactly one migration
       so add only your own proxy's address next to it (`auto, <address>`), and
       trust a Docker gateway only when the published port is reachable by
       your proxy alone (`127.0.0.1:5212:5212`, or firewalled). Check
-      **Sign-in security → Trusted proxies**: what `auto` resolved to, and any
+      **Sign-in limits → Trusted proxies**: what `auto` resolved to, and any
       peer that sends forwarded addresses without being trusted
       ([Trusted proxies](CONFIGURATION.md#trusted-proxies)). The variable only
       seeds that list at the first start (since 0.57): on a running install,
@@ -740,7 +740,7 @@ filex migrate down       # roll back exactly one migration
 - [ ] **Put your own address on the sign-in allow-list.** The
       [sign-in attempt limit](CONFIGURATION.md#sign-in-attempt-limits) spares
       nobody, the first administrator included; an address on
-      `login.ip_allowlist` (Admin → Sign-in security) is the way back into a
+      `login.ip_allowlist` (Admin → Sign-in limits) is the way back into a
       locked account.
 - [ ] **Disable demo mode.** `FILEX_DEMO_MODE` is `false` by default - keep it
       that way in production (it auto-fills demo credentials on the login page).

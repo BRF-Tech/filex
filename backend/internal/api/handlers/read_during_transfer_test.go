@@ -29,6 +29,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -52,6 +53,7 @@ import (
 // ReadRange — a fake that could not range would hide the case this chunk cares
 // about most.
 type gateDriver struct {
+	ranged atomic.Int32 // ReadRange calls
 	storage.Driver
 
 	mu     sync.Mutex
@@ -118,6 +120,7 @@ func (g *gateDriver) ReadRange(ctx context.Context, p string, off, length int64)
 	if !ok {
 		return nil, storage.ErrUnsupported
 	}
+	g.ranged.Add(1)
 	return rr.ReadRange(ctx, p, off, length)
 }
 
@@ -543,6 +546,34 @@ func TestReadDuringTransfer_TheReadSaysItsBytesAreStillArriving(t *testing.T) {
 	_ = readAll(t, after)
 	require.Empty(t, after.Header.Get("X-Filex-Transfer"))
 	require.NotEmpty(t, after.Header.Get("X-Filex-Version"))
+}
+
+// GitHub #216: a client that only asks which version a file is gets the same
+// headers as from a read, and the storage is not asked for a byte of it.
+func TestVersionOnly_ReadsNothingFromTheStorage(t *testing.T) {
+	f := newTransferFixture(t)
+	f.gate.let()
+	_, opID := f.stageAndCommit(t, "", "rapor.docx", transferPayload(), transferChunk)
+	require.Equal(t, "ok", f.waitForOp(t, opID))
+	tail := map[string]string{"Range": "bytes=-1"}
+	read := f.get(t, f.managerURL("download", "rapor.docx"), tail)
+	require.Equal(t, http.StatusPartialContent, read.StatusCode)
+	require.Len(t, readAll(t, read), 1)
+
+	before := f.gate.ranged.Load()
+	require.Positive(t, before)
+	tail["X-Filex-Version-Only"] = "1"
+	only := f.get(t, f.managerURL("download", "rapor.docx"), tail)
+	require.Equal(t, http.StatusNoContent, only.StatusCode)
+	require.Empty(t, readAll(t, only))
+	require.Equal(t, before, f.gate.ranged.Load(), "nothing is read from the storage")
+	require.NotEmpty(t, only.Header.Get("X-Filex-Version"))
+	for _, h := range []string{"X-Filex-Version", "X-Filex-Content", "X-Filex-Transfer"} {
+		require.Equal(t, read.Header.Get(h), only.Header.Get(h), h)
+	}
+	gone := f.get(t, f.managerURL("download", "yok.docx"), tail)
+	_ = readAll(t, gone)
+	require.Equal(t, http.StatusNotFound, gone.StatusCode)
 }
 
 // stagingDirsOnDisk lists the staging directories currently present under

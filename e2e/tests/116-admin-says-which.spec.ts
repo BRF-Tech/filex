@@ -245,7 +245,7 @@ test.describe('the admin panel says which thing, in words', () => {
     expect(off, `the brand is centred on the card (off by ${off}px)`).toBeLessThan(4);
   });
 
-  test('File history: a file is found by name, and no node id is asked for', async ({ page }) => {
+  test('File versions: a file is found by name, and no node id is asked for', async ({ page }) => {
     await signIn(page);
     await page.goto('/admin/files');
     await expect(page.getByText(/node id/i)).toHaveCount(0);

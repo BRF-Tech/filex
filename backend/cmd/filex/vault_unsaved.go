@@ -15,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/cliclient"
 	"github.com/brf-tech/filex/backend/internal/e2e"
 	"github.com/brf-tech/filex/backend/internal/e2edecrypt"
+	"github.com/brf-tech/filex/backend/internal/srvtext"
 )
 
 // What a mount could not save (task #632). A program is told "saved" when the
@@ -74,6 +75,7 @@ func (m *vaultMount) refusedCommit(err error) {
 	if !known {
 		m.logf("Not saved yet: %s. Until it is, this vault takes no further changes; it is tried again every %d seconds. Waiting: %s",
 			why, int(vaultRefusedEvery.Seconds()), strings.Join(waiting, "; "))
+		m.tell("server.vault_mount.not_saved_yet", nil)
 	}
 }
 
@@ -81,6 +83,18 @@ func (m *vaultMount) refusedReason() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.refused
+}
+
+// tell shows a notice on the desktop. A program behind GNOME's gio is told
+// that a save went well whatever the server says, and Windows' client saves
+// after the program has closed the file, so the terminal alone is not enough
+// (task #659). No file is named: a notice shows on a locked screen too.
+func (m *vaultMount) tell(key string, vars srvtext.Vars) {
+	if m.cfg.Tell == nil {
+		return
+	}
+	title := srvtext.Text(m.cfg.Lang, "server.vault_mount.notice_title", srvtext.Vars{"vault": m.s.name})
+	m.cfg.Tell(title, srvtext.Text(m.cfg.Lang, key, vars))
 }
 
 // unsavedFile is one written file the vault did not get.
@@ -139,8 +153,10 @@ func (m *vaultMount) reportUnsaved(u vaultUnsaved) {
 	if len(u.files) > 0 {
 		if dir, err := m.keepUnsaved(u.files); err != nil {
 			m.logf("The files could not be kept on this computer either: %v", err)
+			m.tell("server.vault_mount.not_saved", nil)
 		} else {
 			m.logf("The %d file(s) in it are kept on this computer, encrypted, in\n  %s\nOpen them with the vault's password: filex decrypt \"%s\"", len(u.files), dir, dir)
+			m.tell("server.vault_mount.kept", srvtext.Vars{"file": dir})
 		}
 	}
 	if len(u.open) > 0 {

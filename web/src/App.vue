@@ -309,10 +309,15 @@ onMounted(async () => {
        another route from the console rendered nothing either. It looked like a
        dead application and it was one line of decoration.
        Without `mode`, the two views cross-fade for 120ms — imperceptible on a
-       full-page route change, and it cannot deadlock. -->
+       full-page route change, and it cannot deadlock.
+
+       The key: a page of the admin panel names its `shell`, so the panel's
+       layout stays mounted while its pages change (AdminLayout keys them by
+       path). Keyed by path here too, every click drew a second layout and
+       threw the side menu's scroll and open group away (GitHub #215). -->
   <RouterView v-slot="{ Component, route }">
     <transition name="fade">
-      <component :is="Component" :key="route.path" />
+      <component :is="Component" :key="String(route.meta.shell ?? route.path)" />
     </transition>
   </RouterView>
   <!-- ⚠⚠ ONE line while the server cannot be reached, instead of a toast per

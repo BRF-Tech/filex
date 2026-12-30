@@ -96,7 +96,7 @@ limit existed.
 
 How many [drafts](ONLYOFFICE.md#drafts-nothing-is-in-the-folder-until-you-save) -
 new documents not saved yet - one person may keep. Default **50**, allowed
-**1-1000**; *Admin → Protection → Drafts*, `drafts.limit` in the settings
+**1-1000**; *Admin → Data protection → Drafts*, `drafts.limit` in the settings
 table, and `FILEX_DRAFTS_LIMIT` seeds it once on a fresh install. It is one
 number for the whole instance and counts each person's live drafts across every
 storage; a discarded draft in the trash no longer counts.
@@ -112,7 +112,7 @@ keeps deletes nothing; they just cannot start another until they are under it.
 A disk or an object store can lose bits without saying so. filex records a
 SHA-256 for every file it writes ([Checksums](UPLOADS.md#checksums)); this check reads the
 stored files again and compares. **Off by default**, because it reads every
-stored byte and some cloud storages charge for reads. *Admin → Protection →
+stored byte and some cloud storages charge for reads. *Admin → Data protection →
 Damaged file check*:
 
 | Setting | Key | Env seed | Default |
@@ -182,7 +182,7 @@ and `damaged_total` with the newest 200 findings in `damaged`
 
 ## Antivirus (ClamAV)
 
-Optional. Everything is edited under **Settings → Protection**; nothing has to
+Optional. Everything is edited under **Admin → Data protection**; nothing has to
 be edited in compose after the first boot.
 
 ### Two ways to reach ClamAV

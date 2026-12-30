@@ -258,7 +258,7 @@ func TestNewAccounts_ThroughTheRoutes(t *testing.T) {
 		} `json:"new_accounts"`
 	}
 	testutil.ReadJSON(t, resp, &providers)
-	require.NotNil(t, providers.NewAccounts, "Identity providers says what a new account starts with")
+	require.NotNil(t, providers.NewAccounts, "Sign-in methods says what a new account starts with")
 	assert.Equal(t, "builtin", providers.NewAccounts.Role.Kind)
 
 	resp, err = client.Get(srv.URL + "/api/admin/new-accounts")

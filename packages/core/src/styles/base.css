@@ -16346,6 +16346,120 @@ filex-explorer {
 }
 /* === /#82 === */
 
+/* === #215 (0.76.1) - the side menu (components/SideMenu.vue) ===
+   The admin panel's navigation down the side of the page, and the same menu
+   in a phone's drawer. Tokens and logical properties only, for the mega
+   menu's reasons above. ⚠ Sizes are said outright: a host's `button` rule
+   reaches the group buttons (core lesson #639). */
+.fx-side__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fx-side__row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 36px;
+  margin: 0;
+  padding-block: 6px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: var(--fe-radius-md);
+  background: transparent;
+  color: var(--fe-text);
+  font: inherit;
+  font-size: var(--fe-text-md);
+  font-weight: 400;
+  line-height: 1.3;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.fx-side__row:hover {
+  background: var(--fe-bg-hover);
+}
+.fx-side__row:focus-visible {
+  outline: 2px solid var(--fe-primary);
+  outline-offset: -2px;
+}
+.fx-side__row--group,
+.fx-side__row--group.is-within {
+  font-weight: 500;
+}
+/* A closed group that holds the page being looked at still says so. */
+.fx-side__row--group.is-within[aria-expanded="false"],
+.fx-side__row.is-current {
+  background: var(--fe-primary-soft);
+  color: var(--fe-primary-ink);
+  font-weight: 500;
+}
+.fx-side__icon {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  color: var(--fe-text-muted);
+}
+.fx-side__row.is-current .fx-side__icon {
+  color: inherit;
+}
+.fx-side__glyph,
+.fx-side__glyph svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+.fx-side__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fx-side__chev {
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  color: var(--fe-text-muted);
+  transform: rotate(-90deg);
+  transition: transform 120ms ease;
+}
+[dir="rtl"] .fx-side__chev {
+  transform: rotate(90deg);
+}
+.fx-side__row[aria-expanded="true"] .fx-side__chev {
+  transform: none;
+}
+.fx-side__panel {
+  margin-block: 2px 6px;
+  margin-inline-start: 18px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--fe-border);
+}
+.fx-side__heading {
+  margin: 0;
+  padding-block: 10px 4px;
+  padding-inline: 10px;
+  color: var(--fe-text-muted);
+  font-size: var(--fe-text-xs);
+  font-weight: 600;
+}
+@media (max-width: 1023.98px), (pointer: coarse) {
+  .fx-side__row {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-side__chev {
+    transition: none;
+  }
+}
+/* === /#215 === */
+
 /* === #168 - the admin panel's search (components/PanelSearch.vue) ===
    ⚠ Here and not in the component, for MegaMenu's reason: a single-file
    component's styles reach only a bundle that imports it. */
@@ -16411,6 +16525,27 @@ filex-explorer {
   .fx-psearch--box .fx-psearch__kbd {
     display: inline-block;
   }
+}
+/* In a side panel (`fill`) the box is the panel's width and always says what
+   it is: the room does not depend on the window. */
+.fx-psearch--fill {
+  display: flex;
+}
+.fx-psearch--fill .fx-psearch__trigger {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+}
+.fx-psearch--fill .fx-psearch__trigger-text {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+.fx-psearch--fill .fx-psearch__kbd {
+  display: inline-block;
 }
 .fx-psearch__kbd {
   padding-block: 2px;

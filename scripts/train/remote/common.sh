@@ -117,7 +117,7 @@ sys.exit(1 if missing else 0)' "$value" "$@"
 # ⚠ Since 0.57 FILEX_TRUSTED_PROXIES is a SEED (task #258): written into that
 # row on a start where it is empty, and not read again once it is not. A
 # gateway added to the compose file after that is trusted only once it is in
-# the row (the Sign-in security page, or `filex settings reseed
+# the row (the Sign-in limits page, or `filex settings reseed
 # login.trusted_proxies` in the container), so the compose file alone would
 # pass a deploy whose filex trusts none of it.
 proxies_in_force() {

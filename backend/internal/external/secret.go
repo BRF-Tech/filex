@@ -161,7 +161,7 @@ func TidyStoredSecrets(ctx context.Context, store db.Store, s *Secrets, env map[
 		copyOfEnv := fromEnv != "" && s.Holds(name, listed.SecretEnc, fromEnv)
 		inClear := !secretbox.IsSealed(listed.SecretEnc)
 		if !copyOfEnv && fromEnv != "" {
-			slog.Info("external service: "+EnvSecretVar[name]+" is set but the secret stored on External services differs; the stored one stands (clear it there, or run filex settings reseed --external, to use the environment's)",
+			slog.Info("external service: "+EnvSecretVar[name]+" is set but the secret stored on Office and previews differs; the stored one stands (clear it there, or run filex settings reseed --external, to use the environment's)",
 				slog.String("name", name))
 		}
 		var next string

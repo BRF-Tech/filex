@@ -94,10 +94,10 @@ features:
     title: What your storage costs
     details: filex does not meter your provider's bill - it reads the report the provider already writes and prices it with a table you can edit. Backblaze B2's daily report is read over the same S3 API filex already speaks, and the free allowances are shown beside the billable lines, because "your downloads were free this month" is usually the thing worth knowing.
     link: /USAGE
-    linkText: Usage & cost docs
+    linkText: Usage and cost docs
   - icon: 🖼️
     title: Thumbnails you can read
-    details: A PDF shows its first page, top-anchored so the title is in the card; a video its first frame that is not black, because a fade-in used to produce a black square; an Office document its rendered first page; a text file its own first lines and an archive what is in it; an SVG is drawn by a built-in engine on every install, and HEIC and AVIF photos through ImageMagick. A folder shows the three files that came into it last, and can wear a color and an icon - yours alone or the team's - set through an app and drawn the same in every listing. A thumbnail follows its file when it changes, an installed app can draw the kinds filex does not, and a file whose tool is missing is named, not papered over - Admin → Tools → Thumbnail repair says what to install and redraws a file, a folder or a storage.
+    details: A PDF shows its first page, top-anchored so the title is in the card; a video its first frame that is not black, because a fade-in used to produce a black square; an Office document its rendered first page; a text file its own first lines and an archive what is in it; an SVG is drawn by a built-in engine on every install, and HEIC and AVIF photos through ImageMagick. A folder shows the three files that came into it last, and can wear a color and an icon - yours alone or the team's - set through an app and drawn the same in every listing. A thumbnail follows its file when it changes, an installed app can draw the kinds filex does not, and a file whose tool is missing is named, not papered over - Admin → Maintenance tools → Thumbnail repair says what to install and redraws a file, a folder or a storage.
     link: /thumbnails
     linkText: Thumbnail docs
   - icon: 💾
@@ -147,7 +147,7 @@ features:
     linkText: Roles & permissions docs
   - icon: 🗂️
     title: An admin panel you can find your way in
-    details: Every administrator page sits in one menu of four panels - Files & storage, People, Settings, Maintenance & records - two clicks away, and one search beside it (Ctrl+K, a button on a phone) finds a page, a single setting, a person, a group, an API key, an app, a storage or a share by its name in your language or in English, and only what you may open.
+    details: Every administrator page sits in one menu of eight groups - Files, Storage, People, Security, Apps and connections, Look and messages, System, Activity and health - two clicks away, and one search at its head (Ctrl+K, a button on a phone) finds a page, a single setting, a person, a group, an API key, an app, a storage or a share by its name in your language or in English, and only what you may open.
     link: /ADMIN-PANEL
     linkText: Admin panel docs
   - icon: 👥
@@ -162,7 +162,7 @@ features:
     linkText: Operating-system accounts
   - icon: 🚦
     title: Sign-in attempt limits
-    details: Wrong passwords are counted per account and per address, on the web form and on WebDAV, FTPS and SFTP alike. Five for an account or ten from an address within ten minutes shut the door for a minute, doubling up to fifteen; the form says how many tries are left. An IP allow-list is the way back in, the Sign-in security page lists the locks and the trail, and a forwarded client address is believed only from the proxies you trust.
+    details: Wrong passwords are counted per account and per address, on the web form and on WebDAV, FTPS and SFTP alike. Five for an account or ten from an address within ten minutes shut the door for a minute, doubling up to fifteen; the form says how many tries are left. An IP allow-list is the way back in, the Sign-in limits page lists the locks and the trail, and a forwarded client address is believed only from the proxies you trust.
     link: /CONFIGURATION#sign-in-attempt-limits
     linkText: How the limit works
   - icon: 🔐

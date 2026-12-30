@@ -621,7 +621,7 @@ working".
 | PDF | `pdf` | isolated text reader, then optional OCR on pages without text |
 | Office | `docx` `xlsx` `pptx` | native OOXML (zip+XML) walk - document body / shared strings / slide text |
 
-**Limits.** Source files larger than the size limit (**Admin → Settings → General →
+**Limits.** Source files larger than the size limit (**Admin → General →
 Search settings**, default **5 MB**, 1-1024) are skipped; the one exception is a
 PDF with no text layer at all, which [OCR](#scanned-pdf-indexing) may still
 read up to 50 MiB. Extracted text is
@@ -649,7 +649,7 @@ in filex itself: they are streamed, never parsed.
 
 **Memory.** Extracted texts that are ready at the same time are written to the
 index together, in one batch. Indexing also has a memory budget: the
-**Memory for indexing** share on **Admin → Settings → General** (the Search index page links there) (default **25**, between
+**Memory for indexing** share on **Admin → General** (the Search index page links there) (default **25**, between
 **1** and **50**) percent of the memory filex was given - the container's limit
 when it has one, the machine's RAM otherwise - on top of what filex held when
 the budget was first set (the [extraction ceiling](#content-search) is a share
@@ -670,7 +670,7 @@ plain-text fragment around the content match with the matched terms wrapped in
 clients see the ordering they always did.
 
 **Turning it off / tuning.** Since 0.57 these are settings an administrator
-changes on **Admin → Settings → General → Search settings** (or `PATCH /api/admin/search/settings`,
+changes on **Admin → General → Search settings** (or `PATCH /api/admin/search/settings`,
 [below](#get-and-patch-apiadminsearchsettings)): **Search inside files** (the
 switch), **Read scanned PDFs with OCR** ([since 0.69](#scanned-pdf-indexing)),
 the **size limit**, **Memory for indexing** and **Memory for reading
@@ -722,7 +722,7 @@ copied; expect a burst of queue jobs proportional to your text-like file count.
 
 ### Scanned PDF indexing
 
-Enable content search and PDF OCR under **Admin → Settings → General →
+Enable content search and PDF OCR under **Admin → General →
 Search settings**. The server needs Poppler's `pdftoppm` and Tesseract
 (`pdf_ocr_available` in the [search settings](#get-and-patch-apiadminsearchsettings)
 says whether both are there). The full image ships `pdftoppm` and no image
@@ -734,7 +734,7 @@ enabling OCR, rebuild the index with content re-extraction to include older
 scans. Turning OCR off leaves existing results in the index.
 
 Recognition is a queue job of its own, `content_ocr` (*Text recognition
-(OCR)* on **Admin → Queue**), with a worker of its own: each process
+(OCR)* on **Admin → Background jobs**), with a worker of its own: each process
 recognises one PDF at a time, a file waits in the queue once however often it
 changes, and the ordinary content jobs never wait for it. A PDF within the size limit has its text layer read and
 indexed as usual; when some of its first 30 pages carry no text, it is handed
@@ -764,12 +764,12 @@ Search is **on by default**:
 | `FILEX_SEARCH_ENABLED` | env | `true` | Master switch. Accepts `1` / `true`. When off, no index is opened and search uses the LIKE fallback only. |
 | `search.enabled` | `config.yaml` | `true` | Same switch in YAML form. |
 | `search.index_path` | `config.yaml` **only** | `<data_dir>/search.bleve` | Where the Bleve directory lives. **No env override** - set it in the file if you want the index somewhere else (e.g. a faster disk). |
-| `search.content` | Admin → Settings → General; first value from `FILEX_SEARCH_CONTENT` / `search.content` | `true` | [Content search](#content-search) switch - off stops reading file text (already-indexed content keeps matching). Live. |
-| `search.pdf_ocr` | Admin → Settings → General; first value from `FILEX_SEARCH_PDF_OCR` | `true` | [OCR for scanned PDFs](#scanned-pdf-indexing) when both tools are installed. Applies to the next PDF read; a rebuild with content re-extraction brings it to the PDFs indexed before. Live. |
-| `search.content_max_mb` | Admin → Settings → General; first value from `FILEX_SEARCH_CONTENT_MAX` (bytes) / `search.content_max_bytes` | `5` (MB, 1-1024) | Ordinary source limit: no text layer is read above it. Only a PDF with no text layer at all may still be [recognised](#scanned-pdf-indexing), up to 50 MiB. Live. |
-| `search.memory_percent` | Admin → Settings → General; first value from `FILEX_SEARCH_MEMORY_PERCENT` / `search.memory_percent` | `25` (1-50) | Share of the memory filex was given (container limit, else machine RAM) that indexing may take. Over it, extraction and a rebuild wait. Applied when saved. See [Content search](#content-search). |
-| `search.extract_memory_mb` | Admin → Settings → General; first value from `FILEX_SEARCH_EXTRACT_MEMORY_MB` | `0` (MB, 0-16384; 0 = from the budget) | Memory one PDF or office extraction process, and each OCR tool, may reach before it is stopped and the file is indexed by its name only (by the text already read, for OCR). Automatic: the budget shared by the extractions that run at once, 256 MB to 1 GB. Under 64 counts as 64. Live. See [Content search](#content-search). |
-| `search.auto_rebuild` | Admin → Settings → General; first value from `FILEX_SEARCH_AUTO_REBUILD` / `search.auto_rebuild` | `true` | Repair an index written by an older document schema, in the background, at startup. Off leaves it alone - the index keeps reporting `needs_rebuild` and you rebuild when it suits you. Read at startup. See [Upgrading an existing index](#upgrading-an-existing-index). |
+| `search.content` | Admin → General; first value from `FILEX_SEARCH_CONTENT` / `search.content` | `true` | [Content search](#content-search) switch - off stops reading file text (already-indexed content keeps matching). Live. |
+| `search.pdf_ocr` | Admin → General; first value from `FILEX_SEARCH_PDF_OCR` | `true` | [OCR for scanned PDFs](#scanned-pdf-indexing) when both tools are installed. Applies to the next PDF read; a rebuild with content re-extraction brings it to the PDFs indexed before. Live. |
+| `search.content_max_mb` | Admin → General; first value from `FILEX_SEARCH_CONTENT_MAX` (bytes) / `search.content_max_bytes` | `5` (MB, 1-1024) | Ordinary source limit: no text layer is read above it. Only a PDF with no text layer at all may still be [recognised](#scanned-pdf-indexing), up to 50 MiB. Live. |
+| `search.memory_percent` | Admin → General; first value from `FILEX_SEARCH_MEMORY_PERCENT` / `search.memory_percent` | `25` (1-50) | Share of the memory filex was given (container limit, else machine RAM) that indexing may take. Over it, extraction and a rebuild wait. Applied when saved. See [Content search](#content-search). |
+| `search.extract_memory_mb` | Admin → General; first value from `FILEX_SEARCH_EXTRACT_MEMORY_MB` | `0` (MB, 0-16384; 0 = from the budget) | Memory one PDF or office extraction process, and each OCR tool, may reach before it is stopped and the file is indexed by its name only (by the text already read, for OCR). Automatic: the budget shared by the extractions that run at once, 256 MB to 1 GB. Under 64 counts as 64. Live. See [Content search](#content-search). |
+| `search.auto_rebuild` | Admin → General; first value from `FILEX_SEARCH_AUTO_REBUILD` / `search.auto_rebuild` | `true` | Repair an index written by an older document schema, in the background, at startup. Off leaves it alone - the index keeps reporting `needs_rebuild` and you rebuild when it suits you. Read at startup. See [Upgrading an existing index](#upgrading-an-existing-index). |
 
 ⚠ The six rows above are **settings**, kept in the database: the variable or
 YAML key gives a setting its first value on a boot where it has none, and is
@@ -1051,7 +1051,7 @@ curl -X POST 'https://files.example.com/api/admin/search/rebuild?content=1' -b c
 
 ### `GET` and `PATCH /api/admin/search/settings`
 
-The search settings (0.57) - what **Admin → Settings → General → Search settings** shows and
+The search settings (0.57) - what **Admin → General → Search settings** shows and
 saves. The platform operator's only in multi-tenant mode (one instance-wide
 index).
 
@@ -1202,7 +1202,7 @@ empty index, which is exactly why filex would not run one on its own.
 
 ### Turning it off
 
-Switch off **Repair an outdated index at startup** on **Admin → Settings → General →
+Switch off **Repair an outdated index at startup** on **Admin → General →
 Search settings** (it applies at the next start). `FILEX_SEARCH_AUTO_REBUILD=0` gives
 the setting its first value on a new install, as it always meant:
 
@@ -1289,7 +1289,7 @@ Indexing keeps to its budget (see **Memory** under
 `search: indexing memory budget` line in the startup log: `from` says whether
 filex saw the container's limit or only the machine's RAM. Without a container
 limit the budget is a share of the whole machine; set one, or lower
-**Memory for indexing** on **Admin → Settings → General** (the Search index page links there) (it applies at once). While indexing
+**Memory for indexing** on **Admin → General** (the Search index page links there) (it applies at once). While indexing
 is held the log says `search: over the memory budget` - that is the budget
 working, and the backlog drains as the merges finish. Switching off **Search
 inside files** stops content extraction altogether and leaves name search as

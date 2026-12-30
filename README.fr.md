@@ -232,7 +232,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 </td>
 <td width="50%" valign="top">
 
-![Recherche dans un dossier](https://filex.sh/shots/driveshell/driveshell-search-1440.46d7ebc14cf7.png)
+![Recherche dans un dossier](https://filex.sh/shots/driveshell/driveshell-search-1440.8ff931d424d8.png)
 
 <sub>Recherche dans ce dossier ; `⌘K` / `Ctrl K` transmet la requête à la palette</sub>
 
@@ -305,7 +305,7 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![L’éditeur de thèmes](https://filex.sh/shots/appearance/theme-editor-1440.419f2214b784.png)
+![L’éditeur de thèmes](https://filex.sh/shots/appearance/theme-editor-1440.17a6141efb1e.png)
 
 <sub>Apparence - composez un thème à vos couleurs, prévisualisé au fil de la saisie</sub>
 
@@ -337,14 +337,14 @@ Toutes les fonctionnalités de l’explorateur en détail : [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Un CSV à points-virgules ouvert dans le tableur d’ONLYOFFICE](https://filex.sh/shots/csvoffice/csv-view-1440.0c715f301d3f.png)
+![Un CSV à points-virgules ouvert dans le tableur d’ONLYOFFICE](https://filex.sh/shots/csvoffice/csv-view-1440.83237ba55d3d.png)
 
 <sub>Un `.csv` s’ouvre dans le tableur d’ONLYOFFICE quand celui-ci est connecté - un coup d’œil d’abord, et pas de boîte de dialogue pour le délimiteur : le séparateur propre au fichier est transmis ([fichiers CSV](docs/ONLYOFFICE.md#csv-files))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Le CSV dans l’éditeur d’ONLYOFFICE, avec la note sur ce que conserve un enregistrement](https://filex.sh/shots/csvoffice/csv-edit-1440.f21057ebf5e3.png)
+![Le CSV dans l’éditeur d’ONLYOFFICE, avec la note sur ce que conserve un enregistrement](https://filex.sh/shots/csvoffice/csv-edit-1440.4efc379a293d.png)
 
 <sub>…et son éditeur, qui dit ce que conserve un enregistrement en CSV ; le fichier revient en CSV du même type, et les cellules que personne n’a modifiées gardent leur texte - `007` reste `007` ([cellules que personne n’a modifiées](docs/ONLYOFFICE.md#cells-nobody-changed-keep-their-text))</sub>
 
@@ -407,7 +407,7 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 </td>
 <td width="50%" valign="top">
 
-![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.5289785272ff.png)
+![Clés d’API](https://filex.sh/shots/sidenav/apikeys-minted-1440.fbc7e5d2cb3d.png)
 
 <sub>Clés d’API - créez les vôtres, dans l’explorateur ou dans une intégration (la session ou la clé d’une personne ; une intégration relayée par un proxy avec une seule clé partagée de type *app* n’a pas cette entrée)</sub>
 
@@ -416,14 +416,14 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 <tr>
 <td width="50%" valign="top">
 
-![Guide de connexion](https://filex.sh/shots/connections-guide.c1e1ebac0b3f.png)
+![Guide de connexion](https://filex.sh/shots/connections-guide.d71cdf7bf5a3.png)
 
 <sub>Accéder à filex depuis n’importe quoi - S3, SFTP, FTPS, NFS, WebDAV. Chaque commande est construite à partir de *votre* déploiement</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Extensions](https://filex.sh/shots/admin-plugins.5cbcbc39bd8c.png)
+![Extensions](https://filex.sh/shots/admin-plugins.af62d02c5c93.png)
 
 <sub>Un stockage qui n’est pas livré avec filex - installé comme extension dans **Extensions → Extensions de stockage**, il décrit son propre formulaire de configuration</sub>
 
@@ -432,14 +432,14 @@ Toutes les fonctionnalités de stockage et de protocoles en détail : [docs/FEA
 <tr>
 <td width="50%" valign="top">
 
-![La carte filex-watch sur la page d’un stockage : une clé affichée une seule fois et les commandes qui installent l’agent](https://filex.sh/shots/filexwatch/filex-watch-key-1440.64f0c29c10da.png)
+![La carte filex-watch sur la page d’un stockage : une clé affichée une seule fois et les commandes qui installent l’agent](https://filex.sh/shots/filexwatch/filex-watch-key-1440.7fd8502b6fb0.png)
 
 <sub>filex-watch - une clé pour la machine à qui appartient le disque d’un stockage, affichée une seule fois, avec les commandes qui installent l’agent sous Linux, Docker, Windows ou macOS</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![La carte filex-watch avec l’agent entendu : sa version, son hôte, son dossier et son dernier signalement](https://filex.sh/shots/filexwatch/filex-watch-1440.7e366ab5405b.png)
+![La carte filex-watch avec l’agent entendu : sa version, son hôte, son dossier et son dernier signalement](https://filex.sh/shots/filexwatch/filex-watch-1440.f9ca423e395c.png)
 
 <sub>La même carte une fois que l’agent se signale : ce que l’agent de chaque machine a dit en dernier, et quand</sub>
 
@@ -490,7 +490,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.9ef8dfe4f3f5.png)
+![Boîte de dialogue de partage](https://filex.sh/shots/share-modal.349e1a30a245.png)
 
 <sub>Partage - PIN, expiration, limite de téléchargements, `curl` en une ligne</sub>
 
@@ -522,14 +522,14 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.a22ecff8e208.png)
+![Admin → Partages, le menu Actions d’une ligne ouvert](https://filex.sh/shots/signing/admin-table-actions-1440.cec1aac285aa.png)
 
 <sub>Chaque tableau d’administration - un menu **Actions** épinglé par ligne, le même menu qu’ouvre le ⋮ de l’explorateur</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Chiffrement : la politique d’approbation et trois demandes en attente](https://filex.sh/shots/encryption/admin-encryption-1440.05d9aab27f49.png)
+![Admin → Chiffrement : la politique d’approbation et trois demandes en attente](https://filex.sh/shots/encryption/admin-encryption-1440.a43c1d87cf87.png)
 
 <sub>Qui peut chiffrer - désactivé, administrateurs uniquement, toutes les personnes dont le rôle le permet, ou après l’approbation d’un administrateur ; les demandes en attente, avec leur auteur et leur motif ([qui peut chiffrer](docs/E2E-ENCRYPTION.md#who-may-encrypt))</sub>
 
@@ -554,14 +554,14 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 <tr>
 <td width="50%" valign="top">
 
-![Admin, Paramètres, Modèles : la source de l’e-mail de partage dans l’éditeur de code et l’aperçu rendu par le serveur](https://filex.sh/shots/templates/templates-editor-dark-1440.2406b310bff8.png)
+![Admin, Paramètres, Modèles : la source de l’e-mail de partage dans l’éditeur de code et l’aperçu rendu par le serveur](https://filex.sh/shots/templates/templates-editor-dark-1440.a99401e09de2.png)
 
 <sub>Modèles - chaque e-mail que filex envoie et chaque page qu’un lien ouvre est du HTML et du CSS que vous pouvez réécrire, avec un aperçu en direct et un e-mail d’essai ; l’administrateur d’un locataire réécrit ceux de son propre locataire, et un modèle modifié s’exécute dans un bac à sable et ne contient aucun script ([docs/TEMPLATES.md](docs/TEMPLATES.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Activité des fichiers : un dossier créé, des fichiers créés, renommés, téléchargés avec une clé d’API, écrits par WebDAV et mis à la corbeille](https://filex.sh/shots/fileactivity/file-activity-1440.4f616063df39.png)
+![Admin → Activité des fichiers : un dossier créé, des fichiers créés, renommés, téléchargés avec une clé d’API, écrits par WebDAV et mis à la corbeille](https://filex.sh/shots/fileactivity/file-activity-1440.33abbcf7589c.png)
 
 <sub>Activité des fichiers - une ligne pour chaque fichier créé, modifié, déplacé, supprimé ou téléchargé et pour chaque accès donné ou retiré, sur chaque protocole, avec la personne, la clé ou le lien employé et la provenance ; filtrée, exportée en CSV, et l’administrateur d’un locataire lit les lignes de son locataire ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md#file-activity))</sub>
 
@@ -604,7 +604,7 @@ Toutes les fonctionnalités de partage et de protection en détail : [docs/FEAT
 
 Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
 
-<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png" alt="Admin → Rôles : les rôles intégrés et deux rôles personnalisés" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png" alt="Admin → Rôles : les rôles intégrés et deux rôles personnalisés" width="860"></p>
 
 <details>
 <summary><b>Captures d’écran des personnes et de l’accès</b> - les rôles, les groupes, la sécurité de connexion, un compte verrouillé, la protection anti-robot, le panneau d’administration et son menu</summary>
@@ -613,14 +613,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Rôles : les rôles intégrés et deux rôles personnalisés](https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png)
+![Admin → Rôles : les rôles intégrés et deux rôles personnalisés](https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png)
 
 <sub>Rôles - Administrateur, Utilisateur, Lecteur et vos propres rôles : qui détient chacun d’eux, ce qu’il autorise, où il diffère selon le dossier, ses limites ([docs/PERMISSIONS.md](docs/PERMISSIONS.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Groupes](https://filex.sh/shots/groups/groups-list-1440.8e0f1942b237.png)
+![Admin → Groupes](https://filex.sh/shots/groups/groups-list-1440.c04ca9df0dbf.png)
 
 <sub>Groupes - des ensembles nommés de personnes, dotés d’un accès aux dossiers et d’un rôle ; des membres gérés à la main ou gardés synchronisés avec les groupes que transmet une connexion ([docs/GROUPS.md](docs/GROUPS.md))</sub>
 
@@ -636,7 +636,7 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 </td>
 <td width="50%" valign="top">
 
-![Admin → Sécurité de connexion](https://filex.sh/shots/loginsecurity/login-security-1440.41a6ca41ee53.png)
+![Admin → Sécurité de connexion](https://filex.sh/shots/loginsecurity/login-security-1440.8e9d41e73c2d.png)
 
 <sub>Sécurité de connexion - la limite de tentatives et les adresses autorisées, jamais comptées ; les proxys de confiance, les verrouillages et le journal des connexions suivent sur la même page ([limites de tentatives de connexion](docs/CONFIGURATION.md#sign-in-attempt-limits))</sub>
 
@@ -645,14 +645,14 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.48bebf57190f.png)
+![Le formulaire de connexion d’un compte verrouillé](https://filex.sh/shots/loginsecurity/login-locked-1440.ad22a15dc9ad.png)
 
 <sub>…et ce que dit le formulaire de connexion d’un compte verrouillé, avec le compte à rebours du verrouillage sur son bouton</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Tableau de bord d’administration](https://filex.sh/shots/admin-dashboard.931353a02c7c.png)
+![Tableau de bord d’administration](https://filex.sh/shots/admin-dashboard.6caabe593b68.png)
 
 <sub>Panneau d’administration</sub>
 
@@ -661,7 +661,7 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Protection anti-robot, en thème sombre](https://filex.sh/shots/botprotection/bot-protection-dark-1440.6c9826826cee.png)
+![Admin → Data protection anti-robot, en thème sombre](https://filex.sh/shots/botprotection/bot-protection-dark-1440.5db1e6c22926.png)
 
 <sub>Protection anti-robot - Cloudflare Turnstile ou Google reCAPTCHA, ses clés et les formulaires qu’elle protège ; quand le fournisseur ne répond pas, le navigateur fait à la place une courte preuve de travail ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
@@ -677,16 +677,16 @@ Toutes les fonctionnalités pour les personnes et l’accès en détail : [docs
 <tr>
 <td width="50%" valign="top">
 
-![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.43f697a7238b.png)
+![Page d’accueil de la démo](https://filex.sh/shots/demo-landing.f89a323f6452.png)
 
 <sub>Page d’accueil de la démo</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Le panneau Paramètres du menu d’administration, ouvert par-dessus Admin → Paramètres → Général](https://filex.sh/shots/megamenu/settings-panel-1440.e2ff1c07905c.png)
+![Admin → Utilisateurs avec le menu d’administration à côté : huit groupes, Personnes ouvert](https://filex.sh/shots/adminmenu/people-1440.57a34d0a1f25.png)
 
-<sub>Le menu d’administration - toutes les pages en quatre panneaux, **Fichiers et stockage**, **Utilisateurs**, **Paramètres** (Général, Sécurité et données, Traitement des fichiers et intégrations) et **Maintenance et journaux**, avec une courte ligne sous chacune ; un téléphone affiche les mêmes pages dans un tiroir ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
+<sub>Le menu d’administration - toutes les pages en huit groupes sur le côté, **Fichiers**, **Stockage**, **Personnes**, **Sécurité**, **Applications et connexions**, **Apparence et messages**, **Système** et **Activité et état**, avec une recherche en tête ; un téléphone affiche le même menu dans un tiroir ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
 </td>
 </tr>
@@ -969,14 +969,14 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.311048b75a03.png)
+![Le document verrouillé, son panneau Signatures ouvert](https://filex.sh/shots/signing/sign-status-1440.d9730ca390a2.png)
 
 <sub>Tant que la demande est en cours - le document gelé pour tout le monde et, dans ses détails, qui a signé</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![La vérification des autorisations dans l’assistant d’installation](https://filex.sh/shots/apps/apps-install-review-1440.ede02e8b845f.png)
+![La vérification des autorisations dans l’assistant d’installation](https://filex.sh/shots/apps/apps-install-review-1440.155cab72f272.png)
 
 <sub>Installation d’une application - chaque autorisation qu’elle demande, en termes simples, avant que rien ne s’exécute</sub>
 
@@ -985,7 +985,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Le détail d’une application installée](https://filex.sh/shots/apps/apps-detail-1440.a774b7cc60dd.png)
+![Le détail d’une application installée](https://filex.sh/shots/apps/apps-detail-1440.ed4181329b8f.png)
 
 <sub>Une application installée - d’où elle vient, son empreinte, et chaque autorisation qu’elle détient, en termes simples (ses paramètres et ses actions suivent, plus bas dans la page)</sub>
 
@@ -1001,7 +1001,7 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![La vérification à l’installation d’une application dotée de sa propre interface](https://filex.sh/shots/apps/app-interface-review-1440.970f87ce958a.png)
+![La vérification à l’installation d’une application dotée de sa propre interface](https://filex.sh/shots/apps/app-interface-review-1440.43aa7939f4f9.png)
 
 <sub>Une application qui apporte sa propre interface - la vérification montre l’empreinte du paquet, chaque adresse hors du paquet (une adresse en direct est une autorisation, en jaune) et ce qu’un navigateur ne peut pas promettre</sub>
 
@@ -1033,14 +1033,14 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.f0f81d66c181.png)
+![La liste Applications, un pack de langue parmi les applications](https://filex.sh/shots/langpack/apps-list-1440.e18ad699f54e.png)
 
 <sub>Toutes les applications de l’instance, et parmi elles un **pack de langue** - un manifeste qui n’exécute rien, qui dit quelle part de ce filex il traduit et dont la langue s’en va avec lui</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Extensions → Applications par défaut](https://filex.sh/shots/defaultapps/default-apps-1440.e2d12479bc23.png)
+![Extensions → Applications par défaut](https://filex.sh/shots/defaultapps/default-apps-1440.5d7786efdb42.png)
 
 <sub>Applications par défaut - chaque type de fichier pris en charge par autre chose que filex : qui l’ouvre et qui génère sa miniature, dans l’ordre que vous définissez ([Applications par défaut](docs/APP-PLUGINS.md#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail))</sub>
 
@@ -1056,7 +1056,7 @@ partage ordinaire.
 </td>
 <td width="50%" valign="top">
 
-![La vérification à l’installation ouverte depuis le lien d’une boutique](https://filex.sh/shots/store/store-review-1440.711d77a0ed6c.png)
+![La vérification à l’installation ouverte depuis le lien d’une boutique](https://filex.sh/shots/store/store-review-1440.b66c7b1b239e.png)
 
 <sub>Installation depuis une boutique - la même vérification, marquée **De la boutique**, la clé de licence de l’application payante montrée par ses premiers caractères ([Installing from a store](docs/APP-PLUGINS.md#installing-from-a-store))</sub>
 
@@ -1065,14 +1065,14 @@ partage ordinaire.
 <tr>
 <td width="50%" valign="top">
 
-![Le premier lien d’une boutique : lui faire confiance ?](https://filex.sh/shots/store/store-trust-1440.ab4b9e896eff.png)
+![Le premier lien d’une boutique : lui faire confiance ?](https://filex.sh/shots/store/store-trust-1440.abafa28aa1a9.png)
 
 <sub>Le premier lien d’une boutique - son adresse et les empreintes de ses clés, à comparer avant de lui faire confiance ([Boutiques de confiance](docs/APP-PLUGINS.md#trusted-stores))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Une application payante retenue, le bandeau sur une page d’administration](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
+![Une application payante retenue, le bandeau sur une page d’administration](https://filex.sh/shots/store/store-license-held-1440.0f83314ff8a9.png)
 
 <sub>Une licence révoquée par la boutique - l’application retenue, *Sans licence*, rien de supprimé, et un bandeau sur chaque page d’administration ([Applications payantes](docs/APP-PLUGINS.md#paid-apps))</sub>
 
@@ -1088,7 +1088,7 @@ partage ordinaire.
 </td>
 <td width="50%" valign="top">
 
-![La boîte de dialogue de partage après Obtenir un lien court : l’adresse courte en tête, le lien complet à une copie de là](https://filex.sh/shots/shortlinks/share-short-dark-1440.677b087da655.png)
+![La boîte de dialogue de partage après Obtenir un lien court : l’adresse courte en tête, le lien complet à une copie de là](https://filex.sh/shots/shortlinks/share-short-dark-1440.716412516852.png)
 
 <sub>Liens courts - une application qui a le rôle de raccourcisseur de liens place **Obtenir un lien court** dans la boîte de dialogue de partage, les demandes de fichiers, Mes partages et les téléverseurs ([Liens courts](docs/APP-PLUGINS.md#short-links))</sub>
 

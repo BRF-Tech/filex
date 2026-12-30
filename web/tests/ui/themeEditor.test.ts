@@ -416,7 +416,7 @@ describe('every string on this screen exists in both catalogues', () => {
     // the person the screen is for.
     const trText = JSON.stringify(tr.appearance);
     expect(trText).toMatch(/[ışğüöçİŞĞÜÖÇ]/);
-    expect(tr.appearance.title).toBe('Görünüm');
+    expect(tr.appearance.title).toBe('Temalar');
     expect(tr.appearance.css.title).toBe('Özel CSS');
     expect(tr.appearance.import).toBe('İçe aktar');
     for (const ascii of ['Gorunum', 'Ozel', 'Icе aktar', 'Kurulum temalari', 'Yukseltilmis']) {

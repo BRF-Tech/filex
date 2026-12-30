@@ -8,7 +8,7 @@
 //   login-captcha-dark-1440.png    the sign-in card, dark, with Cloudflare
 //                                  Turnstile's widget solved between "Stay
 //                                  signed in" and the button
-//   bot-protection-dark-1440.png   Admin → Settings → Security & data → Bot
+//   bot-protection-dark-1440.png   Admin → Bot
 //                                  protection, dark: the status, the provider
 //                                  strip, the two keys (the secret written,
 //                                  never shown), where each value came from,

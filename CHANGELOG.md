@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.76.1] - 2026-12-30
+
+### Changed
+
+- **The admin panel's menu is down the side of the page, in eight groups you can guess.**
+  Files, Storage, People, Security, Apps and connections, Look and messages, System,
+  Activity and health: one is open at a time, *Open files* and the search are at the head,
+  and the menu keeps its place while you go from page to page. A phone gets the same menu in
+  a drawer. No address changed. Thirteen pages have a plainer name, for example *Sign-in methods* for
+  Identity providers and *Office and previews* for External services; the search finds them by the
+  old name too and says so
+  ([the list](docs/ADMIN-PANEL.md#the-menu), [#215](https://github.com/BRF-Tech/filex/issues/215)).
+- **`filex mount` asks a slow storage half as often.** Each time a file is opened
+  or saved, and every 30 seconds while it stays open, the mount asks the server which version of the
+  file it has. On S3 the server fetched the last byte of the file for that and threw it away.
+  It now answers from the file's metadata alone: one storage request and not two. This
+  needs the server and the `filex` program at this version; with an older one on
+  either side everything works as before
+  ([#216](https://github.com/BRF-Tech/filex/issues/216)).
+
+### Fixed
+
+- **A delete without a path can no longer empty the folder an API key is limited
+  to.** For a key with a `root:` folder an empty path means that folder, also in a
+  delete or a move. The folder itself is now refused with `400`, by the agent API, the MCP
+  tools, the file manager's API and its queue; what is in it is deleted and moved as before.
+- **`filex vault mount` tells you on the desktop when a save did not reach the
+  vault.** Behind GNOME's file manager a program is told that the save went well
+  whatever the server says, and only the terminal knew better. A notification now says
+  that the server refused it, and where the encrypted copy is when the vault never
+  got it.
+
 ## [0.76.0] - 2026-12-30
 
 ### Upgrade notes
@@ -3406,7 +3438,7 @@ default, is not affected.
   every row of `GET`) and on the admin MCP tools, `external_services.<service>.internal_url`
   in the config file, `onlyoffice.internalUrl` and `drawio.internalUrl` in the
   Helm chart, and the two variables in the compose files.
-  [CONFIGURATION.md → External services](docs/CONFIGURATION.md#external-services).
+  [CONFIGURATION.md → External services](docs/CONFIGURATION.md#office-and-previews).
 
 ### Changed
 
@@ -3749,7 +3781,7 @@ default, is not affected.
   Document Server names on its browser-facing address is downloaded from the
   internal one; any other address is still refused. Unset, nothing changes. A
   server check that fails after a redirect now says where the redirect went.
-  [CONFIGURATION.md → External services](docs/CONFIGURATION.md#external-services),
+  [CONFIGURATION.md → External services](docs/CONFIGURATION.md#office-and-previews),
   [ONLYOFFICE.md → When filex needs a different address for the Document Server](docs/ONLYOFFICE.md#when-filex-needs-a-different-address-for-the-document-server).
 
 ## [0.62.0] - 2026-11-27
@@ -12382,7 +12414,7 @@ caller.
   sealed with `FILEX_SECRET_KEY` and never sent back; every change is one
   audit row naming the provider, the switch and the fields that changed -
   never a value. Instance-wide: supertenant administrators only. See
-  [docs/SSO.md](docs/SSO.md#managing-providers-on-the-identity-providers-page).
+  [docs/SSO.md](docs/SSO.md#managing-providers-on-the-sign-in-methods-page).
 
 - **Personal and team tags.** A tag is now either **personal** - yours alone,
   like a star - or **team** - shared with everyone in your tenant who can see

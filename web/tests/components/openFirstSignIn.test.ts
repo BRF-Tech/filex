@@ -267,7 +267,7 @@ describe('where the notice is drawn (#381)', () => {
 
   // Break: leave OpenFirstSignInNotice out of AuthProviders.vue, or drop
   // `open_storages` from AuthProvidersApi.overview.
-  it('the Identity providers page, from open_storages', async () => {
+  it('the Sign-in methods page, from open_storages', async () => {
     fx.providersBody = { providers: [LOCAL_ROW], open_storages: [{ id: 7, name: 'arsiv', providers: [OIDC] }] };
     const w = await mountPage(AuthProviders, '/auth-providers', 'tr');
     expect(notice(w).exists()).toBe(true);
@@ -275,7 +275,7 @@ describe('where the notice is drawn (#381)', () => {
     expect(w.find('[data-testid="open-first-sign-in-link-7"]').text()).toBe('arsiv erişimi');
   });
 
-  it('the Identity providers page draws nothing when nothing is open', async () => {
+  it('the Sign-in methods page draws nothing when nothing is open', async () => {
     fx.providersBody = { providers: [LOCAL_ROW], open_storages: [] };
     const w = await mountPage(AuthProviders, '/auth-providers');
     expect(notice(w).exists()).toBe(false);

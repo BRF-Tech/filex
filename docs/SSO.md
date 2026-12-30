@@ -44,7 +44,7 @@ After the callback, filex uses its own session - the IdP is only involved at log
 ## Which account an SSO sign-in opens
 
 Since v0.50.0 these rules decide it, for every OIDC provider: the environment's,
-the ones on **Admin → Identity providers**, a tenant's own and a tenant's OIDC
+the ones on **Admin → Sign-in methods**, a tenant's own and a tenant's OIDC
 on its row. Before 0.50 an OIDC sign-in found its account by the email
 address alone, on a multi-tenant install across **every** tenant when the
 provider was not a tenant's row OIDC, never read `email_verified`, and never
@@ -98,7 +98,7 @@ Many providers never send `email_verified` (Microsoft Entra ID among them), and
 some send `false` for addresses an administrator typed in (accounts imported
 from a directory into Keycloak). For such a provider, switch on **Trust this
 provider's email addresses** - `trust_email` on the provider's card (Admin →
-Identity providers, Admin → My tenant), `oidc_trust_email` on a tenant's own
+Sign-in methods, Admin → My tenant), `oidc_trust_email` on a tenant's own
 OIDC on its row (Admin → Tenants), `FILEX_OIDC_TRUST_EMAIL` for the
 environment's OIDC. Every address the provider sends then counts as verified.
 
@@ -460,7 +460,7 @@ first boot - see
   ([GROUPS.md](GROUPS.md#members-and-sso-links)), and a custom starting role once.
 - What a **new** account starts with besides - groups, a storage or a folder,
   a folder of its own, a storage quota, and the role when no SSO group names
-  one - is **Admin → Settings → General → New accounts**, one setting for
+  one - is **Admin → General → New accounts**, one setting for
   every provider
   ([RBAC.md → What a new account starts with](RBAC.md#what-a-new-account-starts-with)).
   The own folder is named after the account's uid, never after the
@@ -498,11 +498,11 @@ in: folder names, sizes, previews, and editor access for a `user`.
   The same holds for LDAP and the reverse-proxy header; the operating-system
   providers (Windows, PAM) open no account unless `auto_create` is turned on.
 - **Giving newcomers somewhere to start.** A newcomer with no grant sees an
-  empty page that says the account has no storage yet. **Admin → Settings → General →
+  empty page that says the account has no storage yet. **Admin → General →
   New accounts** gives every account a provider opens a role, groups to join,
   a storage or a folder at a level, a folder of its own and a storage quota
   ([QUOTAS.md](QUOTAS.md#the-quota-a-new-account-starts-with)); a role the
-  person's SSO groups name still wins over its role. **Admin → Identity providers** says what a new
+  person's SSO groups name still wins over its role. **Admin → Sign-in methods** says what a new
   account starts with, and warns when that is no storage at all
   ([RBAC.md → What a new account starts with](RBAC.md#what-a-new-account-starts-with)).
 
@@ -548,7 +548,7 @@ request host exactly like sign-in, and each tenant's client needs its own
 post-logout redirect URIs.
 
 The IdP is the one filex runs **now**: an OIDC provider configured or changed
-on the [Identity providers page](#managing-providers-on-the-identity-providers-page)
+on the [Sign-in methods page](#managing-providers-on-the-sign-in-methods-page)
 takes effect without a restart for sign-out exactly as for sign-in. A session
 signed in through a provider that has since been replaced keeps the old
 issuer's id_token, which is not handed to the new one - that session signs out
@@ -589,7 +589,7 @@ strips cookies from redirects) is not part of the contract: the browser ends at
 
 **Only addresses you trust.** `return_to` is honoured only when its origin is on
 the **trusted return addresses** (`FILEX_AUTH_RETURN_ORIGINS`, *Admin →
-Identity providers*):
+Sign-in methods*):
 
 - exact origins, compared parsed - scheme, host and port - so
   `https://portal.example.com.evil.net` is not `https://portal.example.com`;
@@ -670,7 +670,7 @@ affected.
 | `FILEX_OIDC_EXTRA_SCOPES` | no | Scopes to ask for besides `openid profile email`, space- or comma-separated, e.g. `groups`. Each is asked for once. YAML: `auth.oidc.extra_scopes`. See [Groups behind an extra scope](#groups-behind-an-extra-scope). |
 | `FILEX_OIDC_AUTO_CREATE` | no | `false` opens no account at a person's first sign-in: only people who already have one get in. Default `true`. See [the first sign-in rule](LDAP.md#the-first-sign-in-rule-who-gets-an-account). |
 | `FILEX_OIDC_ALLOWED_GROUPS` | no | Comma list of groups (from the `FILEX_OIDC_ROLE_CLAIM` claim): only their members get an account on the first sign-in. Needs the role claim set. |
-| `FILEX_AUTH_RETURN_ORIGINS` | no | The trusted return addresses: origins outside filex a sign-in may send the browser back to (an SSO start's `return_to`; an app connected with **Allow**), separated by commas or spaces, e.g. `https://portal.example.com`. https only, http for `localhost`/`127.0.0.1`. Empty: no `return_to` is honoured and no app connects. A seed: it writes the list on *Admin → Identity providers* at the first start only, and an edit of the variable after that changes nothing. Change the list on that page (it applies at once), or run `filex settings reseed auth.return_origins` and restart. YAML: `auth.return_origins`. See [Coming back to another app after SSO](#coming-back-to-another-app-after-sso). |
+| `FILEX_AUTH_RETURN_ORIGINS` | no | The trusted return addresses: origins outside filex a sign-in may send the browser back to (an SSO start's `return_to`; an app connected with **Allow**), separated by commas or spaces, e.g. `https://portal.example.com`. https only, http for `localhost`/`127.0.0.1`. Empty: no `return_to` is honoured and no app connects. A seed: it writes the list on *Admin → Sign-in methods* at the first start only, and an edit of the variable after that changes nothing. Change the list on that page (it applies at once), or run `filex settings reseed auth.return_origins` and restart. YAML: `auth.return_origins`. See [Coming back to another app after SSO](#coming-back-to-another-app-after-sso). |
 | `FILEX_OIDC_TRUST_EMAIL` | no | `true` takes every address the provider sends as verified, `email_verified` or not. Unset: the answer the upgrade to 0.50 took once (on when the database had accounts that came through SSO), off on a fresh install. See [Trust this provider's email addresses](#trust-this-providers-email-addresses). |
 
 The legacy `FILEX_AUTH_OIDC_*` prefix is also accepted for all OIDC keys.
@@ -697,7 +697,7 @@ FILEX_OIDC_ADMIN_GROUP=filex-admins
 The value is space- or comma-separated (`groups offline_access` and
 `groups,offline_access` are the same), `openid`, `profile` and `email` are
 always asked for and need not be named, and a scope named twice is asked for
-once. A provider added on the [Identity providers page](#managing-providers-on-the-identity-providers-page)
+once. A provider added on the [Sign-in methods page](#managing-providers-on-the-sign-in-methods-page)
 has the same list in its **Scopes** box, read the same way. Before 0.60.2 the
 provider the environment defines could not ask for anything beyond `openid
 profile email`.
@@ -910,7 +910,7 @@ was read only at account creation; set the role in **Admin → Users** there.
 ## Other auth drivers
 
 filex ships more than OIDC. Each is enabled by adding it to `FILEX_AUTH_DRIVERS`
-or on **Admin → Identity providers** - except `local`, which is the
+or on **Admin → Sign-in methods** - except `local`, which is the
 environment's alone, and the operating-system providers `windows` and `pam`,
 which are the page's alone (an entry for one in `FILEX_AUTH_DRIVERS` is refused
 at start with a warning, see [OS-LOGIN.md](OS-LOGIN.md)):
@@ -933,12 +933,14 @@ Drivers can be combined. For the ones that read a password - `local`, `ldap`,
 and `admin@local` stays answerable while the directory is unreachable.
 
 OIDC, LDAP, the proxy header and the operating-system providers (`windows`, `pam`)
-can also be configured on **Admin → Identity providers**, without a restart - see the
+can also be configured on **Admin → Sign-in methods**, without a restart - see the
 next section.
 
-## Managing providers on the Identity providers page
+<a id="managing-providers-on-the-identity-providers-page"></a>
 
-Since v0.43.0 the **Identity providers** page really manages sign-in. (Before
+## Managing providers on the Sign-in methods page
+
+Since v0.43.0 the **Sign-in methods** page really manages sign-in. (Before
 it, the page saved settings no server ever read: sign-in came from the
 environment alone, and the page's "restart the server" changed nothing.)
 
@@ -948,7 +950,7 @@ What the page does:
   **Reverse-proxy header**, **Windows** and **Linux (PAM)** - each with a dot
   that is green while one of its providers runs; the tab is kept in the
   address (`?tab=oidc`). API keys are not here: they are always accepted, and
-  issued on the **API / MCP** page. **Add a provider** makes another of a
+  issued on the **API keys and MCP** page. **Add a provider** makes another of a
   kind (a second directory, an SSO for some tenants only), switched off, and
   opens its page.
 - **Each provider is a card** saying whether it runs and what it reaches -

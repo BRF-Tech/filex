@@ -8,7 +8,7 @@
  *      left on is not opened by a brand-new SSO account, one made with it
  *      turned off is - the form says so before it is made;
  *   2. the storage left open is warned about ("Open to every new account") on
- *      the storage list, the storage page and the Identity providers page;
+ *      the storage list, the storage page and the Sign-in methods page;
  *      the warning's link lands on the storage's Access section, and the
  *      warning goes once the storage's access control is on.
  *
@@ -140,7 +140,7 @@ test('the storage left open is warned about, and the warning goes with access co
   await expect(admin.getByTestId(`open-first-sign-in-link-${openID}`)).toBeVisible();
   await expect(admin.getByTestId(`open-first-sign-in-link-${newID}`)).toHaveCount(0);
 
-  // The Identity providers page says it too.
+  // The Sign-in methods page says it too.
   await admin.goto('/admin/auth-providers');
   await expect(admin.getByTestId('open-first-sign-in')).toBeVisible();
   await expect(admin.getByTestId(`open-first-sign-in-link-${openID}`)).toBeVisible();
@@ -150,11 +150,11 @@ test('the storage left open is warned about, and the warning goes with access co
   await admin.waitForURL(new RegExp(`/admin/storages/${openID}#storage-access$`));
   await expect(admin.locator('#storage-access')).toBeInViewport({ timeout: 10_000 });
   // One warning, the storage page's own: the link was clicked right after a
-  // page load, and the Identity providers page's notice can stay in the page
+  // page load, and the Sign-in methods page's notice can stay in the page
   // a moment longer than the route change (Chromium, 0.63.0's targeted run:
   // a strict mode violation, two notices, the next look had one).
   const here = admin.getByTestId('open-first-sign-in');
-  await expect(here, 'the Identity providers page has gone').toHaveCount(1);
+  await expect(here, 'the Sign-in methods page has gone').toHaveCount(1);
   await expect(here, 'the storage page warns about this storage').toBeVisible();
   await expect(here).toContainText('This storage is open to every account');
 

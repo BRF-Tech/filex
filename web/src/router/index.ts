@@ -357,7 +357,8 @@ const routes: RouteRecordRaw[] = [
     // are redirected to the chrome-less /explore by the guard below. Enforcement
     // is backend-side (every /api/admin/* route checks the role); this is the
     // cosmetic navigation gate so non-admins never see the panel shell.
-    meta: { requiresAdmin: true },
+    // `shell`: App.vue keeps ONE layout mounted across every page naming it.
+    meta: { requiresAdmin: true, shell: 'admin' },
     children: [
       {
         path: 'dashboard',

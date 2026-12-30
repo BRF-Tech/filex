@@ -73,11 +73,11 @@ WebDAV, FTP, SMB - are added from the admin UI (see [STORAGE.md](STORAGE.md)).
 > that's your `https://…` domain - it's baked into share links, the links in
 > emails, the OIDC redirect, and the callbacks of an ONLYOFFICE Document
 > Server, if you connect one. Left out, set it after the first sign-in under
-> *Admin → Settings → General → Public address*
+> *Admin → General → Public address*
 > ([Public URL](CONFIGURATION.md#public-url)).
 
 **Office documents.** To edit Word, Excel and PowerPoint files, install the
-**Office editor app** once you are signed in (*Admin → Plugins → Apps*, or
+**Office editor app** once you are signed in (*Admin → Apps and plugins → Apps*, or
 from the [filex Apps](https://apps.filex.sh) store): it edits them in the
 browser, alone or together, and needs no other container; from its 0.4.0 it
 also brings the office engine filex runs on the server for office thumbnails
@@ -143,7 +143,7 @@ Add** an S3 storage:
 What it is, and how to move off the MinIO an older stack bundled:
 [STORAGE.md → A local S3 server](STORAGE.md#a-local-s3-server).
 
-**5. Office documents.** Install the **Office editor app** (*Admin → Plugins
+**5. Office documents.** Install the **Office editor app** (*Admin → Apps and plugins
 → Apps*, or the [filex Apps](https://apps.filex.sh) store): Word, Excel and
 PowerPoint files then open in it, in the browser, with no Document Server
 ([ONLYOFFICE.md → The Office editor app](ONLYOFFICE.md#the-office-editor-app)).
@@ -269,7 +269,7 @@ and set `antivirus.address` instead.
 bundled ClamAV fills in are
 [seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting), read at the
 first start only: the switch, the mode and the address then live on
-**Settings → Protection**, and an administrator's change there is not undone
+**Admin → Data protection**, and an administrator's change there is not undone
 by the next `helm upgrade`. A seed fills only a setting with no stored value:
 on an install whose Protection page was never saved, turning `clamav.enabled`
 on is enough. Where a mode or an address is stored (saved on the page, or
@@ -309,7 +309,7 @@ toggles: `postgresql.enabled`, `redis.enabled`, `onlyoffice.enabled`,
 `trustedProxies` sets `FILEX_TRUSTED_PROXIES`, the proxies whose
 `X-Forwarded-For` filex believes - a
 [seed](CONFIGURATION.md#variables-that-seed-a-stored-setting) since 0.57:
-written into the **Sign-in security** list at the first start, so a later
+written into the **Sign-in limits** list at the first start, so a later
 `helm upgrade` that changes it needs the page or `kubectl exec <pod> --
 filex settings reseed login.trusted_proxies`. Empty, it is `auto`: in a pod, the pod's own
 interface subnet - a node's `/24` with flannel, the pod alone (`/32`) with
@@ -317,7 +317,7 @@ Calico or Cilium - so an ingress controller on **another node** is not trusted
 and every visitor would resolve to its address. List your cluster's pod
 network, keeping `auto`: `--set trustedProxies="auto, 10.244.0.0/16"` (or the
 ingress controller's range); a CDN in front of the ingress is listed too. The
-**Sign-in security** page names a peer that sends forwarded addresses without
+**Sign-in limits** page names a peer that sends forwarded addresses without
 being trusted ([CONFIGURATION.md → Trusted proxies](CONFIGURATION.md#trusted-proxies)).
 
 To serve filex under a path of the host instead of its root
@@ -453,7 +453,7 @@ the same [first run](#first-run).
 **Set the public address on the panel.** Where the package leaves the
 address people open filex at to its default (the CasaOS / ZimaOS package ships
 `http://localhost:5212`), a banner says it is not set after the first
-sign-in: follow its *Set it now* link (*Admin → Settings → General → Public
+sign-in: follow its *Set it now* link (*Admin → General → Public
 address*) and accept the suggested address - the one you opened the page at -
 or type the one your proxy or tunnel serves. Until it is set, links in the
 share dialog use the address you are signed in at, but every link filex sends
@@ -543,7 +543,7 @@ Office documents are not a program here: they are edited in the Office editor
 app, and their previews and the apps' office conversions (the Convert app's
 Word/Excel/PowerPoint/OpenDocument targets) come from an office engine - the
 one the Office editor app brings (0.4.0), run on the server, or an ONLYOFFICE
-Document Server you connect under **External services**
+Document Server you connect under **Office and previews**
 ([ONLYOFFICE.md](ONLYOFFICE.md#the-office-engine-without-a-document-server)). filex runs no LibreOffice, even one
 installed on this machine.
 
@@ -551,7 +551,7 @@ installed on this machine.
 24.04's `libheif1` only *suggests* it, so `apt install imagemagick` alone
 leaves ImageMagick listing HEIC and decoding none. filex checks at start by
 decoding a sample: **About** then shows **HEIC photos: Not found** and the
-photos are listed under **Admin → Tools → Thumbnail repair** with the package
+photos are listed under **Admin → Maintenance tools → Thumbnail repair** with the package
 to install. Restart filex after installing any of these. See
 [thumbnails.md](thumbnails.md#generators--required-tools).
 
@@ -1077,7 +1077,7 @@ the storage under **Admin → Storages**
 says which values count).
 
 **Set the public address** if you did not give `FILEX_PUBLIC_URL`: the banner
-on every admin page links to *Admin → Settings → General → Public address*,
+on every admin page links to *Admin → General → Public address*,
 which suggests the address you are signed in at; one click saves it
 ([Public URL](CONFIGURATION.md#public-url)).
 
@@ -1093,7 +1093,7 @@ allow-list before you need it
 open them at a first sign-in, or let people sign up on the sign-in page
 (off by default; with an administrator's approval and an email confirmation by
 default). A new storage is closed to everybody but the administrators, so
-choose on **Admin → Settings → General → New accounts** what an account filex
+choose on **Admin → General → New accounts** what an account filex
 opens by itself starts with - a group, a storage or a folder - or a newcomer
 sees an empty page ([RBAC.md → What a new account starts
 with](RBAC.md#what-a-new-account-starts-with)). The same card holds the storage
@@ -1110,13 +1110,13 @@ WebSocket at `/api/ws`, `/healthz`.
 Forward `/` to `filex:5212` and:
 
 - set `FILEX_PUBLIC_URL` to the external `https://…` URL (or set it on the
-  panel: *Admin → Settings → General → Public address*),
+  panel: *Admin → General → Public address*),
 - pass the real client IP (`X-Real-IP` / `X-Forwarded-For`) - used for audit,
   file-drop rate limiting and the sign-in attempt limit, and believed only from
   a trusted proxy (`FILEX_TRUSTED_PROXIES`; by default `auto`: this machine
   and, in a container, the other containers on its network - list a proxy on
   the host in front of the container, on another machine, or a CDN in front of
-  your proxy; since 0.57 the variable seeds the **Sign-in security** list at
+  your proxy; since 0.57 the variable seeds the **Sign-in limits** list at
   the first start, and that list wins after it -
   [Trusted proxies](CONFIGURATION.md#trusted-proxies)),
 - allow large bodies (e.g. `5G`) and long timeouts for uploads,

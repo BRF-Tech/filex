@@ -1,4 +1,4 @@
-// Admin → Maintenance & records → Rewind (docs/ADMIN-PANEL.md → Rewind):
+// Admin → Rewind (docs/ADMIN-PANEL.md → Rewind):
 //
 //   node e2e/shots/rewind.mjs     (from the repo root; `pnpm shots` runs it)
 //

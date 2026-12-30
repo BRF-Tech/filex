@@ -148,8 +148,9 @@ a `.fxe`'s new password) are exported too
 as are the draft helpers
 ([API.md → Composables](https://github.com/BRF-Tech/filex/blob/main/docs/API.md#composables-advanced))
 and `markdownToSafeHtml`, the sanitised Markdown the explorer's preview draws
-(nothing in it runs). Since 0.51 the admin panel's mega menu is exported as
-`MegaMenu` with its helpers (`pruneMegaMenu`, `entryIsCurrent`, the
+(nothing in it runs). Two navigation menus are exported: `SideMenu`, the admin
+panel's (groups down the side of a page, one open at a time, 0.76.1), and
+`MegaMenu` (a bar with wide panels), both over the same helpers (`pruneMegaMenu`, `entryIsCurrent`, the
 `MegaMenuEntry` types): the host passes the entries it lets the reader open
 and does the navigating itself
 ([ADMIN-PANEL.md](https://github.com/BRF-Tech/filex/blob/main/docs/ADMIN-PANEL.md)).
@@ -328,7 +329,7 @@ holds the person's own session, **Connect a phone** with a QR code
 `CodeEditor` is the box of source code filex edits in - its Monaco editor
 (with `monacoEditorOptions`, the options it starts Monaco with), a line the
 caller names marked as refused, and a plain text box in a build without
-Monaco; the template editor (**Settings → Templates**) is drawn with it. When
+Monaco; the template editor (**Admin → Page and email templates**) is drawn with it. When
 an app holds the link-shortener role, `shortLinkTokenOf(address)` reads a
 filex link's token (`/s/<token>`, `/d/<token>`) out of its address and
 `shortDisplayLink(address)` shows an address the way a person reads it - its

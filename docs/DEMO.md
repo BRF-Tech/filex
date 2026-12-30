@@ -26,7 +26,7 @@ The reference deployment is <https://demo.filex.sh>.
 | Own account's password / email / TOTP | allowed | **refused, 403** - the account is shared |
 | Sign-in attempt limits | apply | apply - except the per-**account** lock on the shared demo account, which is counted per **address** only (below) |
 | [Bot protection](BOT-PROTECTION.md) | `login` | the one-click sign-in with the demo account is its own form, `demo_login`, on or off by itself |
-| Audit log, dashboard activity, Sign-in security | show addresses | every visitor's address - and the operator's allow-list and trusted proxies - reads `hidden on the demo` ([below](#what-the-demo-publishes)) |
+| Audit log, dashboard activity, Sign-in limits | show addresses | every visitor's address - and the operator's allow-list and trusted proxies - reads `hidden on the demo` ([below](#what-the-demo-publishes)) |
 | Auth-provider config read-back | full | values that carry a credential are masked |
 
 **Nobody can lock the demo account for everybody.** Its password is printed on
@@ -48,7 +48,7 @@ account - administrators included - is limited as on any install
 
 Unlocking (`POST /api/admin/login-security/unlock`) and changing the limits are
 admin writes, so the demo refuses them like the rest. Set the `login.*` settings
-the demo should run with on the **Sign-in security** page with demo mode off,
+the demo should run with on the **Sign-in limits** page with demo mode off,
 before turning it on. They are stored in the database, so take the golden copy
 (below) after that.
 
@@ -145,7 +145,7 @@ the server connect somewhere a stranger chose.
     `login.unlocked`, whose target is the address), the target's name, and any
     address inside a row's metadata (an unlock's `subject`, a name typed as an
     address);
-  - the **Sign-in security** page: its trail
+  - the **Sign-in limits** page: its trail
     (`GET /api/admin/login-security/attempts`) and its list of locks
     (`/locks`: an address lock's `subject`, every counter's `last_ip`). Each
     lock row keeps an `id` of its own, so two masked addresses are still two
@@ -162,7 +162,7 @@ the server connect somewhere a stranger chose.
   (`acme/demo`).
 - **Not the operator's sign-in settings addresses.** The allow-list (an
   address on it is exempt from the per-address limit) and the trusted proxies
-  read `hidden on the demo` on the Sign-in security page, in
+  read `hidden on the demo` on the Sign-in limits page, in
   `/api/admin/settings` and in the audit rows of a settings change; the class
   words (`loopback`, `private`, `link-local`) stay. `your_ip` - the reader's own
   address - is shown.

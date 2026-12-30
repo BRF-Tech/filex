@@ -170,7 +170,7 @@ test.describe('Thumbnails follow their files', () => {
     await expect(peek).toHaveCount(0);
   });
 
-  test('Tools → Thumbnail repair repairs a storage and says what it did', async ({ page }) => {
+  test('Maintenance tools → Thumbnail repair repairs a storage and says what it did', async ({ page }) => {
     await loginAs(page);
     await page.goto('/admin/tools?tab=thumbnails');
     await pickOption(page.getByTestId('thumb-repair-storage'), NAME);

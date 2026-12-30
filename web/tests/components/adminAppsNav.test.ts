@@ -211,12 +211,10 @@ function signIn(role: 'admin' | 'user', plugins = true) {
   caps.data = { ...caps.data, app_plugins: { enabled: plugins } };
 }
 
-/* The admin menu (0.51, GitHub #82: core's MegaMenu in lib/adminNav's
-   grouping), drawn as the phone drawer's list: every section open, so a row
-   is in the document without a click. */
+/* The admin menu (GitHub #215: core's SideMenu in lib/adminNav's grouping). A
+   closed group's rows are in the document, only not shown. */
 async function menu(locale: 'en' | 'tr' = 'en') {
   const w = mount(AdminNav, {
-    props: { mode: 'list' },
     global: { plugins: [await router(), i18n(locale)] },
   });
   await flushPromises();
@@ -244,7 +242,7 @@ describe('admin menu — Apps', () => {
     const w = await menu();
     expect(w.find('[data-testid="nav-group-apps"]').exists()).toBe(false);
     // …and no heading is left floating over the absent rows.
-    expect(w.text()).not.toContain('Apps');
+    expect(w.find('.fx-side__heading').exists()).toBe(false);
   });
 
   it('makes no plugin call at all while the host cannot run plugins', async () => {
@@ -267,7 +265,7 @@ describe('admin menu — Apps', () => {
     expect(rows[1].attributes('href')).toBe('/admin/apps/convert/home/queue');
     // The manifest's icon name is drawn from the core icon library, never
     // from markup a plugin supplied.
-    expect(rows[0].find('.fx-mega__glyph svg').exists()).toBe(true);
+    expect(rows[0].find('.fx-side__glyph svg').exists()).toBe(true);
   });
 
   // ⚠ Every app row shares ONE route name and differs only in its params, so
@@ -276,8 +274,7 @@ describe('admin menu — Apps', () => {
   it('marks only the app you are standing in', async () => {
     signIn('admin');
     const w = mount(AdminNav, {
-      props: { mode: 'list' },
-      global: { plugins: [await router('/apps/sign/home/envelopes'), i18n()] },
+        global: { plugins: [await router('/apps/sign/home/envelopes'), i18n()] },
     });
     await flushPromises();
     const rows = w.find('[data-testid="nav-group-apps"]').findAll('a');

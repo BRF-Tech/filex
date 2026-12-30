@@ -12,30 +12,29 @@ guide, linked from the table below.
 
 ## The menu
 
-The panel's navigation is a **mega menu** in the top bar. The **Dashboard**
-is a plain link at its start; every other page sits in one of four panels,
-each opened by its button and laid out in columns, with a short line under
-every page saying what it is for. Three panels hold what the instance HAS -
-its files, its people, its records - and one, **Settings**, holds every page
-that changes how it behaves. The bar reads Dashboard, Files & storage,
-People, Settings, Maintenance & records:
+The panel's navigation is a **menu down the side of the page**. At its head are
+**Open files**, which opens the file manager, and the [search](#search). Under
+them the **Dashboard** is a plain link, and every other page sits in one of
+eight groups. One group is open at a time: the one holding the page you are
+on, until you open another. The menu scrolls by itself and keeps its place
+while you go from page to page.
 
-| Panel | Section | Pages |
-|---|---|---|
-| **Files & storage** | Files | Files (the file manager), File history, Shares, Trash, Tagged files, Duplicates (its cards are the whole report's totals, `total_groups` / `total_copies` / `total_waste` from `GET /api/admin/duplicates`, beside the 100 largest groups), [Rules](RULES.md#for-administrators) (everybody's, and the ones waiting for approval), Search index (its stats and rebuild; it links to the search settings on General) - see [Sharing](SHARING.md), [Trash & versioning](TRASH-VERSIONING.md), [Search](SEARCH.md) |
-| | Apps | One row per installed app that has a screen of its own - see [Apps](APP-PLUGINS.md). The section is not shown when no app has one. |
-| | Storage | Storages, Storage space, Connections, Sync runs, Replica, Usage & cost - see [Storage](STORAGE.md), [Quotas](QUOTAS.md#what-fills-a-quota-and-the-open-uploads), [Protocols](PROTOCOLS.md), [Replication](REPLICATION.md), [Usage & cost](USAGE.md) |
-| **People** | People & access | Users, Groups, Roles, Folder access, Tenants - see [Roles & permissions](PERMISSIONS.md), [Groups](GROUPS.md), [RBAC & folder access](RBAC.md), [Multi-tenancy](MULTI-TENANCY.md) |
-| **Settings** | General | General (the [public address](#the-public-address), the server's defaults - default language, sync interval, unfinished uploads, file cache, thumbnail cache upkeep, the locks on documents being edited - the thumbnail settings, the search settings, New accounts (sign-up on the sign-in page and what every new account starts with: a role, groups, access, a folder of its own and a storage quota, for every new account and per role, [RBAC.md](RBAC.md#what-a-new-account-starts-with), [QUOTAS.md](QUOTAS.md#the-quota-a-new-account-starts-with)) and the mail server), Branding, Templates (every mail and public page), Appearance (themes, the default folder view, the stylesheet), Multi-tenant mode, My tenant - see [Configuration](CONFIGURATION.md), [Templates](TEMPLATES.md), [Thumbnails](thumbnails.md), [Multi-tenancy](MULTI-TENANCY.md), [Tenant self-service](TENANT-ADMIN.md) |
-| | Security & data | Identity providers, Sign-in security, Bot protection, Encryption, Protection - see [SSO](SSO.md), [LDAP](LDAP.md), [Bot protection](BOT-PROTECTION.md), [End-to-end encryption](E2E-ENCRYPTION.md), [Protection](PROTECTION.md) |
-| | File processing & integrations | Archives, Plugins (with Install requests, the trusted stores and who sees [the store screen](APP-PLUGINS.md#the-store-screen)), External services, Webhooks, Notifications (the history and the [notification digest](NOTIFICATIONS.md#the-digest)'s defaults), API / MCP, AI assistant, AI search - see [Archives](ARCHIVES.md), [Storage plugins](PLUGINS.md), [Apps](APP-PLUGINS.md), [OnlyOffice](ONLYOFFICE.md), [Notifications & webhooks](NOTIFICATIONS.md), [MCP](MCP.md), [AI assistant](AI-ASSISTANT.md), [AI search](AI-SEARCH.md) |
-| **Maintenance & records** | Maintenance & records | Queue, Tools, Audit log, [File activity](#file-activity), [Rewind](#rewind), [Diagnostics](CLI.md#filex-doctor---check-a-local-installation) (platform operators), Updates, About - see [Updates](UPDATES.md) |
+| Group | Pages |
+|---|---|
+| **Files** | Shares, Trash, File versions, [Rewind](#rewind), Tagged files, Duplicates (its cards are the whole report's totals, `total_groups` / `total_copies` / `total_waste` from `GET /api/admin/duplicates`, beside the 100 largest groups), [Rules](RULES.md#for-administrators) (everybody's, and the ones waiting for approval) - see [Sharing](SHARING.md), [Trash & versioning](TRASH-VERSIONING.md) |
+| **Storage** | Storages, Storage space, Storage scans, Replication, Search index (its stats and rebuild; it links to the search settings on General), Usage and cost - see [Storage](STORAGE.md), [Quotas](QUOTAS.md#what-fills-a-quota-and-the-open-uploads), [Replication](REPLICATION.md), [Search](SEARCH.md), [Usage and cost](USAGE.md) |
+| **People** | Users, Groups, Roles, Folder access, Tenants - see [Roles & permissions](PERMISSIONS.md), [Groups](GROUPS.md), [RBAC & folder access](RBAC.md), [Multi-tenancy](MULTI-TENANCY.md) |
+| **Security** | Sign-in methods, Sign-in limits, Bot protection, Encryption, Data protection - see [SSO](SSO.md), [LDAP](LDAP.md), [Bot protection](BOT-PROTECTION.md), [End-to-end encryption](E2E-ENCRYPTION.md), [Protection](PROTECTION.md) |
+| **Apps and connections** | Apps and plugins (with Install requests, the trusted stores and who sees [the store screen](APP-PLUGINS.md#the-store-screen)), Office and previews, AI assistant, AI search, API keys and MCP, Webhooks, Connections - see [Apps](APP-PLUGINS.md), [Storage plugins](PLUGINS.md), [OnlyOffice](ONLYOFFICE.md), [AI assistant](AI-ASSISTANT.md), [AI search](AI-SEARCH.md), [MCP](MCP.md), [Notifications & webhooks](NOTIFICATIONS.md), [Protocols](PROTOCOLS.md). Under them, headed *Apps*, one row per installed app that has a screen of its own; the heading is not shown when no app has one. |
+| **Look and messages** | Branding, Themes (themes, the default folder view, the stylesheet), Page and email templates (every mail and public page), Notifications (the history and the [notification digest](NOTIFICATIONS.md#the-digest)'s defaults) - see [Configuration](CONFIGURATION.md), [Templates](TEMPLATES.md) |
+| **System** | General (the [public address](#the-public-address), the server's defaults - default language, sync interval, unfinished uploads, file cache, thumbnail cache upkeep, the locks on documents being edited - the thumbnail settings, the search settings, New accounts (sign-up on the sign-in page and what every new account starts with: a role, groups, access, a folder of its own and a storage quota, for every new account and per role, [RBAC.md](RBAC.md#what-a-new-account-starts-with), [QUOTAS.md](QUOTAS.md#the-quota-a-new-account-starts-with)) and the mail server), Archives, Multi-tenant mode, My tenant, Updates, About - see [Configuration](CONFIGURATION.md), [Thumbnails](thumbnails.md), [Archives](ARCHIVES.md), [Tenant self-service](TENANT-ADMIN.md), [Updates](UPDATES.md) |
+| **Activity and health** | Audit log, [File activity](#file-activity), Background jobs, [Diagnostics](CLI.md#filex-doctor---check-a-local-installation) (platform operators), Maintenance tools |
 
-![The Settings panel open over Admin → Settings → General: three columns, a line under every page](https://filex.sh/shots/megamenu/settings-panel-1440.e2ff1c07905c.png)
+![Admin → Users with the menu beside it: Open files, the search, eight groups, People open](https://filex.sh/shots/adminmenu/people-1440.57a34d0a1f25.png)
 
-![The Settings panel in Turkish, in the dark theme](https://filex.sh/shots/megamenu/settings-dark-tr-1440.d5403b579a88.png)
+![The same menu in Turkish, in the dark theme, on Sign-in limits](https://filex.sh/shots/adminmenu/security-dark-tr-1440.97592e1d5f11.png)
 
-Every page is two clicks away: the panel's button, then the page. The
+Every page is two clicks away: its group, then the page. The
 page's own sub-pages (a storage's settings, a person's page, a file's
 versions) are reached from the page, as before.
 
@@ -43,17 +42,32 @@ versions) are reached from the page, as before.
 them. `/admin/users`, `/admin/login-security`, `/admin/plugins?tab=defaults`
 and every other link or bookmark from an earlier release opens the same page
 (the General page is `/admin/settings`). The other guides name a page as
-*Admin → Page* (for example *Admin → Sign-in security*, *Admin → Plugins*),
-or, for a page of the Settings panel, with the panel in front of it
-(*Admin → Settings → External services*); the page that was called Settings
-before 0.57 is always *Admin → Settings → General*. The table above has where
-each one sits.
+*Admin → Page* (for example *Admin → Sign-in limits*, *Admin → Apps and
+plugins*); the table above has the group each one sits in.
 
-Under the top bar, the trail names the section a page lives in, between the
-dashboard and the page: *Dashboard › People & access › Users*. The section is
-words, not a link - it is a heading in the menu, not a page. A step that says
-what the previous one says is said once: the General page's trail is
-*Dashboard › General*.
+**Some names did.** The menu of 0.76.0 and before was a bar with four wide
+panels, and several of its names said how a page is built rather than what it
+is for. The search finds a page by its old name too, and says so on the row:
+
+| Until 0.76.0 | Now |
+|---|---|
+| Identity providers | Sign-in methods |
+| Sign-in security | Sign-in limits |
+| Protection | Data protection |
+| Plugins | Apps and plugins |
+| External services | Office and previews |
+| API / MCP | API keys and MCP |
+| File history | File versions |
+| Sync runs | Storage scans |
+| Replica | Replication |
+| Appearance | Themes |
+| Templates | Page and email templates |
+| Queue | Background jobs |
+| Tools | Maintenance tools |
+
+Under the top bar, the trail names the group a page lives in, between the
+dashboard and the page: *Dashboard › People › Users*. The group is words, not a
+link - it is a heading in the menu, not a page.
 
 ## Who sees which page
 
@@ -68,7 +82,7 @@ the same rule the server applies to each page's API:
 
   | Permission | Pages |
   |---|---|
-  | `admin.monitor` | Dashboard, Sync runs, Usage & cost, Queue |
+  | `admin.monitor` | Dashboard, Storage scans, Usage and cost, Background jobs |
   | `admin.users` | Users, Groups |
   | `admin.grants` | Folder access |
   | `admin.shares` | Shares |
@@ -88,20 +102,23 @@ the same rule the server applies to each page's API:
   whose every call the server refuses them (`403 supertenant_only`) - on
   read and on write:
 
-  | Panel | Pages a tenant's administrator is not offered |
+  | Group | Pages a tenant's administrator is not offered |
   |---|---|
-  | Files & storage | Search index, Replica, Usage & cost |
-  | Settings | General, Appearance, Multi-tenant mode, Identity providers, Sign-in security, Bot protection, Protection, Archives, Plugins, External services, Webhooks, AI assistant |
-  | Maintenance & records | Queue, Diagnostics, Updates |
+  | Storage | Replication, Search index, Usage and cost |
+  | Security | Sign-in methods, Sign-in limits, Bot protection, Data protection |
+  | Apps and connections | Apps and plugins, Office and previews, AI assistant, AI search, Webhooks |
+  | Look and messages | Themes |
+  | System | General, Archives, Multi-tenant mode, Updates |
+  | Activity and health | Background jobs, Diagnostics |
 
-  What they are offered works on their tenant: Files, File history, Shares,
-  Trash, Tagged files, Duplicates, Rules, Storages, Storage space, Connections, Sync runs; Users,
-  Groups, Roles, Folder access; under Settings, Branding, Templates (their
-  tenant's own), My tenant (their
-  own sign-in, apps and domains), Encryption, API / MCP and Notifications - where
+  What they are offered works on their tenant: Files, File versions, Shares,
+  Trash, Tagged files, Duplicates, Rules, Rewind (their tenant's own storages), Storages, Storage space, Storage scans; Users,
+  Groups, Roles, Folder access; Encryption; API keys and MCP, Connections;
+  Branding, Page and email templates (their tenant's own); My tenant (their
+  own sign-in, apps and domains), About; and Notifications - where
   they see their tenant's [summary defaults](NOTIFICATIONS.md#the-digest),
-  not the instance's history; and Tools, Audit log, File activity (their
-  tenant's rows), Rewind (their tenant's own storages), About. On *Storages* they change the settings of their
+  not the instance's history; Audit log, File activity (their
+  tenant's rows), Maintenance tools. On *Storages* they change the settings of their
   tenant's storages, but not where a storage points, and *New storage* is not
   offered: both are the platform operator's
   ([Multi-tenancy](MULTI-TENANCY.md#where-a-storage-points)). The capability behind it is `caller_platform` (true on a
@@ -111,26 +128,25 @@ the same rule the server applies to each page's API:
   multi-tenant one, never a tenant's administrator. It is the one page about
   tenants a single-tenant install shows, because it is where the mode is
   turned on.
-- An app's screen (the *Apps* section) is an administrator's.
+- An app's screen (the *Apps* rows) is an administrator's.
 - The **App store** page (`/drive/app-store`, 0.53) is not the panel's: it
   is filex's own page, beside *My shares*, for the people the store screen's
-  settings choose (*Plugins → Apps → Store screen*: everyone, some roles or
+  settings choose (*Apps and plugins → Apps → Store screen*: everyone, some roles or
   some groups, per tenant). It lists a trusted store's catalog and leaves
-  requests on *Plugins → Install requests*; approving one opens the store
+  requests on *Apps and plugins → Install requests*; approving one opens the store
   review here, in the panel ([Apps → The store screen](APP-PLUGINS.md#the-store-screen)).
   The desktop app opens the same page, under the same rule, in a window of
   its own ([DESKTOP.md](DESKTOP.md#the-app-store)).
 
-A section with nothing left in it is not drawn, and neither is a panel with
-no section left: a delegated administrator holding only `admin.users` sees no
-Dashboard link, *Files & storage* with Files alone, *People* with Users and
-Groups, and neither *Settings* nor *Maintenance & records*.
+A group with nothing left in it is not drawn: a delegated administrator
+holding only `admin.users` sees *Open files* and *People* with Users and
+Groups, and nothing else.
 
 ## The public address
 
 The address every link filex hands out is built on - share and file-request
 links, short links, every link in an email, the sign-in callback - is the
-first card of *Admin → Settings → General* (`/admin/settings#public-address`;
+first card of *Admin → General* (`/admin/settings#public-address`;
 the panel's search finds it as *Public address*, and by *domain*, *base URL*
 or `FILEX_PUBLIC_URL`).
 
@@ -156,11 +172,11 @@ the card. Which value wins, and what is checked before one is saved:
 
 ## File activity
 
-*Maintenance & records → File activity* (0.72, GitHub #191) is what happened
+*Admin → File activity* (0.72, GitHub #191) is what happened
 to files, beside the Audit log's administrative trail: one row per operation,
 newest first.
 
-![Admin → File activity: eight operations by two people, from the explorer, an API key and WebDAV](https://filex.sh/shots/fileactivity/file-activity-1440.4f616063df39.png)
+![Admin → File activity: eight operations by two people, from the explorer, an API key and WebDAV](https://filex.sh/shots/fileactivity/file-activity-1440.33abbcf7589c.png)
 
 A row opens its details, with the raw record:
 
@@ -221,7 +237,7 @@ and the MCP tool `admin_file_activity_list` ([MCP.md](MCP.md)).
 
 ## Rewind
 
-*Admin → Maintenance & records → Rewind* puts a storage, or one folder of it,
+*Admin → Rewind* puts a storage, or one folder of it,
 back to how it was at an earlier moment. It is for the day when many files
 went wrong at once: an account that was taken over, a sync client that
 overwrote a folder, ransomware on somebody's computer. For one file, its
@@ -243,7 +259,7 @@ The page has three steps, and no file changes before the last one.
 - What happens to files made after that moment: to the trash (the default), to
   a separate folder, or left where they are.
 
-![The first step of Rewind: the folder, the moment, and a chart of how much was changed when](https://filex.sh/shots/rewind/rewind-choose-1440.5987f6a84b4d.png)
+![The first step of Rewind: the folder, the moment, and a chart of how much was changed when](https://filex.sh/shots/rewind/rewind-choose-1440.c57444c767e3.png)
 
 **2. Check the preview.** The server works out what would happen to every
 file, and the table lists them all:
@@ -263,7 +279,7 @@ that is not certain can be selected by hand; the reason stands beside it. One
 new file can be sent somewhere else than the rest from its *Actions* menu.
 *Download CSV* saves the whole list.
 
-![The preview of a rewind: every file with what would happen to it](https://filex.sh/shots/rewind/rewind-preview-1440.dd812eab56c8.png)
+![The preview of a rewind: every file with what would happen to it](https://filex.sh/shots/rewind/rewind-preview-1440.f511a85acbc5.png)
 
 The number of files that cannot be brought back stands beside **Start the
 rewind**, along with the space it needs. With too little free space the button
@@ -302,12 +318,12 @@ are the protection itself, and warn while it is off.
 | Skip host-key verification (SFTP) | A storage's or a replication target's advanced settings |
 | Follow symlinks that leave this folder (local) | A storage's advanced settings |
 | FTPS (explicit AUTH TLS), *while off* | An FTP storage or replication target |
-| Allow plain FTP on the FTPS endpoint | Login security → Connections without encryption |
-| Limit wrong sign-in attempts, *while off* | Login security |
-| SMTP encryption *None (plain text)*, *while chosen* | Settings → General |
-| An administrator approves each sign-up, *while off* (and sign-up on) | Settings → General → New accounts |
-| Trust this provider's email addresses | Identity providers (OIDC), and a tenant's page |
-| Say why a sign-in with the right password is refused | Identity providers (LDAP, PAM, Windows) |
+| Allow plain FTP on the FTPS endpoint | Sign-in limits → Connections without encryption |
+| Limit wrong sign-in attempts, *while off* | Sign-in limits |
+| SMTP encryption *None (plain text)*, *while chosen* | System → General |
+| An administrator approves each sign-up, *while off* (and sign-up on) | System → General → New accounts |
+| Trust this provider's email addresses | Sign-in methods (OIDC), and a tenant's page |
+| Say why a sign-in with the right password is refused | Sign-in methods (LDAP, PAM, Windows) |
 | Allow insecure and internal-network providers | A tenant's sign-in settings |
 
 The CLI's `--insecure-skip-tls-verify` and the desktop app's switch on an account
@@ -315,46 +331,39 @@ say the same.
 
 ## Keyboard and screen readers
 
-The menu is a navigation landmark named *Admin menu*. Each panel button says
-whether its panel is open (`aria-expanded`) and which panel it opens; each
-section's list is labelled by its heading; the page being looked at is
-marked as the current page. The pages are ordinary links, so a middle click
-or *Open in new tab* works on every one of them.
+The menu is a navigation landmark named *Admin menu*. Each group button says
+whether its group is open (`aria-expanded`) and which list it opens; the page
+being looked at is announced as the current one (`aria-current="page"`). The
+pages are ordinary links, so a middle click or *Open in new tab* works on them.
 
-| Key | On a panel button | Inside a panel |
-|---|---|---|
-| Enter / Space | opens or closes the panel | opens the page |
-| ↓ | opens the panel and moves to its first page | the next page |
-| ↑ | opens the panel and moves to its last page | the previous page; from the first page, back to the button |
-| ← / → | the previous / next button (mirrored in right-to-left languages) | - |
-| Home / End | the first / last button | the first / last page |
-| Esc | closes the panel | closes the panel and returns to its button |
-
-A panel opens on a click (or a key), never when the pointer passes over it.
-It closes when a page is chosen, on a click anywhere outside it, and when
-focus moves out of the menu.
+| Key | What it does |
+|---|---|
+| ↓ / ↑ | the next / previous row on screen |
+| → / ← | open / close a group; ← on a page goes back to its group (the other way round in a right-to-left language) |
+| Home / End | the first / last row |
+| Tab | through every link and button, in order |
 
 ## On a phone
 
-Below 1024 pixels wide the top bar has a **Menu** button instead, and a
-search button that opens the [search](#search) over the whole window. The
-Menu button opens a drawer with the same pages as a list - a heading per panel, a smaller heading
-per section, and every section open - so a page is two taps away: *Menu*,
-then the page. The drawer opens scrolled to the page you are on, and closes
-when you choose one, tap outside it or press its close button.
+Below 1024 pixels wide the top bar has a **Menu** button instead, and the
+search is a button beside it. The Menu button opens the same menu in a drawer,
+with the group of the page you are on open and that page in view: a tap on the
+button, then the page. The drawer closes when you choose a page, press ✕, or
+tap the page behind it.
 
-![The admin menu's drawer on a 390-pixel phone](https://filex.sh/shots/megamenu/drawer-390.2b60d767059b.png)
+![The admin menu's drawer on a 390-pixel phone](https://filex.sh/shots/adminmenu/drawer-390.de9ca54073ee.png)
 
 ## Search
 
-Beside the menu, the top bar has a search for the whole panel. Press it, or
+At the head of the menu is a search for the whole panel (on a phone, a button
+in the top bar). Press it, or
 **Ctrl+K** (**⌘K** on a Mac - the explorer's palette key, so a key you
 remapped in the shortcut settings is the one that opens it), and type. The
 results come in groups:
 
 | Group | What is found |
 |---|---|
-| **Pages** | every page of the menu, with the short line it has there, and the tabs that have an address of their own: *Plugins → Apps*, *Identity providers → LDAP / Active Directory*, *Tools → Thumbnail repair* |
+| **Pages** | every page of the menu, with the short line it has there, and the tabs that have an address of their own: *Apps and plugins → Apps*, *Sign-in methods → LDAP / Active Directory*, *Maintenance tools → Thumbnail repair* |
 | **Settings** | single settings by the name their page gives them - *Trash retention*, *Require two-factor authentication*, *Trusted proxies*, *Email (SMTP)*, *Trusted stores* - each opening its page |
 | **Apps** | the installed apps and what each does from the file menu, and the screens apps add to the menu |
 | **Users**, **Groups** | people by name, email address or username; groups by name |
@@ -363,7 +372,7 @@ results come in groups:
 | **Files** | only on demand: without a prefix, the first three files whose name matches and a *Search files* row that searches every file |
 
 A name is found in the interface's language **and** in English, and by its
-synonyms: *LDAP* finds *Identity providers*, *2FA* the two-factor setting,
+synonyms and the names pages had before: *LDAP* finds *Sign-in methods*, *2FA* the two-factor setting,
 *SMTP* the email settings. Turkish letters and capitals do not matter:
 `kullanici` finds *Kullanıcılar*, `guvenlik` finds *Güvenlik*. A group that
 holds a row NAMED what you typed comes first; otherwise pages and settings

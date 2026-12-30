@@ -31,7 +31,7 @@ scrape_configs:
       credentials_file: /etc/prometheus/filex-token   # an admin API token
 ```
 
-Mint the token in the admin UI (API / MCP), or from the file explorer's
+Mint the token in the admin UI (API keys and MCP), or from the file explorer's
 navigation panel under **Connections → API keys** - which an embed proxied with
 a shared *app* token does not show
 ([MCP.md](MCP.md#token-kinds---user-vs-app)) - with an account that has

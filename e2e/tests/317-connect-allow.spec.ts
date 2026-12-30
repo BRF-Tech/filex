@@ -28,7 +28,7 @@ import { newAuthedRequest } from '../helpers/seed';
 let app: PageHost;
 let admin: APIRequestContext;
 
-/** The trusted return addresses, as Admin → Identity providers saves them. */
+/** The trusted return addresses, as Sign-in methods saves them. */
 async function trust(origins: string[]) {
   const r = await admin.patch('/api/admin/instance-settings', { data: { 'auth.return_origins': origins } });
   expect(r.status(), await r.text()).toBe(200);

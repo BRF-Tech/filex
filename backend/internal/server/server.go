@@ -2101,7 +2101,7 @@ func applyExternalFromConfig(ctx context.Context, store db.Store, cfg config.Con
 	// the Convert app. Its row went with migration 00068; an environment that
 	// still names it is told, once, rather than silently ignored.
 	if strings.TrimSpace(os.Getenv("FILEX_CONVERT_URL")) != "" {
-		slog.Warn("FILEX_CONVERT_URL is no longer used: the iframe converter was removed; install the Convert app (Admin → Plugins → Apps) - docs/APP-PLUGINS.md")
+		slog.Warn("FILEX_CONVERT_URL is no longer used: the iframe converter was removed; install the Convert app (Admin → Apps and plugins → Apps) - docs/APP-PLUGINS.md")
 	}
 	// ⚠ The environment's secret (FILEX_ONLYOFFICE_JWT) is never written
 	// here: the running process reads it from the configuration
@@ -2226,7 +2226,7 @@ func seedInternalURLs(ctx context.Context, store db.Store, cfg config.Config, fo
 			continue
 		}
 		if u, err := url.Parse(want); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			slog.Warn("external_services."+p.name+".internal_url is not an absolute http(s) address and is not used - docs/CONFIGURATION.md#external-services",
+			slog.Warn("external_services."+p.name+".internal_url is not an absolute http(s) address and is not used - docs/CONFIGURATION.md#office-and-previews",
 				slog.String("value", want))
 			continue
 		}
@@ -2280,7 +2280,7 @@ func seedOnlyOfficeEditorLang(ctx context.Context, store db.Store, raw string, f
 	}
 	want, ok := onlyoffice.NormalizeEditorLang(raw)
 	if !ok {
-		slog.Warn("FILEX_ONLYOFFICE_LANG is not a language the ONLYOFFICE editor offers; the setting on External services stands - docs/ONLYOFFICE.md#the-editors-language",
+		slog.Warn("FILEX_ONLYOFFICE_LANG is not a language the ONLYOFFICE editor offers; the setting on Office and previews stands - docs/ONLYOFFICE.md#the-editors-language",
 			slog.String("value", raw))
 		return false
 	}
@@ -2746,7 +2746,7 @@ func (quotaMetrics) QuotaUsageDelta(_ int64, delta int64) {
 // is checked (a real sign-in with a test account) before they judge anybody's
 // password; the environment has no such check, so the entry is refused, the
 // boot goes on and every other provider in the list starts as usual.
-const osDriverFromEnv = "windows/pam is switched on from Admin → Identity providers, where its setup is checked; it cannot be set from the environment"
+const osDriverFromEnv = "windows/pam is switched on from Admin → Sign-in methods, where its setup is checked; it cannot be set from the environment"
 
 // envAuthEntries builds the providers FILEX_AUTH_DRIVERS (or the config file)
 // names, in order. An operating-system provider (windows, pam) is refused with
@@ -3027,7 +3027,7 @@ func logOfficeThumbs(ctx context.Context, office *officeBackends) {
 	}
 	slog.Warn("thumbs: office documents get no thumbnail: no office engine runs here",
 		slog.String("engine", "office"),
-		slog.String("configure", "install the Office editor app (Apps), or connect ONLYOFFICE under Settings -> External services (FILEX_ONLYOFFICE_URL and FILEX_ONLYOFFICE_JWT)"))
+		slog.String("configure", "install the Office editor app (Apps), or connect ONLYOFFICE under Settings -> Office and previews (FILEX_ONLYOFFICE_URL and FILEX_ONLYOFFICE_JWT)"))
 }
 
 // logOfficeEditorOrigin says where the editor's api.js runs (task #92): in a

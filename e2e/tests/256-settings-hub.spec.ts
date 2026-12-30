@@ -60,7 +60,7 @@ test.describe('Admin → Settings: one home per setting', () => {
     expect(items.find((i) => i.key === 'cache.max_gb')?.value).toBe(20);
   });
 
-  test('Tools → Thumbnail repair and the Search index link to their card on General', async ({ page }) => {
+  test('Maintenance tools → Thumbnail repair and the Search index link to their card on General', async ({ page }) => {
     await loginAs(page);
     await page.goto('/admin/tools?tab=thumbnails');
     await expect(page.getByTestId('thumb-limits')).toHaveCount(0);

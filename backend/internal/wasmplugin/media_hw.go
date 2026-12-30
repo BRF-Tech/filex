@@ -93,7 +93,7 @@ func (m *mediaManager) capabilities(ctx context.Context) wire.MediaCapabilities 
 	lim := m.currentLimits()
 	caps.Limits = lim.wire()
 	if caps.Transcode && lim.MaxTranscodes <= 0 {
-		caps.Transcode, caps.Reason = false, "transcoding is switched off on this server (Admin → Settings → Plugins)"
+		caps.Transcode, caps.Reason = false, "transcoding is switched off on this server (Admin → Apps and plugins)"
 	}
 	if caps.Preferred == "" {
 		caps.Preferred = wire.MediaHWNone

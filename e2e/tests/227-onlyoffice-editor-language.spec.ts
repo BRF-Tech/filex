@@ -101,7 +101,7 @@ test.describe.serial('the ONLYOFFICE editor speaks the person’s language', () 
     return said;
   }
 
-  test('External services lists the editor language and refuses one the editor does not offer', async () => {
+  test('Office and previews lists the editor language and refuses one the editor does not offer', async () => {
     const row = await onlyOfficeRow(api);
     expect(row, 'the ONLYOFFICE row').toBeDefined();
     const names = Object.fromEntries((row!.editor_languages ?? []).map((l) => [l.code, l.name]));

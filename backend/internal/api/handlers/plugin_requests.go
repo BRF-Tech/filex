@@ -70,7 +70,7 @@ func NewPluginRequests(svc *pluginreq.Service) *PluginRequests {
 
 // waitingMessage is what the requester is told, in the answer they read
 // (an agent's tool result, the CLI's output).
-const waitingMessage = "The request is waiting for an administrator's approval in the admin panel (Plugins → Install requests). " +
+const waitingMessage = "The request is waiting for an administrator's approval in the admin panel (Apps and plugins → Install requests). " +
 	"An API key cannot approve or reject it; nothing is installed until an administrator does. " +
 	"Follow it with GET " + PluginRequestsPath + "/{id}."
 

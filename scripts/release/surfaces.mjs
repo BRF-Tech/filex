@@ -108,6 +108,7 @@ export const CLI_PACKAGES = [
   'ondemand',
   'oslitter',
   'osmount',
+  'osnotice',
   'pathkey',
   'perm',
   'plugin',

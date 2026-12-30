@@ -31,6 +31,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/localdav"
 	"github.com/brf-tech/filex/backend/internal/oslitter"
 	"github.com/brf-tech/filex/backend/internal/osmount"
+	"github.com/brf-tech/filex/backend/internal/osnotice"
 	"github.com/brf-tech/filex/backend/internal/sealedspool"
 )
 
@@ -104,8 +105,9 @@ changed it); the next change takes it again if it is free.
 each, so the mount answers once a file's bytes are in its spool (encrypted, in
 a temporary folder) and commits them to the vault within 5 seconds of the last
 write. A crash in that window loses those writes, as a disk's write cache would.
-When the server refuses them (no room, no permission), every further change is
-refused with its reason until they are stored. What never reaches the vault is
+When the server refuses them (no room, no permission), a notification on the
+desktop says so, and every further change is refused with its reason until they
+are stored. What never reaches the vault is
 kept in ~/.filex/unsaved, encrypted: "filex decrypt <that folder>" opens it with
 the vault's password. The command then ends with an error.
 
@@ -152,7 +154,8 @@ func runVaultMount(ctx context.Context, w io.Writer, s *vaultSession, f *vaultMo
 	if err != nil {
 		return err
 	}
-	m, err := newVaultMount(s, st, vaultMountConfig{ReadOnly: f.readOnly, CacheChunks: f.cacheChunks, SpoolDir: f.spoolDir, Log: w, Debug: f.debug})
+	m, err := newVaultMount(s, st, vaultMountConfig{ReadOnly: f.readOnly, CacheChunks: f.cacheChunks, SpoolDir: f.spoolDir, Log: w, Debug: f.debug,
+		Lang: syncLanguage(ctx, langWant(""), s.api), Tell: osnotice.Show})
 	if err != nil {
 		return err
 	}
@@ -227,6 +230,10 @@ type vaultMountConfig struct {
 	SpoolDir    string
 	Log         io.Writer
 	Debug       bool
+	// Tell shows the person a notice on the desktop, for what a program that
+	// saves is not told (task #659). nil: nobody is told but the terminal.
+	Tell func(title, text string)
+	Lang string // of the notices
 	// Now is the clock (tests move it).
 	Now func() time.Time
 }

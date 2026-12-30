@@ -189,7 +189,7 @@ func TestSay_AnAppUpdateByItsLabelNeverTheServersEnglish(t *testing.T) {
 	assert.Equal(t, [2]string{"İspanyolca dil paketi artık 0.1.4 sürümünde", "Bir yönetici onayladı; önceki sürüm 0.1.3."}, sayTB("tr", row("app_updated", nil)))
 	assert.Equal(t, [2]string{"İspanyolca dil paketi 0.1.4 onayınızı bekliyor", "mail:send, http:freetsa.org"},
 		sayTB("tr", row("app_update_needs_approval", map[string]any{"added": "mail:send, http:freetsa.org"})))
-	assert.Equal(t, [2]string{"myfs depo eklentisinin 1.1.0 sürümü yayında", "Eklentiler → Depolama altında sizi bekliyor."},
+	assert.Equal(t, [2]string{"myfs depo eklentisinin 1.1.0 sürümü yayında", "Uygulamalar ve eklentiler → Depolama altında sizi bekliyor."},
 		sayTB("tr", sayRow("plugin_update_available", "myfs 1.1.0 is available", "", map[string]any{"plugin": "myfs", "plugin_label_en": "myfs", "version": "1.1.0"})))
 	assert.Equal(t, [2]string{"Eklenti isteği: İspanyolca dil paketi 0.1.4", "work-agent: Ekip İspanyolca arayüz istiyor"},
 		sayTB("tr", row("plugin_requested", map[string]any{"requester": "work-agent", "reason": "Ekip İspanyolca arayüz istiyor"})))

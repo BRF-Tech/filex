@@ -333,6 +333,7 @@ func TestReplace_ASaveBetweenTheQuestionAndTheRename(t *testing.T) {
 // with dates one from before 0.72, which names no versions either.
 func older(c *FS, dates bool) *FS {
 	faults(func(req *http.Request, next http.RoundTripper) (*http.Response, error) {
+		req = readsTheBytes(req)
 		rename := req.URL.Query().Get("action") == "rename"
 		if rename {
 			var body map[string]any

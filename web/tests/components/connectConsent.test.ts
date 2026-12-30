@@ -140,7 +140,7 @@ describe('the connect question', () => {
   // (403 connect_not_enabled) and the page says ITS sentence - who turns it
   // on, and where - and asks nothing.
   it('a filex that trusts no return address says so in the server words, and asks nothing', async () => {
-    const said = 'This filex connects no app with Allow yet: it trusts no return address. An administrator adds mail.example.com under Identity providers → Trusted return addresses, and connecting works from then on.';
+    const said = 'This filex connects no app with Allow yet: it trusts no return address. An administrator adds mail.example.com under Sign-in methods → Trusted return addresses, and connecting works from then on.';
     h.check.mockRejectedValue(
       new AxiosError('Request failed with status code 403', 'ERR_BAD_REQUEST', undefined, undefined, {
         status: 403,

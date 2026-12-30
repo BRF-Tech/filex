@@ -175,7 +175,7 @@ async function main() {
         }
         if (locale === 'tr') {
           await mustSay(page.locator('main'), 'the Turkish page', [
-            'Giriş güvenliği', 'İzinli adresler', 'Güvenilir vekil sunucular', 'Kilitler', 'Son oturum açma olayları',
+            'Oturum açma sınırları', 'İzinli adresler', 'Güvenilir vekil sunucular', 'Kilitler', 'Son oturum açma olayları',
             'Bu makine (loopback)', 'Özel ağlar', 'Bağlantı-yerel adresler', 'Otomatik (auto)', 'Otomatik neye çözüldü',
           ]);
         }
@@ -188,8 +188,8 @@ async function main() {
     await setLanguage(admin, page, 'en');
     for (const width of [1440, 958]) {
       await openPage(page, inst.url, width);
-      await mustSay(page.locator('main'), 'the Sign-in security page', [
-        'Sign-in security', 'Sign-in attempt limit', 'Allowed addresses', 'Trusted proxies', 'Locks',
+      await mustSay(page.locator('main'), 'the Sign-in limits page', [
+        'Sign-in limits', 'Sign-in attempt limit', 'Allowed addresses', 'Trusted proxies', 'Locks',
         'Recent sign-in events', 'deniz@example.com', 'Automatic: the built-in default', 'Add my address',
         'Automatic (auto)', 'What automatic resolves to',
       ]);

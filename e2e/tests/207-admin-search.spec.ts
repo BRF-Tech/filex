@@ -21,7 +21,7 @@ test.describe.configure({ mode: 'serial' });
 
 /** One admin layout on the page (App.vue cross-fades two for 120 ms, lesson #994). */
 async function settled(page: Page) {
-  await expect(page.getByTestId('mega-menu')).toHaveCount(1);
+  await expect(page.getByTestId('side-menu')).toHaveCount(1);
 }
 
 async function openPanel(page: Page) {
@@ -93,19 +93,15 @@ test.describe('Admin search - a wide screen', () => {
     await page.keyboard.press('Control+k');
     const input = page.getByTestId('panel-search-input');
     await expect(input).toBeFocused();
-    // The box's panel hangs under the BOX, flush with its end edge, and stays
-    // inside the window - core lib/anchoredPanel's one rule for the top bar's
-    // panels (6px under the button), the bell's and the account menu's too.
-    // ⚠ Not under the BAR: the box sits inside the 56px bar, so its panel
-    // starts above the bar's bottom edge (51 against 56, measured in the 0.53
-    // round), as the bell's does.
-    // The two are measured one after the other, and the bar may still be
-    // filling in between: asked again until they agree.
+    // The box is at the head of the side menu (GitHub #215) and narrower than
+    // its panel, which hangs under it, starts where it starts (within the
+    // window's gutter) and stays inside the window - core lib/anchoredPanel.
+    // The two are measured one after the other: asked again until they agree.
     await expect(async () => {
       const panel = await page.getByTestId('panel-search').boundingBox();
       const box = await page.getByTestId('panel-search-open').boundingBox();
       expect(panel!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
-      expect(Math.abs(panel!.x + panel!.width - (box!.x + box!.width))).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(panel!.x - box!.x)).toBeLessThanOrEqual(8);
       expect(panel!.x).toBeGreaterThanOrEqual(0);
       expect(panel!.x + panel!.width).toBeLessThanOrEqual(1280);
     }).toPass({ timeout: 5_000 });
@@ -116,7 +112,7 @@ test.describe('Admin search - a wide screen', () => {
     await expect(page).toHaveURL(/\/admin\/plugins\?tab=apps$/);
   });
 
-  test('"ldap" finds Identity providers; a person is found by the server; Esc closes', async ({ page }) => {
+  test('"ldap" finds Sign-in methods; a person is found by the server; Esc closes', async ({ page }) => {
     await openPanel(page);
     await page.getByTestId('panel-search-open').click();
     const input = page.getByTestId('panel-search-input');

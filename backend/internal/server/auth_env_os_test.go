@@ -64,5 +64,5 @@ func TestEnvAuthEntries_OperatingSystemProvidersAreRefusedWithTheirOwnSentence(t
 	}
 	require.Equal(t, []string{"windows", "pam"}, refused)
 	require.Equal(t, 1, unknown)
-	require.Contains(t, osDriverFromEnv, "Admin → Identity providers")
+	require.Contains(t, osDriverFromEnv, "Admin → Sign-in methods")
 }

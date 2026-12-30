@@ -90,7 +90,7 @@ async function page(locale: 'en' | 'tr') {
 
 describe.each([
   ['the details panel', panel],
-  ['the File history page', page],
+  ['the File versions page', page],
 ])('restoring a version from %s', (_name, open) => {
   it.each(['en', 'tr'] as const)('says the current version is saved, and asks nothing (%s)', async (locale) => {
     answer = { versions: [VERSION], node_id: 6, restore_saves_current: true };

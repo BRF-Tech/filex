@@ -9,7 +9,7 @@ and set the permissions on an item it owns - with no browser session. The same s
 Protocol** (MCP) at `/api/ai/mcp`, so an MCP-capable model gets filex as a native
 tool set.
 
-The interface calls these credentials **API keys** (the admin panel's **API / MCP**
+The interface calls these credentials **API keys** (the admin panel's **API keys and MCP**
 page, the explorer's **API keys** entry); the HTTP API and this page call them
 tokens (`X-Filex-Token`, `fxt_…`) - they are the same thing.
 
@@ -129,7 +129,7 @@ person's grants and the key's `root:`.
 The client gets an access token (`fxo_` and 64 hex characters) that lasts an
 hour and a refresh token. The access token is an API key of the person's,
 kind `app`, labelled **MCP OAuth: \<client name\>**; it is listed with their
-other keys (**API keys** in the explorer, **API / MCP** in the admin panel).
+other keys (**API keys** in the explorer, **API keys and MCP** in the admin panel).
 It opens `/api/ai/mcp` and nothing else: no other `/api/ai` route, no
 `/api/files`, no WebDAV, SFTP or S3. Its hash is bound to the MCP address it
 was issued for, so the same secret matches nothing anywhere else.
@@ -915,7 +915,7 @@ like `/api/ai/admin`'s - `403`, `"demo": "read-only"` - because they reach the
 same handlers in-process, past the route guard; their reads mask the visitors'
 and the operator's addresses as the panel does.
 
-- **Sign-in security:** `admin_login_security_get`, `_update`, `_locks`,
+- **Sign-in limits:** `admin_login_security_get`, `_update`, `_locks`,
   `_unlock`, `_attempts` - the platform operator's only in multi-tenant mode
   (`403 supertenant_only` for a tenant's key). An unlock is audited as
   `login.unlocked` and a settings change as `login_security.update` - the
@@ -1088,7 +1088,7 @@ administrator signed in to the admin panel; an API key is refused `403
 session_required` on those routes whatever its scopes. An agent **leaves a
 request**, filex freezes what the source answered (the manifest, the SHA-256,
 the permissions), and an administrator approves or rejects it under **Admin →
-Plugins → Install requests**. Approval installs exactly the frozen bytes, or
+Apps and plugins → Install requests**. Approval installs exactly the frozen bytes, or
 closes the request as `superseded` when the source has changed by then. The
 model: [APP-PLUGINS.md → Install requests](APP-PLUGINS.md#install-requests).
 

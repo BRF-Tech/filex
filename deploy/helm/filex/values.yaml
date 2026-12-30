@@ -1,7 +1,7 @@
 # Default values for filex — a minimal install: one filex pod, SQLite on a PVC,
 # an Ingress. Enable the toggles below (or use values-full.yaml) for Postgres
 # and Redis. Office documents need nothing here: install the Office editor app
-# (Admin -> Plugins -> Apps); an ONLYOFFICE Document Server is optional.
+# (Admin -> Apps and plugins -> Apps); an ONLYOFFICE Document Server is optional.
 
 # Every object is named `<release>-<nameOverride|chart name>`. Override it when
 # the chart name is not what you want in the object names — e.g. two installs
@@ -31,7 +31,7 @@ basePath: ""
 
 # The proxies whose X-Forwarded-For / X-Real-IP filex believes (sets
 # FILEX_TRUSTED_PROXIES; docs/CONFIGURATION.md -> "Trusted proxies"). A seed
-# since 0.57: written into the Sign-in security list at the first start; a
+# since 0.57: written into the Sign-in limits list at the first start; a
 # later change here needs that page or
 # `filex settings reseed login.trusted_proxies` in the pod. The
 # address it settles is what the sign-in attempt limit counts by and what the
@@ -44,7 +44,7 @@ basePath: ""
 # CIDR: trustedProxies: "auto, 10.244.0.0/16". A pod network or a VPN in
 # 100.64.0.0/10 (carrier-grade NAT, Tailscale, Cloudflare WARP) is listed the
 # same way, and so is a CDN in front of the ingress (Cloudflare's edge, say).
-# The Sign-in security page names a peer that sends forwarded addresses
+# The Sign-in limits page names a peer that sends forwarded addresses
 # without being trusted, and wins over this value once it saves a list.
 trustedProxies: ""
 
@@ -237,7 +237,7 @@ auth:
   # "Allow" (docs/SSO.md). Comma or space separated, e.g.
   # "https://portal.example.com https://mail.example.com". Empty: no return_to
   # is honoured and no app connects with "Allow". Seeds the list on the
-  # Identity providers page on the first start only: changing this value later
+  # Sign-in methods page on the first start only: changing this value later
   # changes nothing. After that, edit the list on that page, or run
   # `filex settings reseed auth.return_origins` in the pod and restart it.
   returnOrigins: ""
@@ -292,7 +292,7 @@ auth:
     # The entry attribute that lists a person's groups, for the filex groups
     # linked to LDAP groups (the ones directory sync brings in included) and
     # allowedGroups. Blank: memberOf (Active Directory, OpenLDAP with the
-    # memberof overlay), as on the Identity providers page. "off": none is
+    # memberof overlay), as on the Sign-in methods page. "off": none is
     # read, so those groups get no members - except memberOf for allowedGroups.
     groupAttr: ""
     groupFilter: ""       # find the groups by a search instead: %s their DN, %u their sign-in name, e.g. (member=%s)
@@ -342,7 +342,7 @@ smtp:
   tls: "starttls"         # starttls | tls | none
 
 # Branding + trash policy. siteName seeds the instance's Display name
-# (Admin → Settings → Branding), shown on its pages and in its mails.
+# (Admin → Branding), shown on its pages and in its mails.
 siteName: ""
 trashRetentionDays: ""
 
@@ -478,7 +478,7 @@ extraEnv: {}
   # docs/CONFIGURATION.md#adopting-escrow-later
   # FILEX_INSTALLATION_E2E_ESCROW_ADOPT: "1"
   # Streaming media (apps with media:stream). The five limits only seed
-  # Admin → Settings → Plugins → Apps at the first start; the render node is
+  # Admin → Apps and plugins → Apps at the first start; the render node is
   # read at every start. docs/CONFIGURATION.md#streaming-media
   # FILEX_MEDIA_MAX_TRANSCODES: "2"            # 0 = transcoding off
   # FILEX_MEDIA_MAX_TRANSCODES_PER_USER: "1"

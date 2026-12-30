@@ -392,7 +392,7 @@ func (r *Resolver) sayUnreadable(name, stored string, err error) {
 	if said {
 		return
 	}
-	slog.Warn("external service: its stored secret cannot be opened, so the service reads as unconfigured; set the FILEX_SECRET_KEY it was sealed with, or enter the secret again on External services",
+	slog.Warn("external service: its stored secret cannot be opened, so the service reads as unconfigured; set the FILEX_SECRET_KEY it was sealed with, or enter the secret again on Office and previews",
 		slog.String("name", name), slog.String("err", err.Error()))
 }
 

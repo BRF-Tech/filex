@@ -20,7 +20,7 @@ interface Crumb {
  * Dashboard › section › parent › this page — with no step named twice.
  *
  * The SECTION is where the page lives in the menu (lib/adminNav, GitHub #82):
- * "Dashboard › People & access › Users". It is words, not a link - a section
+ * "Dashboard › People › Users". It is words, not a link - a section
  * is a heading in a menu panel, not a page anybody could be taken to (owner's
  * choice, 2026-10-03). A sub-page takes its parent's section.
  *
@@ -30,8 +30,8 @@ interface Crumb {
  * names is dropped — which leaves the dashboard a single crumb and hides the
  * trail there, and also covers a page whose `meta.parent` is the dashboard.
  * A crumb that SAYS what the previous one says goes the same way: the
- * Settings page is the "General" page of the General column (task #258), and
- * "General › General" names one place twice.
+ * label can be its group's own name, and "General › General" names one place
+ * twice.
  */
 const crumbs = computed<Crumb[]>(() => {
   const out: Crumb[] = [{ label: t('nav.dashboard'), name: 'dashboard', to: { name: 'dashboard' } }];
@@ -40,7 +40,7 @@ const crumbs = computed<Crumb[]>(() => {
   if (placed) out.push({ label: t(placed.section.label), name: `section:${placed.section.id}` });
   if (parent) {
     // The parent's label is the menu's label for it (`admin-files` is "File
-    // history", not `nav.admin-files`); nav.<parent> for a parent the menu
+    // versions", not `nav.admin-files`); nav.<parent> for a parent the menu
     // does not carry, else the route name itself.
     const key = adminNavPages().find((p) => p.route === parent)?.label ?? `nav.${parent}`;
     out.push({ label: t(key, parent), name: parent, to: { name: parent } });

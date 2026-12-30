@@ -194,7 +194,7 @@ func IsEngine(name string) bool { return name == Engine || name == LegacyEngine 
 // `office_unconfigured` (its sentence in the person's language). The host
 // and the test host (plugintest) say the same words.
 func UnconfiguredMessage(engine string) string {
-	return "engine " + engine + " is not configured on this host: office documents are converted by the Office editor app's engine or by an ONLYOFFICE Document Server, and neither is here (an administrator installs the Office editor app under Apps, or connects a Document Server under External services)"
+	return "engine " + engine + " is not configured on this host: office documents are converted by the Office editor app's engine or by an ONLYOFFICE Document Server, and neither is here (an administrator installs the Office editor app under Apps, or connects a Document Server under Office and previews)"
 }
 
 // PreparingMessage is the host's answer while the office engine an app

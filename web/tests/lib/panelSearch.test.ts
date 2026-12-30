@@ -22,6 +22,7 @@ import {
   PANEL_SEARCH_PREFIX_ORDER,
   panelScore,
   panelSearchGroups,
+  panelDetail,
   panelSearchRows,
   panelWords,
   parsePanelQuery,
@@ -36,9 +37,9 @@ const PAGES: PanelSearchItem[] = [
   { id: 'page:plugins', kind: 'page', label: 'Eklentiler', terms: ['Plugins'], aliases: ['uygulamalar', 'uzantılar', 'mağaza', 'apps', 'extensions', 'store'] },
   { id: 'tab:plugins:apps', kind: 'page', label: 'Uygulamalar', detail: 'Eklentiler', terms: ['Apps'] },
   { id: 'tab:plugins:defaults', kind: 'page', label: 'Varsayılan uygulamalar', detail: 'Eklentiler', terms: ['Default apps'] },
-  { id: 'page:auth-providers', kind: 'page', label: 'Kimlik sağlayıcılar', terms: ['Identity providers'], aliases: ['LDAP', 'Active Directory', 'SSO', 'OIDC'] },
+  { id: 'page:auth-providers', kind: 'page', label: 'Kimlik sağlayıcılar', terms: ['Sign-in methods'], formerly: { names: ['Identity providers'], text: 'Eski adı: Identity providers' }, aliases: ['LDAP', 'Active Directory', 'SSO', 'OIDC'] },
   { id: 'tab:auth-providers:ldap', kind: 'page', label: 'LDAP / Active Directory', detail: 'Kimlik sağlayıcılar' },
-  { id: 'page:login-security', kind: 'page', label: 'Giriş güvenliği', terms: ['Sign-in security'] },
+  { id: 'page:login-security', kind: 'page', label: 'Giriş güvenliği', terms: ['Sign-in limits'] },
   { id: 'page:encryption', kind: 'page', label: 'Şifreleme', terms: ['Encryption'] },
   { id: 'setting:require-2fa', kind: 'setting', label: 'İki adımlı doğrulama zorunlu', terms: ['Require two-factor authentication'], aliases: ['2FA', 'TOTP'] },
   { id: 'setting:trash-retention', kind: 'setting', label: 'Çöp kutusu saklama', terms: ['Trash retention'] },
@@ -130,7 +131,8 @@ describe('a label answers in two languages and to its synonyms', () => {
     expect(first('kullanici')).toBe('page:users');
     expect(first('users')).toBe('page:users');
     expect(first('identity providers')).toBe('page:auth-providers');
-    expect(first('sign-in')).toBe('page:login-security');
+    expect(first('sign-in methods')).toBe('page:auth-providers');
+    expect(first('sign-in limits')).toBe('page:login-security');
   });
 
   it('Turkish letters folded both ways', () => {
@@ -140,7 +142,7 @@ describe('a label answers in two languages and to its synonyms', () => {
     expect(first('cop kutusu')).toBe('setting:trash-retention');
   });
 
-  it('"LDAP" finds Identity providers, the page before its tab', () => {
+  it('"LDAP" finds Sign-in methods, the page before its tab', () => {
     const rows = panelSearchRows(search('ldap')).map((r) => r.id);
     expect(rows.slice(0, 2)).toEqual(['page:auth-providers', 'tab:auth-providers:ldap']);
   });
@@ -165,6 +167,22 @@ describe('a label answers in two languages and to its synonyms', () => {
     expect(search('')).toEqual([]);
     expect(search('   ')).toEqual([]);
     expect(search('file:')).toEqual([]);
+  });
+});
+
+describe('a page is found by the name it had before (GitHub #215)', () => {
+  const page: PanelSearchItem = {
+    id: 'page:auth-providers', kind: 'page', label: 'Sign-in methods', detail: 'Who can sign in, and how',
+    formerly: { names: ['Identity providers'], text: 'Was called Identity providers' },
+  };
+  const says = (typed: string) => panelDetail(page, panelWords(typed));
+
+  it('and says so only when that is why it is there', () => {
+    expect(says('identity')).toBe('Was called Identity providers');
+    expect(says('Identity Providers')).toBe('Was called Identity providers');
+    expect(says('sign-in')).toBe('Who can sign in, and how');
+    expect(says('')).toBe('Who can sign in, and how');
+    expect(panelDetail({ ...page, formerly: undefined }, panelWords('identity'))).toBe('Who can sign in, and how');
   });
 });
 

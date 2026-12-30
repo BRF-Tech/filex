@@ -52,6 +52,7 @@ import {
   PANEL_SEARCH_FILES_CAP,
   PANEL_SEARCH_PREFIXED_CAP,
   PANEL_SEARCH_PREFIX_ORDER,
+  panelDetail,
   panelSearchGroups,
   parsePanelQuery,
   withPanelPrefix,
@@ -69,6 +70,8 @@ const props = withDefaults(
     locale: string;
     /** A phone: a button and a layer over the window, instead of the box. */
     compact?: boolean;
+    /** The box takes the width it is given and always shows its words (a side panel). */
+    fill?: boolean;
     /** What the host can find by itself (pages, settings), already limited to what the reader may open. */
     items: PanelSearchItem[];
     /** The server's hits for a query (people, keys, apps…), already limited by the reader's role. */
@@ -80,7 +83,7 @@ const props = withDefaults(
     /** The palette key opens this search (only one search on a page should say yes). */
     shortcut?: boolean;
   }>(),
-  { compact: false, remote: undefined, files: undefined, recent: undefined, shortcut: true },
+  { compact: false, fill: false, remote: undefined, files: undefined, recent: undefined, shortcut: true },
 );
 
 const emit = defineEmits<{
@@ -508,7 +511,7 @@ defineExpose({ openPanel, close });
 </script>
 
 <template>
-  <div :class="['fx-psearch', compact ? 'fx-psearch--compact' : 'fx-psearch--box']">
+  <div :class="['fx-psearch', compact ? 'fx-psearch--compact' : 'fx-psearch--box', fill && !compact && 'fx-psearch--fill']">
     <button
       ref="trigger"
       type="button"
@@ -615,7 +618,7 @@ defineExpose({ openPanel, close });
                 </span>
                 <span class="fx-psearch__text">
                   <span class="fx-psearch__label"><bdi>{{ row.item.label }}</bdi></span>
-                  <span v-if="row.item.detail" class="fx-psearch__detail"><bdi>{{ row.item.detail }}</bdi></span>
+                  <span v-if="panelDetail(row.item, parsed.words)" class="fx-psearch__detail"><bdi>{{ panelDetail(row.item, parsed.words) }}</bdi></span>
                 </span>
               </template>
               <template v-else-if="row.type === 'files-all'">

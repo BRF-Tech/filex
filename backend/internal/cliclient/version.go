@@ -191,7 +191,7 @@ func versionOf(resp *http.Response) (FileVersion, error) {
 }
 
 // rangeRequest is one GET of a file's bytes.
-func (c *Client) rangeRequest(ctx context.Context, remote, rng string) (*http.Response, error) {
+func (c *Client) rangeRequest(ctx context.Context, remote, rng string, asks ...string) (*http.Response, error) {
 	rp, err := ParseRemotePath(remote)
 	if err != nil {
 		return nil, err
@@ -204,15 +204,22 @@ func (c *Client) rangeRequest(ctx context.Context, remote, rng string) (*http.Re
 		return nil, err
 	}
 	req.Header.Set("Range", rng)
+	for _, h := range asks {
+		req.Header.Set(h, "1")
+	}
 	return c.HTTP.Do(req)
 }
 
+// versionOnlyHeader asks for the version's headers and none of the bytes
+// (GitHub #216): 204 No Content.
+const versionOnlyHeader = "X-Filex-Version-Only"
+
 // Version asks which version of a file the server holds now. It costs one
-// small request and reads no more than the file's last byte: that range is
-// the one request that answers with every header of a download, for an empty
-// file too, and that no server counts as a download of the file.
+// small request. A server before 0.76.1 reads the file's last byte for it:
+// that range is the one request that answers with every header of a download,
+// for an empty file too, and that no server counts as a download of the file.
 func (c *Client) Version(ctx context.Context, remote string) (FileVersion, error) {
-	resp, err := c.rangeRequest(ctx, remote, "bytes=-1")
+	resp, err := c.rangeRequest(ctx, remote, "bytes=-1", versionOnlyHeader)
 	if err != nil {
 		return FileVersion{}, err
 	}

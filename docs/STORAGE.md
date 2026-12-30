@@ -177,7 +177,7 @@ grants. It needs **Per-item access control (RBAC)** on; while it is off the
 section says so and turns it on in place, asking first who keeps access
 ([RBAC.md → A whole storage](RBAC.md#a-whole-storage-for-people-and-groups)).
 
-![A storage's Access section with per-item access control off: why nobody can be given the storage yet, and Turn on per-item access](https://filex.sh/shots/storageaccess/storage-access-off-1440.6c15ea9d2f56.png)
+![A storage's Access section with per-item access control off: why nobody can be given the storage yet, and Turn on per-item access](https://filex.sh/shots/storageaccess/storage-access-off-1440.4fbf5c6c6562.png)
 
 ### Ordering storages
 
@@ -202,7 +202,7 @@ one order, decided in three layers - the most personal wins:
 
 ![A storage row's order menu in the navigation panel](https://filex.sh/shots/sidenav/storage-order-menu-1440.e7435ec4f1df.png)
 
-![The admin Storages table while a row is dragged by its handle: the row in hand is faded, the line shows where it lands](https://filex.sh/shots/sidenav/admin-storages-order-1440.8b948886f90d.png)
+![The admin Storages table while a row is dragged by its handle: the row in hand is faded, the line shows where it lands](https://filex.sh/shots/sidenav/admin-storages-order-1440.ca9f6f1f9a4b.png)
 
 A storage the person's own order does not name - one added after they
 arranged theirs, or one they could not see then - keeps the position the
@@ -1775,7 +1775,7 @@ another region - filex is built so that the slow part stays the slow part.
 |---|---|---|
 | `sync_interval_s` | storage row | Every poll is a **full recursive walk** of the backend. On a big, rarely changing share, raise it. |
 | `sync_mode: ondemand` | storage row | Never walks on its own - you trigger it with `POST /api/admin/storages/{id}/sync` (e.g. from the job that writes to the share). |
-| `filex thumb backfill` | CLI | Pays the first-browse cost up front instead of making a user wait (since 0.50 a listing draws what it shows anyway, in the background). Takes `--storage <id\|name>`, `--path <folder or file>`, `--rebuild`, `--limit N`, `--concurrency N`, `--retry-failed`, `--retry-skipped`. The same walk as **Admin → Tools → Thumbnail repair** ([thumbnails.md → Repair](thumbnails.md#repair-catching-up-existing-files)). |
+| `filex thumb backfill` | CLI | Pays the first-browse cost up front instead of making a user wait (since 0.50 a listing draws what it shows anyway, in the background). Takes `--storage <id\|name>`, `--path <folder or file>`, `--rebuild`, `--limit N`, `--concurrency N`, `--retry-failed`, `--retry-skipped`. The same walk as **Admin → Maintenance tools → Thumbnail repair** ([thumbnails.md → Repair](thumbnails.md#repair-catching-up-existing-files)). |
 | `FILEX_THUMB_BACKFILL_ON_BOOT=once` | env | Same thing, once, in the background at startup. |
 | `disable_presign: false` | S3 `config` | The one speed-up here: with presigning ON, downloads (panel *and* public share links) are a redirect straight to the bucket instead of bytes through filex. Only when the bucket's `endpoint` is reachable from your users' browsers and accepts SDK-signed URLs; the default (`true`, since v0.42.2) streams, because a LAN-only MinIO turned every share download into a dead link (issue #32). |
 
@@ -1848,7 +1848,7 @@ worse":
 
 **Disk.** The cache directory (`<data_dir>/cache`) has a **global** ceiling,
 `FILEX_CACHE_MAX_BYTES`, default 20 GiB (since 0.57 the [seed](CONFIGURATION.md#variables-that-seed-a-stored-setting)
-of *File cache size* on **Admin → Settings → General**), enforced with LRU eviction and counting
+of *File cache size* on **Admin → General**), enforced with LRU eviction and counting
 copies that are still being fetched. It is never unlimited. An entry a request
 is currently reading is never evicted; when nothing can be freed, the new file
 is simply not prepared and streams from the backend as before.

@@ -276,7 +276,7 @@ async function main() {
     await page.getByRole('option', { name: /^Viewer/ }).click();
     await mustSay(form.getByRole('combobox', { name: 'Role' }), 'the role picked', ['Viewer']);
     await page.waitForFunction(() => document.querySelector('input[name="new-user-quota-gb"]')?.value === '2', null, { timeout: 20_000 });
-    await mustSay(form, 'the Add user form', ['Storage quota', 'Filled in from Settings → New accounts for the role picked.']);
+    await mustSay(form, 'the Add user form', ['Storage quota', 'Filled in from General → New accounts for the role picked.']);
     await page.mouse.move(4, 4);
     await still(page);
     await shootWhole(page, page.locator('dialog[open] [role="dialog"]').last(), SET, 'users-add-quota-1440.png', { restore: { width: 1440, height: 900 } });

@@ -45,7 +45,7 @@ func TestEnvAuthEntries_LDAPReadsGroupsLikeThePage(t *testing.T) {
 
 	e := build(t, "")
 	require.Equal(t, "memberOf", e.Config()["group_attr"], "no FILEX_LDAP_GROUP_ATTR: memberOf, so people's groups are read")
-	require.Equal(t, page.Default, e.Config()["group_attr"], "the Identity providers page's default, the same value")
+	require.Equal(t, page.Default, e.Config()["group_attr"], "the Sign-in methods page's default, the same value")
 	require.Equal(t, "memberOf", e.Display["group_attr"], "and the page shows it on the environment's provider")
 
 	require.Equal(t, "isMemberOf", build(t, "isMemberOf").Config()["group_attr"], "a named attribute is kept")

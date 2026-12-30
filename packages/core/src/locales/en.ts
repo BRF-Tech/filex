@@ -382,7 +382,7 @@ export const en: Record<string, string> = {
      at a diagram is told what they can do; `_admin` - someone who can fix it -
      is told where. */
   'viewer.drawio.disabled': 'Diagrams cannot be opened here: this server has no draw.io. Download the file to open it elsewhere.',
-  'viewer.drawio.disabled_admin': 'draw.io is not set up on this server. Set it up in the admin panel under External services.',
+  'viewer.drawio.disabled_admin': 'draw.io is not set up on this server. Set it up in the admin panel under Office and previews.',
   'viewer.drawio.load_failed': 'This diagram could not be read. Download it to open it elsewhere.',
   'viewer.drawio.save_failed': 'The diagram could not be saved. Your changes are still in the editor - try again.',
   'viewer.archive.entries': '{n} files',
@@ -516,10 +516,10 @@ export const en: Record<string, string> = {
   'viewer.office_unconfigured':
     'Office documents cannot be opened here: this server has no ONLYOFFICE document server. Download the file to open it on your computer.',
   'viewer.office_unconfigured_admin':
-    'ONLYOFFICE is not set up on this server, so office documents cannot be opened here. Set it up in the admin panel under External services.',
+    'ONLYOFFICE is not set up on this server, so office documents cannot be opened here. Set it up in the admin panel under Office and previews.',
   'viewer.office_unreachable': 'The document server is not answering right now. Try again later, or download the file.',
   'viewer.office_unreachable_admin':
-    'The ONLYOFFICE document server is not answering. Check it in the admin panel under External services.',
+    'The ONLYOFFICE document server is not answering. Check it in the admin panel under Office and previews.',
   /* Task #92: the editor runs in a frame on another origin (the document
      server's own, or the interface origin), and that page never answered -
      the address does not reach this filex. */
@@ -546,8 +546,8 @@ export const en: Record<string, string> = {
   /* The explorer's Open on a document the document server would open, when
      there is none - shown to an administrator only (everyone else is not
      offered the entry at all; lib/serviceGate). */
-  'ctx.needs_onlyoffice': 'ONLYOFFICE is not set up - set it up in the admin panel under External services.',
-  'ctx.needs_drawio': 'draw.io is not set up - set it up in the admin panel under External services.',
+  'ctx.needs_onlyoffice': 'ONLYOFFICE is not set up - set it up in the admin panel under Office and previews.',
+  'ctx.needs_drawio': 'draw.io is not set up - set it up in the admin panel under Office and previews.',
   'viewer.pdf_inline_failed': 'Your browser could not display this PDF inline.',
   'viewer.too_large': 'File is too large (>1 MB).',
   'viewer.csv_rows': '{n} rows',
@@ -862,7 +862,7 @@ export const en: Record<string, string> = {
   'plugin.not_applicable': 'This action does not apply to the selection',
   'plugin.needs_engine': '{name} is not installed on this server - install it and restart filex.',
   'plugin.needs_other': '{name} is not available on this server.',
-  'plugin.needs_office': 'Office documents need an office engine, and none runs on this server - install the Office editor app (Apps) or connect {name} under External services.',
+  'plugin.needs_office': 'Office documents need an office engine, and none runs on this server - install the Office editor app (Apps) or connect {name} under Office and previews.',
   'plugin.confirm.title': 'Confirm',
   'plugin.confirm.cancel': 'Cancel',
   'plugin.confirm.run': 'Run',

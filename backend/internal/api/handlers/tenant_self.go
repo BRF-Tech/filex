@@ -103,7 +103,7 @@ func (h *TenantSelf) target(w http.ResponseWriter, r *http.Request) (*model.Prov
 		return nil, false
 	}
 	if p.IsSupertenant {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "platform_tenant", "message": "the platform's own sign-in is on Admin → Identity providers"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "platform_tenant", "message": "the platform's own sign-in is on Admin → Sign-in methods"})
 		return nil, false
 	}
 	return p, true

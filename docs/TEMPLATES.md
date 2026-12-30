@@ -98,7 +98,7 @@ link gets the address's.
 
 ## The editor
 
-![Admin, Settings, Templates: the mails and pages, the share mail's source in the code editor with a sign-off added, and the preview the server rendered (dark theme)](https://filex.sh/shots/templates/templates-editor-dark-1440.2406b310bff8.png)
+![Admin, Settings, Templates: the mails and pages, the share mail's source in the code editor with a sign-off added, and the preview the server rendered (dark theme)](https://filex.sh/shots/templates/templates-editor-dark-1440.a99401e09de2.png)
 
 - **The source** is filex's code editor - the one the file preview edits
   code in (Monaco): Liquid and HTML in colour, line numbers, the usual
@@ -133,7 +133,7 @@ for that mail or page, the template's row shows when and why it failed, and
 the server's log says it too. A broken template never costs somebody their
 mail or a visitor their page.
 
-![A misspelled variable: the line the engine refused is marked in the editor, and its words are under the preview (dark theme)](https://filex.sh/shots/templates/templates-error-dark-1440.957929a9072d.png)
+![A misspelled variable: the line the engine refused is marked in the editor, and its words are under the preview (dark theme)](https://filex.sh/shots/templates/templates-error-dark-1440.f47dfa0a8c49.png)
 
 ## Writing a template
 

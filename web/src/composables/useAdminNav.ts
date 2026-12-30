@@ -1,7 +1,7 @@
 /**
  * The admin menu as THIS reader sees it, bound to this app: one computation
- * for every place that draws the menu (components/AdminNav.vue - the top
- * bar and the phone's drawer) or searches it (components/AdminSearch.vue,
+ * for every place that draws the menu (components/AdminNav.vue - beside
+ * the page and in the phone's drawer) or searches it (components/AdminSearch.vue,
  * task #168).
  *
  * ⚠⚠ Why it is shared: a page the menu does not offer must not turn up in

@@ -19,14 +19,310 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.75.3, 29 December 2026
-A small patch that everyone who edits documents in an app should take. With the focus on filex's own bar, Escape closed a document that was open in the office editor, draw.io or filextext without asking, and unsaved changes were lost; on a phone, Back did the same. It now asks first. On Windows, LibreOffice no longer leaves a conflict copy beside the document at every save on a filex mount drive, and a mounted drive tells the program when a rename failed because the server went away in the middle of it. The desktop app on Windows can stop syncing a Files On-Demand folder again, thanks to @monster1991 (GitHub #214). There is no migration and nothing to configure.
+::: tip Latest - v0.76.0, 30 December 2026
+A big minor for everyone, with security fixes: please upgrade, and read the upgrade notes first. Nothing deleted or overwritten goes for good for 30 days now, and an administrator can put a storage or a folder back to how it was at an earlier moment, with a preview of every file. Rules do things with files by themselves: tag, copy, move, delete or tell you when a file arrives, or every hour, day or week. filex mount needs nothing installed on Windows and macOS, opens encrypted folders, and is in the desktop app too; what a crash interrupted can be brought back. Several people can edit a text at once, in encrypted folders as well. In the desktop app you can make folders, add, rename, move and delete while the server is away. Every file filex writes has a checksum, and a damaged upload is refused. There are guides for moving in from Google Drive, Dropbox, OneDrive and SharePoint. On Windows, what you changed in a file of a Files On-Demand folder was never sent from 0.68.0 on: it is still on your computer, and goes up once the desktop app is updated. Security: folder permissions hold for everything inside a folder and on every storage, archives included. Thanks to @ooclaar and @jottlebone for the reports. Before you upgrade: the protection period uses more disk space and can be shortened or turned off in Admin, Settings, Protection; a file request whose maker may not add files there stops taking uploads; SFTP, FTPS, NFS and S3 refuse readable files in an encrypted folder; and a backup that reads encrypted folders from a filex mount drive needs --encrypted-raw. The migrations run on the first start and only add. The CHANGELOG has the full notes.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.75.3
-docker pull ghcr.io/brf-tech/filex:full-v0.75.3
+docker pull ghcr.io/brf-tech/filex:slim-v0.76.0
+docker pull ghcr.io/brf-tech/filex:full-v0.76.0
 ```
+
+## v0.76.0
+
+<span class="filex-release-date">30 December 2026</span>
+
+A big minor for everyone, with security fixes: please upgrade, and read the upgrade notes first. Nothing deleted or overwritten goes for good for 30 days now, and an administrator can put a storage or a folder back to how it was at an earlier moment, with a preview of every file. Rules do things with files by themselves: tag, copy, move, delete or tell you when a file arrives, or every hour, day or week. filex mount needs nothing installed on Windows and macOS, opens encrypted folders, and is in the desktop app too; what a crash interrupted can be brought back. Several people can edit a text at once, in encrypted folders as well. In the desktop app you can make folders, add, rename, move and delete while the server is away. Every file filex writes has a checksum, and a damaged upload is refused. There are guides for moving in from Google Drive, Dropbox, OneDrive and SharePoint. On Windows, what you changed in a file of a Files On-Demand folder was never sent from 0.68.0 on: it is still on your computer, and goes up once the desktop app is updated. Security: folder permissions hold for everything inside a folder and on every storage, archives included. Thanks to @ooclaar and @jottlebone for the reports. Before you upgrade: the protection period uses more disk space and can be shortened or turned off in Admin, Settings, Protection; a file request whose maker may not add files there stops taking uploads; SFTP, FTPS, NFS and S3 refuse readable files in an encrypted folder; and a backup that reads encrypted folders from a filex mount drive needs --encrypted-raw. The migrations run on the first start and only add. The CHANGELOG has the full notes.
+
+## What changed
+
+### Security
+
+- **Extracting an archive asks your permissions for every file in it**.
+- **Permissions on something inside a folder hold when the folder is deleted, moved, renamed or restored**.
+- **A file request and an app's public page act with the permission of the person who made them, at that moment**.
+- **Folder limits hold on every storage**.
+
+### Upgrade notes
+
+What to know before the update, for whoever runs the server:
+
+- ⚠ **The disk fills faster: a protection period of 30 days is on after the
+  update.** Until it is over nothing deleted or overwritten goes for good, so
+  deleted files stay for 30 days where the trash kept them for less, and files that
+  change often keep up to 48 hourly and 30 daily versions. **Admin → Settings →
+  Protection** makes it 14 days or turns it off
+  ([what it costs](./TRASH-VERSIONING.md#what-it-costs-on-disk)). A script that
+  empties the trash with an API key frees less space than before: a protected entry
+  or version answers `409 protected`, and no key overrides that.
+- ⚠ **Some file request links close.** A request takes files only while the person
+  who made it may add files to that folder. Links of people whose role or access has
+  no `files.create` there stop taking uploads; give the permission back, or have
+  somebody who holds it make a new link.
+- ⚠ **A folder operation with something in it that is not allowed is refused as a
+  whole.** Deleting, moving, renaming and restoring a folder ask the permissions for
+  everything inside, on every door. Where a rule protects one file, the folder around
+  it stays where it is. The standard roles without folder exceptions notice nothing.
+- ⚠ **SFTP, FTPS, NFS and S3 refuse readable files in an end-to-end encrypted
+  folder**, as WebDAV and the web app do already. If a script, a scanner or a backup
+  writes there, encrypt a folder with `filex encrypt` and send that, or point it at a
+  folder that is not encrypted.
+- ⚠ **A backup that reads encrypted folders from a `filex mount` drive needs
+  `--encrypted-raw`.** Without it a folder that was not unlocked does not open on
+  the drive any more, and one that was is backed up **decrypted**.
+- **The database migrations run at the first start and only add** tables and columns:
+  the record of file changes, rewinds, rules and what editing together needs. Nothing
+  that is stored is rewritten. Make your usual backup first.
+
+### Added
+
+**Getting files back**
+
+- **A protection period of 30 days** (#213). Until it is over, an entry of the trash
+  and a version cannot be deleted for good, whoever asks. Besides the newest versions
+  of a file, the first one of every hour (two days back) and of every day is kept, so
+  saving over a file again and again does not push the good content out. The
+  platform's operator can delete something earlier with a reason, which goes to the
+  audit log. What you tick to delete while encrypting a file or a folder does not wait
+  ([why, and what that leaves open](./TRASH-VERSIONING.md#encrypting-is-not-held-back)).
+- **Rewind: a storage or a folder goes back to an earlier moment** (#213). Choose the
+  moment, and the accounts whose changes to undo if it is about some of them. A
+  preview lists every file with what would happen to it; then what was overwritten and
+  deleted comes back, and files made since go to the trash, to a folder, or stay. What
+  is replaced is kept as a version, a file changed after the preview is left alone,
+  and a run can be stopped and resumed. Moves are listed, not undone. For
+  administrators, a tenant's on its own storages ([Rewind](./ADMIN-PANEL.md#rewind)).
+- **A record of what happens to files**, which Rewind reads: every file and folder
+  created, changed, moved, deleted or found changed by a scan, for the protection
+  period and a week (#213).
+- **Versions of files overwritten over SFTP, FTPS and NFS, storage by storage**
+  (#213), under **Keep versions of files overwritten over SFTP, FTPS and NFS** on a
+  storage's page. Off until you turn it on: each version is a whole copy and uses
+  additional disk space.
+
+**Files that arrive or stay damaged**
+
+- **Every file filex writes has a SHA-256**, on every surface: WebDAV, SFTP, FTPS,
+  NFS, S3, small uploads, the API, apps, the office editor, copies and imports,
+  where only large uploads had one. It is computed while the bytes are written. A
+  file changed outside filex says its checksum is out of date. Updating reads
+  nothing: older files get theirs from the damaged file check, if you turn it on.
+- **A damaged upload is refused before it replaces anything.** The web app, the
+  desktop app and the CLI declare the checksum of what they send; a damaged chunk
+  is sent again by itself. Scripts can declare one with `hash` or `Content-Digest`.
+- **The damaged file check names a version you can restore** for each damaged file,
+  and says whether it has the content the file should have.
+
+**Rules**
+
+- **Rules and scheduled jobs: filex does something with files by itself**
+  ([GitHub discussion #101](https://github.com/BRF-Tech/filex/discussions/101)). When a
+  file arrives in a folder, whichever way it came, or every hour, day or week: add
+  tags, copy, move, put in the trash, or tell you. Files are chosen by name,
+  extension, size and age, and a preview says how many fit before you save. Everybody
+  makes their own under **Account settings → Rules** or from a folder's menu. A rule
+  acts with its owner's permission at that moment, and stops and says why when that is
+  gone ([docs/RULES.md](./RULES.md)).
+- **A rule that deletes waits for an administrator**, who sees how many files it would
+  put in the trash now, how much that is, and which. It waits again after every change
+  of what it does. **Admin → Files & storage → Rules** has everybody's rules, what each
+  did to which file, and a switch for each; **Admin → Settings → General** switches the
+  feature off (`FILEX_RULES_ENABLED`). Also in the API (`/api/files/rules`) and as six
+  MCP tools.
+
+**Encrypted folders, wherever you work**
+
+- **`filex mount` opens encrypted folders** on Windows, macOS and Linux (#208).
+  `--unlock docs://Accounts` asks for the password or the recovery key, and programs
+  see ordinary files, also where the names are encrypted. Files are decrypted and
+  encrypted on your computer; the server gets what the browser would send. When the
+  folder gets a new key while the drive is up, a save waits, encrypted, until the new
+  password is given.
+- **An encrypted folder is live**, in the browser and on a drive: a file on screen
+  follows its new version and says who saved it, a new folder key is asked for at
+  once, and you can ask whoever has a file open in another program to edit it together
+  with you.
+- **A file of an encrypted folder opens in its own tab**, with the folder's password:
+  in the app that edits it, together with the others who have it open, or read-only in
+  filex's viewer.
+- **"Not encrypted" marks a readable file in an encrypted folder**, in the list, the
+  grid, the gallery and the details panel; `plaintext: true` in the API and on the
+  agent's rows.
+
+**Editing a text together**
+
+- **Several people can edit a text at once** in the web editor: code, Markdown and
+  plain text, in ordinary and in unlocked encrypted folders. You see who is in the
+  file and their cursors, undo is your own, and what you typed is kept through a lost
+  connection or a closed tab.
+- **`filex coedit` opens, follows and edits such a text from a terminal**, in your own
+  editor. Text from an encrypted folder that could not be sent is kept encrypted on
+  your computer.
+
+**The server as a drive**
+
+- **`filex mount` needs nothing installed on Windows and macOS.** Where WinFsp is
+  missing it connects the system's own network drive, over SMB 3.1.1 (Windows 11 24H2
+  or later, macOS) or WebDAV, to a server inside the command that only this computer
+  reaches. `--via` chooses, `--no-os-mount` prints the address instead, and the folder
+  or drive letter can be left out. On macOS 15 and 26 the drive was tried with
+  LibreOffice, not with Microsoft Office.
+- **The desktop app attaches the server as a drive**, the one `filex mount` makes. You
+  choose its letter on Windows, and it comes back after a sleep, a network change, a
+  crash or a new sign-in. Encrypted folders on it open with their password, **Open
+  with filex** on a document there opens the server's own file, and App settings can
+  hand documents that are not in filex to another program. On macOS the drive was
+  tried with the `filex` command on 15 and 26. From the app it was tried on 15 as it
+  is installed, and on 26 only as it runs from the source tree. The snap, the Flatpak
+  and the App Store copy have no drive.
+- **You can see whether everything has reached the server.** `filex mount status` says
+  which files are still being uploaded, how much is left and what failed, with an exit
+  code for scripts; `--wait` returns when it is done and `--timeout` bounds the wait.
+  The desktop app shows the same in *App settings* and the tray.
+- **What a crash interrupted can be brought back.** When filex or the computer stops
+  during an upload, the file stays on your computer with its name, server and account,
+  and the next mount says so. With `filex mount recover` or in the desktop app you
+  upload it, upload it as a copy, save it on the computer or delete it. A newer version
+  on the server is never replaced, and a file of an encrypted folder stays encrypted.
+- **Shutting down during an upload is held up** by `filex mount` on Windows and on
+  Linux with systemd, with the reason on the screen; `--warn-shutdown=false` turns it
+  off. macOS lets no command do this.
+- **What others do shows on the drive as it happens.** Folders are listed again when
+  something in them changes, a file renamed elsewhere is saved under its new name, and
+  the window says when a file you have open got a newer version.
+- **`filex mount status`, `unlock` and `lock` work on a drive that is up**, from any
+  terminal of the same user. `--json` and `--control` are for programs that start a
+  mount, and the docs have a systemd unit that keeps the password out of sight.
+- **How long a mounted drive keeps a document locked after it is closed** is a
+  setting: **Admin → Settings → General**, `FILEX_FILE_LOCKS_RELEASE_SECONDS`, 30
+  seconds as before.
+
+**Without the server**
+
+- **The desktop app's window works while the server is away**
+  ([GitHub discussion #172](https://github.com/BRF-Tech/filex/discussions/172)). In a
+  folder kept on this computer you can make a folder, add files, rename, move and
+  delete. The strip above the files counts what is waiting, and a click lists it. A
+  rename or move is sent as one, so versions, share links, tags and comments stay.
+  Where somebody changed the same thing on the server, both are kept or the list says
+  what happened, also when the server did not allow it
+  ([what happens when](./DESKTOP.md#working-without-the-server)). An item renamed in
+  File Explorer or Finder is still a deletion and a new file for the sync.
+- **Started without the server, the file list speaks a language pack's language too.**
+  Until now it was in English until the server was back, whatever the language of the
+  account ([docs/DESKTOP.md](./DESKTOP.md#language)).
+- **`filex sync do` and `filex sync pending`**: the same for scripts, one change as
+  JSON and the list of what waits ([docs/SYNC.md](./SYNC.md#changes-made-without-the-server)).
+
+**Moving in**
+
+- **Guides for moving in from Google Drive, Dropbox, OneDrive, SharePoint and other
+  places** (#100). What moves and what does not, copying with rclone or from the
+  service's own download, continuing after a break, checking that everything arrived,
+  and the order of the day you switch. The import dialog links to them
+  ([docs/MIGRATE.md](./MIGRATE.md)).
+
+**For administrators**
+
+- **Storage space: what fills a quota, and the uploads still holding space**
+  ([GitHub #212](https://github.com/BRF-Tech/filex/issues/212)). **Admin → Storage
+  space** splits the figure a quota is held to into files, trash and uploads in
+  progress, and shows the version history beside it, which takes up space but does not
+  count. Under it are the open uploads: whose each one is and where it goes, the bytes
+  it reserves and the bytes that have arrived, its last activity and when an idle one
+  is removed. A tenant's administrator sees their own tenant, the platform operator the
+  whole server or one tenant. Also in the admin API (`GET /api/admin/quota/breakdown`,
+  `GET /api/admin/quota/uploads`) and as the MCP tools `admin_quota_breakdown` and
+  `admin_uploads_list`
+  ([docs/QUOTAS.md](./QUOTAS.md#what-fills-a-quota-and-the-open-uploads)).
+- **An administrator can cancel an upload nobody comes back for.** What arrived is
+  deleted and the space it reserved is free at once, instead of a day later; the
+  upload cannot be resumed, which the confirmation says. One that is being stored is
+  refused. Recorded in the audit log. `DELETE /api/admin/quota/uploads/{id}`, MCP
+  `admin_upload_cancel`.
+- **File activity says which program it was**: browser, desktop app, mounted drive,
+  folder sync or command line, as a column, a filter and a field of the CSV export and
+  the API.
+- **Admin → Users says who uses two-factor authentication**
+  ([GitHub discussion #210](https://github.com/BRF-Tech/filex/discussions/210)): on,
+  off, or required by the account's role and not set up yet, with a filter for each. A
+  tenant's administrator sees their own people. Also in the API, as `two_factor`.
+- **`filex client logout`** ends the session `filex client login` saved, on the server
+  as well as on the computer (#210). When the server cannot be reached, it is removed
+  here all the same and the command says that it is still open there. API keys are left
+  alone. While a `filex mount` drive uses the session nothing is signed out, unless you
+  add `--force` ([docs/CLI.md](./CLI.md#signing-out)).
+- **`FILEX_UPDATE_KEEP_BACKUPS` limits the `filex.bak-<version>` copies that
+  self-upgrades leave beside the binary** (#210). Older ones are deleted after an
+  upgrade that succeeded, and the version just replaced always stays. Not set, all of
+  them are kept, as before ([docs/UPDATES.md](./UPDATES.md#how-many-copies-are-kept)).
+
+**For developers**
+
+- Embedding: `desktopSync.offlineDo` and `offlinePending`, and `can_write` in the
+  answer of `desktopSync.offline`; without them the explorer is as before.
+  `config.confirmUpload` lets a host page stop an upload into a folder that is not
+  encrypted before anything is sent.
+- Apps: an editing session survives a lost connection and a new folder key
+  (`coedit.join` with `resume` and `lock`, `coedit.unsent`, `coedit.line`,
+  `coedit.rekey`, `save.closing`).
+- API: `/api/files/coedit` edits a text together, and its `status` says who is in a
+  file; an upload can name the folder key it was encrypted with (`e2e_key`), and one
+  made with an older key answers `409 E2E_KEY_CHANGED`.
+
+### Changed
+
+- ⚠ **SFTP, FTPS, NFS and S3 no longer store an unencrypted file in an end-to-end
+  encrypted folder**, and where its names are encrypted no protocol, WebDAV included,
+  makes a new readable name there. The reason is said where the protocol can say one.
+  Encrypted files, and copies of encrypted folders and vaults, still go in. Readable
+  text added to an encrypted file or written into it is refused as well, through any
+  door, and the file stays as it was. Over NFS, `cp` onto an encrypted file is refused:
+  use `cp --remove-destination`.
+- ⚠ **An encrypted folder nobody unlocked does not open on a `filex mount` drive.** It
+  was shown as ciphertext before; `--encrypted-raw` shows that, now with the key file
+  without which no copy can be opened.
+- ⚠ **A synced folder cannot be on a filex drive or in an open vault**, nor have one
+  inside it: an encrypted folder reads as plain text there, and syncing would put that
+  on the server. Such a pair is refused with the reason, and nothing is changed. Your
+  own share that filex cannot tell apart is allowed with `filex sync allow`,
+  `--not-filex` or a button in the desktop app.
+- **A save from ONLYOFFICE or an app is refused once the document's folder is
+  encrypted**, and so is restoring a version from before: each would put a readable
+  file there. The people editing are told to download their work.
+- **The desktop app asks before files from an encrypted folder are sent somewhere they
+  would be readable**, and makes no working copy of them on the server; `filex client upload` warns in one line.
+- **A kept folder the server refused is not shown while the server is away.** The files
+  themselves stay on the computer: withdrawing access does not take back copies that
+  were synced.
+- **"Delete the original for good" is no longer only an administrator's.** When you
+  encrypt one file, you can choose it for a file of your own, if you may delete for
+  good there; its trash entry and its versions go with it. The server first checks that
+  the encrypted copy is stored (`POST /api/files/e2e/purge-original`; audit
+  `e2e.original_purged`).
+- **Versions of a file deleted or renamed on the storage itself are kept** for the
+  protection period, and return when a file comes back to the same path, for example
+  after a drive was not mounted during a scan. They used to be deleted at the next scan.
+- During the protection period `DELETE /api/admin/trash/{id}` and `DELETE /api/admin/versions/{id}` answer **409** `protected`, emptying the trash leaves what
+  is protected, and `POST /api/files/e2e/cleanup` keeps the versions of files that are
+  still readable (`versions_held`).
+- When an encrypted folder gets a new key, the people editing in it are asked to save
+  first and then for the new password, in place.
+- `.DS_Store`, `._*`, `Thumbs.db` and `desktop.ini` that the system writes on a `filex mount` drive stay in memory and no longer reach the server.
+- An embedded explorer with `openInHost` no longer emits `file-opened` for a file it
+  opened in the page itself.
+- **MCP tools say what they do before they are called**: every tool has a title and
+  the read-only, destructive, idempotent and open-world hints, and the file tools'
+  texts name the rights, limits and side effects ([Tool set](./MCP.md#mcp-endpoint-apiaimcp)).
+
+**This release has more to it than fits on one page.** Not shown here: Fixed. It is in [CHANGELOG.md](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0760---2026-12-30), with each security fix in full and every earlier release.
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.76.0) · `ghcr.io/brf-tech/filex:slim-v0.76.0`
 
 ## v0.75.3
 
@@ -72,7 +368,7 @@ A small patch that everyone who edits documents in an app should take. With the 
 - **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
 - **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
 
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.75.3) · `ghcr.io/brf-tech/filex:slim-v0.75.3`
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.75.3) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.75.3`
 
 ## v0.75.2
 
@@ -1750,98 +2046,13 @@ Saved searches follow your account, scanned PDFs become searchable, and a copy o
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.69.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.69.0`
 
-## v0.68.2
-
-<span class="filex-release-date">12 December 2026</span>
-
-A patch for synced folders, the browser's Back button and SFTP storages, with three requests from @factoryhub (issue #163). In the desktop app, a folder added while When to sync keeps to Evenings & nights or Nights no longer stays empty until the window opens: its first sync runs at once, and the window holds it from its second round on. A folder's right-click offers Sync this folder… beside Keep on this computer, which is App settings → Sync a folder… with the server folder already chosen. And the accounts' own folders, which a synced copy carried onto the disk under their owners' ids, are now named after their owners on the computer, in the desktop app, filex sync and Files On-Demand alike; the server keeps the ids, and a copy made before 0.68.2 keeps the folders it already has. In the web app, and in an embed that keeps its folder in the address, the browser's Back and Forward now move between the folders you opened instead of leaving filex, thanks to @mgarmash (pull request #169, issue #168). Replacing a file on an SFTP storage with overwrite versioning on now works - the copy of the old version went to a folder the SFTP driver did not create, and the server refused the overwrite rather than lose it - also thanks to @mgarmash (pull request #167, issue #166). There is no migration.
-
-## What changed
-
-### Added
-
-- **Right-click a folder → Sync this folder…** in the desktop app (reported by
-  @factoryhub in [GitHub #163](https://github.com/BRF-Tech/filex/issues/163);
-  task #481). It is *App settings → Sync a folder…* with the server folder
-  already chosen: the app asks only where on this computer to sync it.
-  Before, that flow was reachable from App settings alone, and the folder's
-  own menu offered only *Keep on this computer*, which mirrors under the
-  filex folder. It is offered beside *Keep on this computer* on a folder
-  nothing synced covers yet; the explorer shows it where the host says it can
-  sync (the desktop app), so the web app and the embeds are unchanged.
-- **Accounts' own folders are named after their owners on this computer**
-  (reported by @factoryhub in
-  [GitHub #163](https://github.com/BRF-Tech/filex/issues/163); task #481).
-  The server stores each account's own folder under the account's uid, and a
-  synced copy carried that uid onto the disk, so an administrator keeping the
-  storage saw a row of `1a2b3c4d-…` folders and no way to tell whose they
-  were. The desktop app, `filex sync` and Files On-Demand now give such a
-  folder its owner's name (the one the explorer shows: display name, then
-  username, then address), `Ali (1a2b3c4d)` when two owners share a name or a
-  real item has it. Only on the computer: the server keeps the uid, changes
-  go both ways through the engine's name pairing, and nothing on the server
-  is uploaded, made, renamed or deleted because of it. The name is given once
-  and kept, so an owner renamed later renames nothing. A copy made before
-  0.68.2 keeps its uid folders (renaming them under a running mirror is not
-  safe); folders new to it take the names. *Keep on this computer* on *My
-  folder* itself still mirrors it under its uid
-  ([docs/SYNC.md](./SYNC.md#accounts-own-folders)). Along with it, a
-  change the server announces inside a folder synced under another name (an
-  own folder, or a [safe name](./SYNC.md#names-your-computer-cannot-hold))
-  is carried by that folder's own pass; it used to wait for the next full
-  pass. The name pairing is now written before anything of a pass is carried
-  out, so a pass stopped half-way cannot leave files whose pairing is lost.
-
-### Fixed
-
-- **A folder's first sync no longer waits for the sync window** (reported by
-  @factoryhub in [GitHub #163](https://github.com/BRF-Tech/filex/issues/163);
-  task #481). With *When to sync* set to *Evenings & nights* or *Nights*, a
-  folder added during the day stayed empty on the computer until the window
-  opened, and nothing said why. A pair that has never finished a round now
-  syncs at once, at any hour, and that round is not stopped when the window
-  closes; the window holds the pair from its second round on. A watcher also
-  reads the pair list while the window is closed, so a folder added then is
-  picked up straight away, and `filex sync run --window` outside the window
-  runs the first sync of new pairs and leaves the others
-  (`sync: outside the sync window …; folders synced before wait for it`).
-- **Browser Back/Forward walk the explorer's folder trail instead of leaving
-  the app** (by @mgarmash in
-  [PR #169](https://github.com/BRF-Tech/filex/pull/169); GitHub #168,
-  task #480). In the hash persistence modes a folder the person opens is now a
-  browser history entry, so the browser's own Back and Forward commands move
-  between folders, virtual views and the storage picker inside the explorer.
-  The first restore, a clamped root, dead-link cleanup, a tab switch and the
-  load answering Back/Forward replace the entry they stand on rather than
-  adding noise; Home is canonicalised as `#.home`, so the view a session
-  started from has an address of its own, and the picker itself is `#/`, so it
-  remains distinct from a hashless URL on a remount. The SPA router no longer
-  mistakes a one-segment folder hash for a settings-card anchor either.
-- **Replacing a file on an SFTP storage with overwrite versioning on
-  works** (by @mgarmash in
-  [PR #167](https://github.com/BRF-Tech/filex/pull/167); GitHub #166,
-  task #477). The copy kept before the overwrite goes to
-  `.versions/<node>/`, a folder that does not exist before a file's first
-  version; the SFTP driver's copy did not create it, as its upload and move
-  already did, so the copy failed with `storage: not found` and the server
-  refused the overwrite (HTTP 503) rather than lose the old bytes, whether
-  the file was replaced from the web, the desktop app or `filex sync`.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0682---2026-12-12)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.68.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.68.2`
-
 ## Earlier releases
 
-The 171 releases before v0.68.2, in brief. Full notes are on GitHub.
+The 172 releases before v0.69.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.68.2](https://github.com/BRF-Tech/filex/releases/tag/v0.68.2) | 12 December 2026 | A patch for synced folders, the browser's Back button and SFTP storages, with three requests from @factoryhub (issue #163). |
 | [v0.68.1](https://github.com/BRF-Tech/filex/releases/tag/v0.68.1) | 11 December 2026 | A patch for the share dialog, by @amr8t (pull request #165). The dialog now says what it used to do without a word: the PIN it prints after a link is made is shown there only once, so save it then (My shares → Copy PIN reads it… |
 | [v0.68.0](https://github.com/BRF-Tech/filex/releases/tag/v0.68.0) | 11 December 2026 | Files On-Demand comes to File Explorer on Windows, and this release fixes two reported security holes. |
 | [v0.67.0](https://github.com/BRF-Tech/filex/releases/tag/v0.67.0) | 9 December 2026 | Folders open under a drag, a shared file drags straight to the desktop, and an S3 key can answer to a bucket name of its own. |
@@ -2016,4 +2227,4 @@ The 171 releases before v0.68.2, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-29 from 191 published releases.</small>
+<small>Last refreshed 2026-12-30 from 192 published releases.</small>

@@ -137,7 +137,7 @@ a file: flag, then variable, then `cli.yaml`.
 > Apply it only if you know what you are doing.
 
 The token may be a **session token** (minted by `login`) or a durable
-**API token** - an API key from the admin panel's API / MCP page or the explorer's
+**API token** - an API key from the admin panel's API keys and MCP page or the explorer's
 **API keys** entry - the
 server accepts both as `Authorization: Bearer`.
 
@@ -529,7 +529,7 @@ filex client archive extract docs://in/gizli.zip docs://acilan --password-stdin
 
 The server packs and unpacks - nothing is downloaded. ZIP, 7z and the TAR
 family, and passwords for ZIP and 7z, as far as the administrator allows them
-(Settings -> Archives, [ARCHIVES.md](ARCHIVES.md)). The format comes from the
+(Admin -> Archives, [ARCHIVES.md](ARCHIVES.md)). The format comes from the
 archive's name unless `--format` says otherwise; `--encrypt-names` encrypts a
 7z's file names too, `--compression 1-9` sets the level, `--member` extracts
 one entry (repeatable). An archive is extracted on its own storage.
@@ -622,7 +622,7 @@ filex client plugins requests                 # waiting ones; --status all for e
 Request #7: install app sign 0.1.1 - pending
 Permissions: files:read, files:write, …
 sha256:      4dddf289c4b0…
-The request is waiting for an administrator's approval in the admin panel (Plugins → Install requests). …
+The request is waiting for an administrator's approval in the admin panel (Apps and plugins → Install requests). …
 ```
 
 `--reason` is required. Asking again for the same source answers the waiting
@@ -659,7 +659,7 @@ feed is asked after them, with a short wait of its own. `--offline` skips
 disabled.
 
 Platform administrators can run the same report on demand from **Admin →
-Maintenance & records → Diagnostics** (*Run checks*; *Skip update check* is
+Diagnostics** (*Run checks*; *Skip update check* is
 `--offline`; the Status column sorts by severity), or with
 `POST /api/admin/doctor?offline=true&lang=en` (no body). It is a POST because
 it writes to every writable storage. One run at a time: a second request while
@@ -1657,10 +1657,11 @@ client. No FUSE, nothing to install.
   listed on the terminal and kept on this computer (below); the mount shows the
   last committed state.
 - **When the server refuses what was saved** (no room, no permission, a storage
-  made read-only), the terminal says why and every further change is refused
-  with that reason, so the next save fails in the program. GNOME's `gio` mount is
-  the exception: a program there is told that the save went well, so look at the
-  terminal. The mount tries
+  made read-only), a notification on your desktop says so, the terminal says why,
+  and every further change is refused with that reason, so the next save fails in
+  the program. GNOME's `gio` mount is the exception: a program there is told that
+  every save went well, so go by the notification. On Linux it needs `notify-send`
+  (libnotify); without it only the terminal says it. The mount tries
   again every 30 seconds and takes changes again once it is stored. When the
   server says beforehand that there is not enough room, nothing is uploaded;
   what a refused save did upload is deleted again.

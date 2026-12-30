@@ -19,7 +19,7 @@ saved with, so an upgrade changes nobody's access
 > the roles are **Admin → Roles**. (Before 0.49 the grants page was called
 > *Permissions*.)
 
-![Admin → Folder access: every per-folder grant - who, which storage, which path, which level](https://filex.sh/shots/roles/folder-access-1440.f3c2ad99244b.png)
+![Admin → Folder access: every per-folder grant - who, which storage, which path, which level](https://filex.sh/shots/roles/folder-access-1440.a2e3b24f98fa.png)
 
 > A grant can also be given to a **group** - every member holds it, the
 > highest covering level still wins and the account ceiling still caps it.
@@ -126,7 +126,7 @@ the application, in one place for every engine.
 **Open to every new account.** A storage with access control off is warned
 about when a sign-in provider opens an account for anybody at a first sign-in
 (`auto_create` on and `allowed_groups` empty): on the storage list, on the
-storage's page and on **Admin → Identity providers**, with one click to the
+storage's page and on **Admin → Sign-in methods**, with one click to the
 storage's **Access** section, where access control is turned on after choosing
 who keeps access. The warning goes when access control is on, or when the
 provider opens accounts only for members of some groups (or not at all). The
@@ -141,7 +141,7 @@ tenant), and a tenant's administrator, who manages no provider, is not told.
 ### What a new account starts with
 
 A storage with access control on is reached only through a grant: a newcomer
-who has none sees an empty page. **Admin → Settings → General → New accounts** says
+who has none sees an empty page. **Admin → General → New accounts** says
 what every account filex opens **by itself** starts with, so nobody has to wait
 for an administrator to find them (GitHub discussion #148):
 
@@ -165,7 +165,7 @@ for an administrator to find them (GitHub discussion #148):
 Any of them, together or none. One setting for the whole install, with no
 per-provider override.
 
-![Admin → Settings → General → New accounts: a group, a folder to reach and a starting storage quota chosen and saved, and what a new account starts with, in one sentence](https://filex.sh/shots/newaccounts/new-accounts-1440.3ffa26296c5b.png)
+![Admin → General → New accounts: a group, a folder to reach and a starting storage quota chosen and saved, and what a new account starts with, in one sentence](https://filex.sh/shots/newaccounts/new-accounts-1440.50f5504fee61.png)
 
 **Which accounts.** Every account filex opens by itself, through one function
 (`auth.StartNewAccount`):
@@ -213,13 +213,13 @@ given is skipped and logged, and the account opens with the rest:
 
 **The warning.** When no group, no storage and no own folder is chosen and at
 least one storage has access control on, the New accounts card and **Admin →
-Identity providers** say that a new account starts with no storage, with one
+Sign-in methods** say that a new account starts with no storage, with one
 link to the setting. Otherwise both say, in one line, what a new account
 starts with, the own folder included. A person with no storage at all sees
 why on their empty page: the account has no storage yet, and an administrator
 gives it one.
 
-![The New accounts card with nothing chosen while a storage keeps per-item access control on: a new account is given no access](https://filex.sh/shots/newaccounts/new-accounts-warn-1440.ff70cc0e6756.png)
+![The New accounts card with nothing chosen while a storage keeps per-item access control on: a new account is given no access](https://filex.sh/shots/newaccounts/new-accounts-warn-1440.5f37f311ff9c.png)
 
 ![A newcomer approved before anything was chosen: the empty page says the account has no storage yet](https://filex.sh/shots/newaccounts/no-storage-1440.59a530b5f8c6.png)
 
@@ -323,7 +323,7 @@ by default:
   account on lets it in without the confirmation; the address then stays
   unconfirmed, so nobody's first SSO or directory sign-in is given the account
   by it ([SSO.md](SSO.md#an-address-nobody-confirmed)). **Only when email works**:
-  without verified SMTP (**Admin → Settings → General**, the email form and its
+  without verified SMTP (**Admin → General**, the email form and its
   test; [CONFIGURATION.md](CONFIGURATION.md#zero-touch-seeding) for the
   variables) no link could reach anybody, so the step is skipped and the card says so.
   When the link cannot be sent, the account waits for an administrator
@@ -451,14 +451,14 @@ comment:
 
 - **mint it with it** - `comments:rw` in `scopes`
   (`POST /api/tokens`, `POST /api/admin/ai-tokens`), or **Comments → Read and
-  write** on the API keys screens (Admin → API / MCP, and the API keys panel of
+  write** on the API keys screens (Admin → API keys and MCP, and the API keys panel of
   the explorer and the desktop app);
 - **an app connected with Allow asks for it** - `comments` in the `scope` it
   sends ([INTEGRATION.md](INTEGRATION.md#4h-connecting-an-app-with-allow));
   nothing else hands an app's key more than `read`;
 - **or raise an existing one** - `PATCH /api/tokens/{id}` or
   `PATCH /api/admin/ai-tokens/{id}` with `{"permissions": {"comments": "rw"}}`
-  (`"read"` takes it back), **Edit** on Admin → API / MCP, or the token's
+  (`"read"` takes it back), **Edit** on Admin → API keys and MCP, or the token's
   **Actions → Comments: allow writing** on the API keys panel. Only the levels
   change; the verbs and the `root:` stay as they were.
 
@@ -726,7 +726,7 @@ itself. The storage list says each caller's level at every root
 (`storage_info[].perm` on the manager's listings), which is how the explorer
 knows.
 
-![Admin → Storages → a storage → Access: two people and a group given the whole storage, each level changed in its row, and Revoke all access](https://filex.sh/shots/storageaccess/storage-access-1440.c3a292fe253f.png)
+![Admin → Storages → a storage → Access: two people and a group given the whole storage, each level changed in its row, and Revoke all access](https://filex.sh/shots/storageaccess/storage-access-1440.f64f5e4f2258.png)
 
 ![The explorer's storage list: Access… on a storage row's menu](https://filex.sh/shots/storageaccess/storage-row-access-1440.4443aa1cce29.png)
 
@@ -784,7 +784,7 @@ curl -X POST "$FILEX/api/files/permissions" -H "Authorization: Bearer $TOKEN" \
 curl "$FILEX/api/files/permissions?path=team://" -H "Authorization: Bearer $TOKEN"
 ```
 
-![Admin → Folder access: a grant on a whole storage reads Whole storage, beside a folder grant](https://filex.sh/shots/storageaccess/folder-access-whole-1440.3b8978f2607f.png)
+![Admin → Folder access: a grant on a whole storage reads Whole storage, beside a folder grant](https://filex.sh/shots/storageaccess/folder-access-whole-1440.301075829880.png)
 
 ## Endpoints - permissions panel (`/api/files/permissions`)
 

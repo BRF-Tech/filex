@@ -15,9 +15,9 @@ drivers for enterprise directories and gateway-fronted deployments:
 > `auth.drivers`). See
 > [CONFIGURATION.md → Authentication](CONFIGURATION.md#authentication).
 > Since v0.43.0 LDAP and the proxy header can also be configured on **Admin →
-> Identity providers**, applied without a restart and added after `local`; a
+> Sign-in methods**, applied without a restart and added after `local`; a
 > driver the environment lists wins and is shown there read-only. See
-> [SSO.md → Managing providers on the Identity providers page](SSO.md#managing-providers-on-the-identity-providers-page).
+> [SSO.md → Managing providers on the Sign-in methods page](SSO.md#managing-providers-on-the-sign-in-methods-page).
 
 Both drivers **upsert the user into filex's local users table** on success -
 unless `auto_create` is off or `allowed_groups` does not match
@@ -115,13 +115,13 @@ the Helm chart, a camelCase key under `auth.ldap` (`group_attr` is
 | `bind_password` | no | - | Password for `bind_dn`. |
 | `user_filter` | no | `(mail=%s)` | LDAP filter. **Every** `%s` is substituted with the escaped, lower-cased identifier, so a filter may use it more than once. For AD, `(userPrincipalName=%s)` or `(sAMAccountName=%s)` are common. |
 | `email_attr` | no | `mail` | Attribute read back as the account's canonical email. |
-| `start_tls` | no | `false` | Upgrade a plain `ldap://` connection via StartTLS. Ignored for `ldaps://`. On the Identity providers page, turning it off on an `ldap://` address while a bind password is saved needs the password typed again: it does not go over a plain connection it was not saved for. |
-| `ca_file` | no | - | PEM bundle holding a private/internal CA, **appended** to the system trust store. Applies to `ldaps://` and StartTLS alike. Validated at boot. On the Identity providers page a new or changed `ca_file` (or `ca_pem`) needs a saved bind password typed again: whoever names the CA decides which server is trusted. |
+| `start_tls` | no | `false` | Upgrade a plain `ldap://` connection via StartTLS. Ignored for `ldaps://`. On the Sign-in methods page, turning it off on an `ldap://` address while a bind password is saved needs the password typed again: it does not go over a plain connection it was not saved for. |
+| `ca_file` | no | - | PEM bundle holding a private/internal CA, **appended** to the system trust store. Applies to `ldaps://` and StartTLS alike. Validated at boot. On the Sign-in methods page a new or changed `ca_file` (or `ca_pem`) needs a saved bind password typed again: whoever names the CA decides which server is trusted. |
 | `protocol_login` | no | `true` | Let directory accounts sign in over WebDAV, SFTP and FTPS with their directory password. S3 and NFS never receive a password - they use the access keys and exports the account mints in the web app. See [the protocols section](#directory-accounts-on-the-file-protocols). |
 | `auto_create` | no | `true` | Open an account at a person's first sign-in. See [the first sign-in rule](#the-first-sign-in-rule-who-gets-an-account). |
 | `allowed_groups` | no | - | Comma list: only members of one of these directory groups get an account on the first sign-in. |
-| `group_attr` | no | `memberOf` | The entry attribute listing a person's groups, the same default here and on the Identity providers page. It feeds filex groups linked to LDAP groups and the groups directory sync brings in - see [Groups](#groups). `off` reads none: groups are then read only for `allowed_groups` (from `memberOf`) or found by `group_filter`. Before 0.66, unset here meant what `off` means now. |
-| `provider` | no | - | **Multi-tenant installs only.** Tenant slug a newly created account is homed in when the login names no tenant - neither a realm nor a tenant's own address (a bare name over SFTP, FTPS without SNI, an empty Realm on the platform's page). Environment or `config.yaml` only: the Identity providers page has no such field. See [Which tenant a new account lands in](#which-tenant-a-new-account-lands-in). |
+| `group_attr` | no | `memberOf` | The entry attribute listing a person's groups, the same default here and on the Sign-in methods page. It feeds filex groups linked to LDAP groups and the groups directory sync brings in - see [Groups](#groups). `off` reads none: groups are then read only for `allowed_groups` (from `memberOf`) or found by `group_filter`. Before 0.66, unset here meant what `off` means now. |
+| `provider` | no | - | **Multi-tenant installs only.** Tenant slug a newly created account is homed in when the login names no tenant - neither a realm nor a tenant's own address (a bare name over SFTP, FTPS without SNI, an empty Realm on the platform's page). Environment or `config.yaml` only: the Sign-in methods page has no such field. See [Which tenant a new account lands in](#which-tenant-a-new-account-lands-in). |
 | `group_filter` | no | - | Find the person's groups for the LDAP links by a **search** instead of `group_attr`: `%s` is their DN, `%u` the name they signed in with (both escaped). E.g. `(member=%s)`, `(uniqueMember=%s)`, `(memberUid=%u)`. Runs as `bind_dn`. |
 | `group_base_dn` | no | `base_dn` | Where `group_filter` searches. |
 | `sync_interval` | no | - (off) | Run [directory sync](#directory-sync) on its own this often: a duration such as `30m` or `6h`, at least `5m`. Without it, sync runs only from **Sync now**. |
@@ -226,7 +226,7 @@ Where the groups are read:
 - **`group_attr`** - the attribute on the person's own entry, read in the
   same search that found them; no extra round trip. Active Directory has it
   (`memberOf`), and OpenLDAP with the `memberof` overlay. `memberOf` unless
-  set otherwise, on the Identity providers page and from the environment
+  set otherwise, on the Sign-in methods page and from the environment
   (`FILEX_LDAP_GROUP_ATTR`, Helm `auth.ldap.groupAttr`) alike.
 - **`group_filter`** - a search for the groups instead, as the service
   account, under `group_base_dn` (default `base_dn`). For OpenLDAP without the
@@ -271,7 +271,7 @@ An account an LDAP sign-in made is labelled **LDAP** on the Users page
 
 An install can sign people in from more than one directory - a second
 Active Directory domain, a partner's directory. The first is `ldap` (the
-environment's `FILEX_LDAP_*`, or the page's); Admin → Identity providers →
+environment's `FILEX_LDAP_*`, or the page's); Admin → Sign-in methods →
 **Add a provider** → LDAP adds more, each with its own slug, page, settings,
 **Test now**, **Sync now**, schedule and tenants
 ([TENANT-ADMIN.md](TENANT-ADMIN.md)). A new one starts switched off. One made
@@ -310,7 +310,7 @@ files.
 
 ### Testing a configuration
 
-**Test now** on an LDAP provider's page (Admin → Identity providers) - and every save -
+**Test now** on an LDAP provider's page (Admin → Sign-in methods) - and every save -
 checks, in order: the address, the connection (and StartTLS), the service
 bind, the base DN, then what sign-in and sync will find there: how many
 people the user filter lists and how many of them have an e-mail
@@ -325,7 +325,7 @@ optional. Nothing is written. The page lays its settings out as
 
 Sign-in alone makes an account only when a person first signs in, and moves
 their groups only when they sign in again. **Directory sync** reads the whole
-directory instead - Admin → Identity providers → an LDAP provider → **Sync
+directory instead - Admin → Sign-in methods → an LDAP provider → **Sync
 now**, and every
 `sync_interval` on its own:
 
@@ -502,7 +502,7 @@ else.
 | `ldap: user_filter matched more than one entry` (warning) | The filter is ambiguous under `base_dn` (a duplicate or a stale account in another OU). filex refuses rather than picking one. Narrow the filter or the base DN. |
 | Web login works, WebDAV/SFTP/FTPS answers 401 | `protocol_login` is off (or the account has TOTP enabled - see [above](#directory-accounts-on-the-file-protocols)). With TOTP on, mint an API token and use that as the password. |
 | Login rejected even with a correct password, empty password box | An empty password is rejected up front - this guards against directories that treat an empty-password bind as a successful *anonymous* bind. |
-| Login rejected even with a correct password | filex's sign-in limit has locked the account or the address (`429` with `Retry-After` on the web form). **Admin → Sign-in security** lists the locks and unlocks them ([CONFIGURATION.md → Sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits)). |
+| Login rejected even with a correct password | filex's sign-in limit has locked the account or the address (`429` with `Retry-After` on the web form). **Admin → Sign-in limits** lists the locks and unlocks them ([CONFIGURATION.md → Sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits)). |
 | User can log in but has no admin rights | Expected - LDAP has no admin mapping. Elevate them in **admin UI → Users**. There is no `admin_group` for LDAP. |
 | After the upgrade an account's e-mail changed from `alex` to `alex@local` | Expected: the account was [adopted](#accounts-an-older-filex-opened-under-the-bare-name) at its first sign-in (audit `auth.account_adopted`). Its files, shares and role are unchanged. |
 | A new `alex@local` (in a tenant's realm `alex@<realm>.local`) account appeared beside an old `alex` | The old account is in another tenant than the sign-in was for (multi-tenant): the notification `ldap_legacy_account_elsewhere` and the audit row `auth.account_not_adopted` (`reason: other_tenant`) say which. filex does not cross the tenant boundary and does not merge two accounts: the old one keeps its files and can share them with the new one. |
@@ -641,7 +641,7 @@ camelCase key under `auth.headerProxy` (`trusted_ips` is
 | `admin_group` | no | `admin` | The value within `group_header` that creates a new account as admin. |
 | `auto_create` | no | `true` | Open an account for a first-seen user (`FILEX_HEADER_AUTO_CREATE`). See [the first sign-in rule](#the-first-sign-in-rule-who-gets-an-account). |
 | `allowed_groups` | no | - | Comma list (`FILEX_HEADER_ALLOWED_GROUPS`): only a user whose `group_header` names one of these gets an account (see [the first sign-in rule](#the-first-sign-in-rule-who-gets-an-account)). It is only a door: the header's groups are recorded with or without it. |
-| `provider` | no | - | **Multi-tenant installs only.** Tenant slug a newly created account is homed in when the request Host maps to no tenant. Environment or `config.yaml` only: the Identity providers page has no such field. See [Which tenant a new account lands in](#which-tenant-a-new-account-lands-in). |
+| `provider` | no | - | **Multi-tenant installs only.** Tenant slug a newly created account is homed in when the request Host maps to no tenant. Environment or `config.yaml` only: the Sign-in methods page has no such field. See [Which tenant a new account lands in](#which-tenant-a-new-account-lands-in). |
 
 > The **user identifier header is `X-Auth-User`** (fixed). A name header is
 > accepted but unused (filex's users table has no name field today).
@@ -705,10 +705,10 @@ for them, one rule - the same for all of them - decides what happens:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `auto_create` | `true` (`false` for the operating-system providers) | Open an account on the first sign-in. The default keeps today's behaviour: an upgrade leaves nobody outside. For the header proxy, a value the Identity providers page saved under the older name `auto_provision` still reads; `auto_create` wins when both are set. |
+| `auto_create` | `true` (`false` for the operating-system providers) | Open an account on the first sign-in. The default keeps today's behaviour: an upgrade leaves nobody outside. For the header proxy, a value the Sign-in methods page saved under the older name `auto_provision` still reads; `auto_create` wins when both are set. |
 | `allowed_groups` | empty | Comma list. When set, only members of one of these groups get an account. Names are compared case-insensitively, with the Turkish dotted and dotless **I** treated as one letter. |
 | `show_refusal_reason` (LDAP, PAM, Windows) | `false` | Tell a person whose password was right why the rule still refuses them. Off, they get the wrong-password answer; see below for what turning it on costs. |
-| `group_attr` (LDAP) | `memberOf` | The directory attribute listing a person's groups - `memberOf` unless set otherwise, on the Identity providers page and from the environment or `config.yaml` alike. `off` reads none, except `memberOf` for `allowed_groups`. A value such as `CN=Editors,OU=Groups,DC=corp` counts as both the whole value and `Editors`. |
+| `group_attr` (LDAP) | `memberOf` | The directory attribute listing a person's groups - `memberOf` unless set otherwise, on the Sign-in methods page and from the environment or `config.yaml` alike. `off` reads none, except `memberOf` for `allowed_groups`. A value such as `CN=Editors,OU=Groups,DC=corp` counts as both the whole value and `Editors`. |
 
 Where the groups come from: OIDC - the claim named by `role_claim`; LDAP - the
 `group_attr` attribute of the person's entry; header proxy - the values of the
@@ -733,12 +733,12 @@ Environment: `FILEX_OIDC_AUTO_CREATE`, `FILEX_OIDC_ALLOWED_GROUPS`,
 `FILEX_LDAP_AUTO_CREATE`, `FILEX_LDAP_ALLOWED_GROUPS`, `FILEX_LDAP_GROUP_ATTR`,
 `FILEX_LDAP_SHOW_REFUSAL_REASON`,
 `FILEX_HEADER_AUTO_CREATE`, `FILEX_HEADER_ALLOWED_GROUPS` (or the same keys under
-`auth.<provider>.*` in `config.yaml`, or on the Identity providers page).
+`auth.<provider>.*` in `config.yaml`, or on the Sign-in methods page).
 
 **A provider that opens accounts to anybody** (`auto_create` on, `allowed_groups`
 empty) hands every storage whose per-item access control is off to everybody it
 lets in, the first time they sign in. The panel warns about each such storage on
-the storage list, its page and the Identity providers page, and a new storage is
+the storage list, its page and the Sign-in methods page, and a new storage is
 born with access control on since 0.63
 ([SSO.md → First sign-in and storages with access control off](SSO.md#first-sign-in-and-storages-with-access-control-off)).
 
@@ -927,7 +927,7 @@ there.
 
 The `provider` pin exists only for LDAP and the header proxy configured from
 the environment or `config.yaml`, and counts as a binding to the pinned
-tenant. A provider configured on the Identity providers page has none, and
+tenant. A provider configured on the Sign-in methods page has none, and
 neither have the operating-system providers ([OS-LOGIN.md](OS-LOGIN.md)). For
 those, a sign-in that names one of the tenants they serve (by its realm or its
 own address) creates the account there, and a sign-in that names no tenant, or

@@ -768,6 +768,8 @@ func TestVaultMount_WhatTheServerRefusesStopsTheNextSave(t *testing.T) {
 			f := newFakeVault(t, vaultFixtureDir)
 			m, s, clock, log := newTestMount(t, f)
 			ctx := context.Background()
+			var told []string
+			m.cfg.Tell = func(title, text string) { told = append(told, title+" | "+text) }
 			f.refusing(c.status, c.code)
 			require.Equal(t, http.StatusCreated, mountDo(m, http.MethodPut, "/rapor.txt", "a chapter", nil).Code)
 			clock.Add(vaultCommitQuiet)
@@ -777,6 +779,9 @@ func TestVaultMount_WhatTheServerRefusesStopsTheNextSave(t *testing.T) {
 				require.NoError(t, m.tick(ctx))
 			}
 			require.Equal(t, 1, strings.Count(log.String(), "Not saved yet: "), "said once, not every second:\n%s", log.String())
+			require.Len(t, told, 1, "the person is told on the desktop as well, once (task #659)")
+			require.Contains(t, told[0], s.name)
+			require.NotContains(t, told[0], "rapor", "a notice shows on a locked screen: no file is named")
 
 			for method, body := range map[string]string{http.MethodPut: "more", "LOCK": mountLockInfo, "MKCOL": "", http.MethodDelete: ""} {
 				name := "/not.txt"

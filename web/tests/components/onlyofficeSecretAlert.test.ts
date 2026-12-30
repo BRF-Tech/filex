@@ -74,7 +74,7 @@ describe('ONLYOFFICE without a JWT secret', () => {
     expect(alert.find('a').exists(), 'the Panel copy links to where the secret is set').toBe(true);
   });
 
-  it('carries no link on External services itself', async () => {
+  it('carries no link on Office and previews itself', async () => {
     const w = await mountAlert([oo({})], { noLink: true });
     expect(w.find('[data-testid="onlyoffice-no-secret"] a').exists()).toBe(false);
   });

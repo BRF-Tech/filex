@@ -18,7 +18,7 @@
 > domains proven by a CNAME, with TLS from the proxy, from filex itself or a
 > tenant's own certificate. ⚠ The upgrade binds every sign-in provider that
 > exists to every tenant that exists (what happened before); review the
-> bindings on Admin → Identity providers.
+> bindings on Admin → Sign-in methods.
 >
 > Longer-standing gaps: **one email address still cannot exist in two tenants** (§4 - what realms
 > solve is the other half: two tenants' `alex` with no e-mail get two different
@@ -99,7 +99,7 @@ checkable. §16 lists what is still open.
 
 ## 3. Mode gating (backward-compat is non-negotiable)
 
-Since 0.53 the mode is a switch: **Admin → Settings → Multi-tenant mode**
+Since 0.53 the mode is a switch: **Admin → Multi-tenant mode**
 (the General column), the platform operator's alone. It is decided once, at start,
 in this order:
 
@@ -127,7 +127,7 @@ says "restart filex" until then; in a cluster every server needs the restart.
 The capabilities answer's `multi_tenant` is always the mode **in force**, and
 it is the one answer every screen reads: with it false the sign-in page has no
 Realm field, the menu has no Tenants or My tenant (their addresses lead to the
-dashboard), Identity providers lists no tenant's own provider and no tenant
+dashboard), Sign-in methods lists no tenant's own provider and no tenant
 bindings, and Encryption shows no tenant ceilings.
 
 Who can change it: the platform operator, signed in to the panel. A tenant's
@@ -920,7 +920,7 @@ The rest of this list is still the instance's. Ties into `FILEX_DEFAULT_LOCALE`
 (already shipped).
 
 **Templates.** A tenant's administrator replaces the install's mail and page
-templates for their own tenant (*Admin → Settings → Templates*, rows of the
+templates for their own tenant (*Admin → Page and email templates*, rows of the
 `templates` table with the tenant's id; deleting the tenant deletes them). A
 tenant's template wins over the install's, the install's over filex's own. A
 link's pages and the mails about a link wear the link's tenant's templates and
@@ -1036,7 +1036,7 @@ single-tenant installation has neither, and reads none of it.
 
 ![My tenant → Apps as the tenant's administrator sees it: an app with a server and a key of the tenant's own, the platform's currency, a setting the platform locked, and an app the tenant switched off](https://filex.sh/shots/tenantapps/tenant-apps-1440.c982fd01413e.png)
 
-![An app's page → Tenants as the platform operator sees it: the tenants it may run in, one that switched it off, whose settings are their own, and the settings a tenant may change](https://filex.sh/shots/tenantapps/app-tenants-1440.0e3ea6dba0b0.png)
+![An app's page → Tenants as the platform operator sees it: the tenants it may run in, one that switched it off, whose settings are their own, and the settings a tenant may change](https://filex.sh/shots/tenantapps/app-tenants-1440.9a02c60bbd74.png)
 
 ## 13. Deploy (Compose & Helm)
 

@@ -1,22 +1,24 @@
 /**
  * The admin panel's navigation, in ONE place: which pages exist, how they are
- * grouped, and who sees which (GitHub #82, 0.51.0).
+ * grouped, and who sees which (GitHub #82, #215).
  *
- * The owner's grouping (2026-10-15, task #258, renewing the three-entry menu
- * of 2026-10-03): the dashboard as a plain link, then four top entries, each
- * a panel whose sections are columns -
+ * The menu is a panel down the side of the page (GitHub #215, 0.76.1; a bar
+ * with four wide panels from 0.51 to 0.76.0). "Open files" and the search
+ * stand above it, the dashboard is a plain link, and the rest are eight
+ * groups of at most a dozen pages, one open at a time:
  *
- *   Files & storage        Files · Apps (when an app has a screen) · Storage
- *   People                 People & access
- *   Settings               General · Security & data · File processing & integrations (the AI assistant's page is there)
- *   Maintenance & records  Maintenance & records
+ *   Files · Storage · People · Security · Apps and connections ·
+ *   Look and messages · System · Activity and health
  *
- * Settings holds every page that changes how the instance behaves; the
- * other three hold the things the instance HAS (files, people, its records).
+ * A group answers "what is it about", in the words of somebody who has not
+ * read the documentation: no page about sign-in outside Security, nothing
+ * called Tools or Integrations. A page renamed for that keeps its old name
+ * under `nav.was.*`, and the panel's search finds it by either
+ * (lib/adminSearch).
  *
- * The drawing is core's `MegaMenu` (the same component on a wide screen and,
- * as a headed list, in a phone's drawer); this module only says WHAT it
- * draws. `components/AdminNav.vue` binds it to the router and the stores, and
+ * The drawing is core's `SideMenu` (the same component beside the page and in
+ * a phone's drawer); this module only says WHAT it draws.
+ * `components/AdminNav.vue` binds it to the router and the stores, and
  * `components/Breadcrumbs.vue` reads `adminNavSectionOf` for the trail's
  * section step, so the menu and the trail cannot disagree about where a page
  * lives.
@@ -32,6 +34,7 @@
 import type { Component } from 'vue';
 import type { RouteMeta } from 'vue-router';
 import {
+  Activity,
   Archive,
   ArrowUpCircle,
   Stethoscope,
@@ -46,6 +49,7 @@ import {
   Database,
   FileClock,
   Fingerprint,
+  Folder,
   FolderOpen,
   GitBranch,
   History,
@@ -122,10 +126,19 @@ export interface AdminNavSection {
 export interface AdminNavEntry {
   id: string;
   label: string;
+  icon: Component;
   sections: AdminNavSection[];
 }
 
-/** The dashboard: a plain link before the three entries, one click away. */
+/** The drive: "Open files", the button above the menu. */
+export const ADMIN_NAV_FILES: AdminNavPage = {
+  route: 'explore',
+  label: 'nav.files',
+  hint: 'nav.hint.files',
+  icon: FolderOpen,
+};
+
+/** The dashboard: a plain link before the groups, one click away. */
 export const ADMIN_NAV_HOME: AdminNavPage = {
   route: 'dashboard',
   label: 'nav.dashboard',
@@ -136,35 +149,38 @@ export const ADMIN_NAV_HOME: AdminNavPage = {
 export const ADMIN_NAV: AdminNavEntry[] = [
   {
     id: 'files',
-    label: 'nav.top.files',
+    label: 'nav.group.files',
+    icon: Folder,
     sections: [
       {
         id: 'files',
-        label: 'nav.section.files',
+        label: 'nav.group.files',
         pages: [
-          { route: 'explore', label: 'nav.files', hint: 'nav.hint.files', icon: FolderOpen },
-          { route: 'admin-files', label: 'nav.adminFiles', hint: 'nav.hint.adminFiles', icon: History },
           { route: 'shares', label: 'nav.shares', hint: 'nav.hint.shares', icon: Share2 },
           { route: 'trash', label: 'nav.trash', hint: 'nav.hint.trash', icon: Trash2 },
+          { route: 'admin-files', label: 'nav.adminFiles', hint: 'nav.hint.adminFiles', icon: History },
+          { route: 'rewind', label: 'nav.rewind', hint: 'nav.hint.rewind', icon: RotateCcw },
           { route: 'tagged', label: 'nav.tagged', hint: 'nav.hint.tagged', icon: Tag },
           { route: 'duplicates', label: 'nav.duplicates', hint: 'nav.hint.duplicates', icon: Copy },
           { route: 'rules', label: 'nav.rules', hint: 'nav.hint.rules', icon: Workflow },
-          { route: 'search', label: 'nav.search', hint: 'nav.hint.search', icon: Search, only: 'platform' },
         ],
       },
-      // An app is a PLACE you go, like a storage - not a setting. The
-      // explorer's own navigation panel puts its Apps rows right after the
-      // places, and the admin menu keeps them in the same company.
-      { id: 'apps', label: 'nav.apps', pages: [], apps: true },
+    ],
+  },
+  {
+    id: 'storage',
+    label: 'nav.group.storage',
+    icon: Database,
+    sections: [
       {
         id: 'storage',
-        label: 'nav.section.storage',
+        label: 'nav.group.storage',
         pages: [
           { route: 'storages', label: 'nav.storages', hint: 'nav.hint.storages', icon: Database },
           { route: 'storage-space', label: 'nav.storageSpace', hint: 'nav.hint.storageSpace', icon: ChartPie },
-          { route: 'connections', label: 'nav.connections', hint: 'nav.hint.connections', icon: Cable },
           { route: 'sync', label: 'nav.sync', hint: 'nav.hint.sync', icon: RefreshCcw },
           { route: 'replica', label: 'nav.replica', hint: 'nav.hint.replica', icon: GitBranch, only: 'platform' },
+          { route: 'search', label: 'nav.search', hint: 'nav.hint.search', icon: Search, only: 'platform' },
           { route: 'usage', label: 'nav.usage', hint: 'nav.hint.usage', icon: BarChart3, only: 'platform' },
         ],
       },
@@ -172,11 +188,12 @@ export const ADMIN_NAV: AdminNavEntry[] = [
   },
   {
     id: 'people',
-    label: 'nav.top.people',
+    label: 'nav.group.people',
+    icon: Users,
     sections: [
       {
         id: 'people',
-        label: 'nav.section.people',
+        label: 'nav.group.people',
         pages: [
           { route: 'users', label: 'nav.users', hint: 'nav.hint.users', icon: Users },
           { route: 'groups', label: 'nav.groups', hint: 'nav.hint.groups', icon: UsersRound },
@@ -188,28 +205,13 @@ export const ADMIN_NAV: AdminNavEntry[] = [
     ],
   },
   {
-    // Every page that changes how the instance behaves, in one place. The
-    // pages kept their addresses; only where the menu shows them moved. The
-    // Settings page itself is the column's "General": a page called Settings
-    // under a menu called Settings would name nothing.
-    id: 'settings',
-    label: 'nav.top.settings',
+    id: 'security',
+    label: 'nav.group.security',
+    icon: Shield,
     sections: [
       {
-        id: 'general',
-        label: 'nav.section.general',
-        pages: [
-          { route: 'settings', label: 'nav.general', hint: 'nav.hint.settings', icon: Settings, only: 'platform' },
-          { route: 'branding', label: 'nav.branding', hint: 'nav.hint.branding', icon: Palette },
-          { route: 'templates', label: 'nav.templates', hint: 'nav.hint.templates', icon: FileCode2 },
-          { route: 'appearance', label: 'nav.appearance', hint: 'nav.hint.appearance', icon: Brush, only: 'platform' },
-          { route: 'tenancy', label: 'nav.tenancy', hint: 'nav.hint.tenancy', icon: Network, only: 'platform' },
-          { route: 'tenant-self', label: 'nav.myTenant', hint: 'nav.hint.myTenant', icon: Building2, only: 'tenantSelf' },
-        ],
-      },
-      {
         id: 'security',
-        label: 'nav.section.security',
+        label: 'nav.group.security',
         pages: [
           { route: 'auth-providers', label: 'nav.authProviders', hint: 'nav.hint.authProviders', icon: Fingerprint, only: 'platform' },
           { route: 'login-security', label: 'nav.loginSecurity', hint: 'nav.hint.loginSecurity', icon: ShieldAlert, only: 'platform' },
@@ -218,38 +220,80 @@ export const ADMIN_NAV: AdminNavEntry[] = [
           { route: 'protection', label: 'nav.protection', hint: 'nav.hint.protection', icon: Shield, only: 'platform' },
         ],
       },
+    ],
+  },
+  {
+    id: 'connections',
+    label: 'nav.group.connections',
+    icon: Blocks,
+    sections: [
       {
-        id: 'integrations',
-        label: 'nav.section.integrations',
+        id: 'connections',
+        label: 'nav.group.connections',
         pages: [
-          { route: 'archives', label: 'nav.archives', hint: 'nav.hint.archives', icon: Archive, only: 'platform' },
           { route: 'plugins', label: 'nav.plugins', hint: 'nav.hint.plugins', icon: Blocks, only: 'platform' },
           { route: 'external', label: 'nav.external', hint: 'nav.hint.external', icon: PlugZap, only: 'platform' },
-          { route: 'webhooks', label: 'nav.webhooks', hint: 'nav.hint.webhooks', icon: Webhook, only: 'platform' },
-          { route: 'notifications', label: 'nav.notifications', hint: 'nav.hint.notifications', icon: Bell },
-          { route: 'api-mcp', label: 'nav.apiMcp', hint: 'nav.hint.apiMcp', icon: KeyRound },
           { route: 'ai-assistant', label: 'nav.aiAssistant', hint: 'nav.hint.aiAssistant', icon: Sparkles, only: 'platform' },
           { route: 'ai-search', label: 'nav.aiSearch', hint: 'nav.hint.aiSearch', icon: TextSearch, only: 'platform' },
+          { route: 'api-mcp', label: 'nav.apiMcp', hint: 'nav.hint.apiMcp', icon: KeyRound },
+          { route: 'webhooks', label: 'nav.webhooks', hint: 'nav.hint.webhooks', icon: Webhook, only: 'platform' },
+          { route: 'connections', label: 'nav.connections', hint: 'nav.hint.connections', icon: Cable },
+        ],
+      },
+      // The installed apps that have a screen of their own, a row each.
+      { id: 'apps', label: 'nav.apps', pages: [], apps: true },
+    ],
+  },
+  {
+    id: 'look',
+    label: 'nav.group.look',
+    icon: Palette,
+    sections: [
+      {
+        id: 'look',
+        label: 'nav.group.look',
+        pages: [
+          { route: 'branding', label: 'nav.branding', hint: 'nav.hint.branding', icon: Palette },
+          { route: 'appearance', label: 'nav.appearance', hint: 'nav.hint.appearance', icon: Brush, only: 'platform' },
+          { route: 'templates', label: 'nav.templates', hint: 'nav.hint.templates', icon: FileCode2 },
+          { route: 'notifications', label: 'nav.notifications', hint: 'nav.hint.notifications', icon: Bell },
         ],
       },
     ],
   },
   {
-    id: 'maintenance',
-    label: 'nav.top.maintenance',
+    id: 'system',
+    label: 'nav.group.system',
+    icon: Settings,
     sections: [
       {
-        id: 'maintenance',
-        label: 'nav.section.maintenance',
+        id: 'system',
+        label: 'nav.group.system',
         pages: [
-          { route: 'queue', label: 'nav.queue', hint: 'nav.hint.queue', icon: ListChecks, only: 'platform' },
-          { route: 'tools', label: 'nav.tools', hint: 'nav.hint.tools', icon: Wrench },
-          { route: 'audit', label: 'nav.audit', hint: 'nav.hint.audit', icon: ScrollText },
-          { route: 'file-activity', label: 'nav.fileActivity', hint: 'nav.hint.fileActivity', icon: FileClock },
-          { route: 'rewind', label: 'nav.rewind', hint: 'nav.hint.rewind', icon: RotateCcw },
-          { route: 'doctor', label: 'nav.doctor', hint: 'nav.hint.doctor', icon: Stethoscope, only: 'platform' },
+          { route: 'settings', label: 'nav.general', hint: 'nav.hint.settings', icon: Settings, only: 'platform' },
+          { route: 'archives', label: 'nav.archives', hint: 'nav.hint.archives', icon: Archive, only: 'platform' },
+          { route: 'tenancy', label: 'nav.tenancy', hint: 'nav.hint.tenancy', icon: Network, only: 'platform' },
+          { route: 'tenant-self', label: 'nav.myTenant', hint: 'nav.hint.myTenant', icon: Building2, only: 'tenantSelf' },
           { route: 'updates', label: 'nav.updates', hint: 'nav.hint.updates', icon: ArrowUpCircle, only: 'platform' },
           { route: 'about', label: 'nav.about', hint: 'nav.hint.about', icon: Info },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'activity',
+    label: 'nav.group.activity',
+    icon: Activity,
+    sections: [
+      {
+        id: 'activity',
+        label: 'nav.group.activity',
+        pages: [
+          { route: 'audit', label: 'nav.audit', hint: 'nav.hint.audit', icon: ScrollText },
+          { route: 'file-activity', label: 'nav.fileActivity', hint: 'nav.hint.fileActivity', icon: FileClock },
+          { route: 'queue', label: 'nav.queue', hint: 'nav.hint.queue', icon: ListChecks, only: 'platform' },
+          { route: 'doctor', label: 'nav.doctor', hint: 'nav.hint.doctor', icon: Stethoscope, only: 'platform' },
+          { route: 'tools', label: 'nav.tools', hint: 'nav.hint.tools', icon: Wrench },
         ],
       },
     ],
@@ -259,9 +303,9 @@ export const ADMIN_NAV: AdminNavEntry[] = [
 /** The route every app row opens (`views/AppHome.vue`). */
 export const ADMIN_APP_ROUTE = 'admin-app';
 
-/** Every page the menu offers, the dashboard first. */
+/** Every page the menu offers, the drive and the dashboard first. */
 export function adminNavPages(): AdminNavPage[] {
-  return [ADMIN_NAV_HOME, ...ADMIN_NAV.flatMap((e) => e.sections.flatMap((s) => s.pages))];
+  return [ADMIN_NAV_FILES, ADMIN_NAV_HOME, ...ADMIN_NAV.flatMap((e) => e.sections.flatMap((s) => s.pages))];
 }
 
 /**
@@ -360,19 +404,21 @@ function pageShown(ctx: AdminNavContext, p: AdminNavPage): boolean {
 }
 
 /**
- * The menu as this reader sees it, for core's `MegaMenu`. Pages the reader
+ * The menu as this reader sees it, for core's `SideMenu`; the drive and the
+ * dashboard are its two plain links (AdminNav draws the drive's as a button). Pages the reader
  * may not open are left out here; an emptied section or entry is then left
  * out by the menu itself (core `pruneMegaMenu`).
  */
 export function buildAdminNav(ctx: AdminNavContext): MegaMenuEntry[] {
   const out: MegaMenuEntry[] = [];
-  if (pageShown(ctx, ADMIN_NAV_HOME)) {
+  for (const page of [ADMIN_NAV_FILES, ADMIN_NAV_HOME]) {
+    if (!pageShown(ctx, page)) continue;
     out.push({
-      id: ADMIN_NAV_HOME.route,
-      label: ctx.t(ADMIN_NAV_HOME.label),
-      href: ctx.href({ name: ADMIN_NAV_HOME.route }),
-      active: isCurrent(ctx, ADMIN_NAV_HOME.route),
-      icon: ADMIN_NAV_HOME.icon,
+      id: page.route,
+      label: ctx.t(page.label),
+      href: ctx.href({ name: page.route }),
+      active: isCurrent(ctx, page.route),
+      icon: page.icon,
     });
   }
   for (const entry of ADMIN_NAV) {
@@ -392,7 +438,7 @@ export function buildAdminNav(ctx: AdminNavContext): MegaMenuEntry[] {
             }))
         : s.pages.filter((p) => pageShown(ctx, p)).map((p) => pageItem(ctx, p)),
     }));
-    out.push({ id: entry.id, label: ctx.t(entry.label), sections });
+    out.push({ id: entry.id, label: ctx.t(entry.label), icon: entry.icon, sections });
   }
   return out;
 }

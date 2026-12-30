@@ -606,7 +606,7 @@ func clientArchiveCmd(opts *clientOpts) *cobra.Command {
 		Use:   "archive",
 		Short: "Create and extract archives on the server (ZIP, 7z, TAR; passwords)",
 		Long: "The server does the work: nothing is downloaded. Which formats are allowed, and the\n" +
-			"size limits, are the administrator's (Settings -> Archives; docs/ARCHIVES.md). A password\n" +
+			"size limits, are the administrator's (Admin -> Archives; docs/ARCHIVES.md). A password\n" +
 			"is read from standard input with --password-stdin, never from the command line.",
 	}
 	c.AddCommand(clientArchiveCreateCmd(opts), clientArchiveExtractCmd(opts))

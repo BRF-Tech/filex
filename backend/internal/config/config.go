@@ -1036,7 +1036,7 @@ type DrawioConfig struct {
 func envServiceURL(name, raw string) string {
 	v := strings.TrimRight(strings.TrimSpace(raw), "/")
 	if u, err := url.Parse(v); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		slog.Warn("config: "+name+" is not an absolute http(s) address and is not used - docs/CONFIGURATION.md#external-services",
+		slog.Warn("config: "+name+" is not an absolute http(s) address and is not used - docs/CONFIGURATION.md#office-and-previews",
 			slog.String("value", v))
 		return ""
 	}

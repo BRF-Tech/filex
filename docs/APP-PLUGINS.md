@@ -20,11 +20,11 @@ rsvg) are the server's own binaries, one permission each, with the arguments
 checked so they can only name the files the app was handed. Office documents
 go through the **office engine**: the one the Office editor app brings (from
 its 0.4.0), which filex runs on the server in a process of its own, or an
-ONLYOFFICE Document Server you connect under External services - filex ships
+ONLYOFFICE Document Server you connect under Office and previews - filex ships
 and runs no LibreOffice ([The office engine](#the-office-engine)).
 
 ```
-Admin → Plugins → Apps → Install an app      Explorer: right-click a file
+Admin → Apps and plugins → Apps → Install an app      Explorer: right-click a file
    ┌─────────────────────────┐                ┌────────────────────────────────┐
    │ filex-app.json + .wasm  │──sha256──▶     │ Request signatures… / Convert… │──▶ ops job ──▶ output file
    │ (GitHub / upload / URL) │  + review      │ (from the app's manifest)      │
@@ -32,7 +32,7 @@ Admin → Plugins → Apps → Install an app      Explorer: right-click a file
 ```
 
 A storage plugin is a separate *program* that runs with filex's filesystem and
-environment; an app is sandboxed. The admin panel's **Plugins** page has one
+environment; an app is sandboxed. The admin panel's **Apps and plugins** page has one
 tab for each - **Storage plugins** and **Apps** - managed through different
 APIs, and opens on **Apps** once the runtime is on and an app is installed.
 
@@ -69,7 +69,7 @@ server; the Video player is both.
 
 ## Install one
 
-**Admin → Plugins → Apps → Install an app.** The wizard has three steps -
+**Admin → Apps and plugins → Apps → Install an app.** The wizard has three steps -
 *Source*, *Review*, *Install* - and three sources:
 
 | Source | What you give | What filex does |
@@ -99,7 +99,7 @@ opens this machine (and nothing else) to the downloads -
 
 ### From GitHub, step by step
 
-1. **Admin → Plugins → Apps → Install an app → GitHub repository.**
+1. **Admin → Apps and plugins → Apps → Install an app → GitHub repository.**
 2. **Repository:** `BRF-Tech/filex-sign` (or `BRF-Tech/filex-convert`).
    **Ref:** the tag of a release - the repository's *Releases* page lists them.
    ⚠ Give the tag. Left empty, filex reads the manifest from `main` (then
@@ -117,7 +117,7 @@ opens this machine (and nothing else) to the downloads -
 5. The wizard ends on *"The app is installed and running."* The app's rows are
    in the file menu from the next time it is opened.
 
-![The install wizard stopped at the permission review](https://filex.sh/shots/apps/apps-install-review-1440.ede02e8b845f.png)
+![The install wizard stopped at the permission review](https://filex.sh/shots/apps/apps-install-review-1440.155cab72f272.png)
 
 ### The permission review
 
@@ -224,7 +224,7 @@ license.
 4. **Install**, or close the dialog. Either way the store is told how the link
    ended (`installed` or `cancelled`), and the link is used up on this filex.
 
-![The install review opened from a store's link, marked From store](https://filex.sh/shots/store/store-review-1440.711d77a0ed6c.png)
+![The install review opened from a store's link, marked From store](https://filex.sh/shots/store/store-review-1440.b66c7b1b239e.png)
 
 The rest of the store side is reference, under [Stores in detail](#stores-in-detail):
 what filex checks before the review opens, what a store link is held to,
@@ -246,7 +246,7 @@ the apps' sources were last checked for updates; **Check for updates** beside
 **Refresh** asks them now. A **language pack** sits in the same list - its row
 says what it is and, per language, how much of this filex it translates.
 
-![The Apps tab, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.f0f81d66c181.png)
+![The Apps tab, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.e18ad699f54e.png)
 
 - **Enabled.** Switching an app off removes it from every menu at once; its
   data (settings, per-file state, the links it opened) stays - **including any
@@ -274,7 +274,7 @@ says what it is and, per language, how much of this filex it translates.
 **Details** opens the app's own page - `/admin/plugins/apps/<name>`, one
 section per card, **Back** returns to the Apps tab:
 
-![An installed app's details](https://filex.sh/shots/apps/apps-detail-1440.a774b7cc60dd.png)
+![An installed app's details](https://filex.sh/shots/apps/apps-detail-1440.ed4181329b8f.png)
 
 - **The facts** - name, version, the version kept to go back to, source (for
   a GitHub install, `https://github.com/<repo>@<tag>`), signed or unsigned,
@@ -730,7 +730,7 @@ On top of the permission list, an app with an interface gets an
     graphics card. Read it as server time: a conversion keeps a processor
     core busy. It writes nothing anywhere, and the
     [limits](CONFIGURATION.md#streaming-media) (two conversions at once by
-    default, one per person) are yours on **Settings → Plugins → Apps**
+    default, one per person) are yours on **Admin → Apps and plugins → Apps**
     ([APP-PLUGINS-API.md → Streaming media](APP-PLUGINS-API.md#streaming-media-mediastream-063)).
     Where you let the app [run on share links](#a-viewer-on-share-links-063),
     its viewer plays a shared file for the link's visitor too, one
@@ -757,7 +757,7 @@ app, written for these pictures): the two permissions filex derives from its
 manifest - `files:e2e-plaintext` and `files:co-edit` - in filex's own words,
 under the author's reasons:
 
-![The install review of an app that edits office documents: files:e2e-plaintext and files:co-edit in filex's own words](https://filex.sh/shots/officeapp/office-app-review-1440.45bd5f2fe349.png)
+![The install review of an app that edits office documents: files:e2e-plaintext and files:co-edit in filex's own words](https://filex.sh/shots/officeapp/office-app-review-1440.f74d5b6b7ce4.png)
 
 ### What a person sees
 
@@ -834,7 +834,7 @@ under the author's reasons:
 
 | The review of an app with its own interface | Its kind of file in **New document**, under **Apps** |
 |---|---|
-| ![The install review's Interface group](https://filex.sh/shots/apps/app-interface-review-1440.970f87ce958a.png) | ![New document offering the app's kind of file](https://filex.sh/shots/apps/app-new-document-1440.ce889271cba2.png) |
+| ![The install review's Interface group](https://filex.sh/shots/apps/app-interface-review-1440.43aa7939f4f9.png) | ![New document offering the app's kind of file](https://filex.sh/shots/apps/app-new-document-1440.19fb640d0e60.png) |
 
 | …and the interface open on its file type, where filex's preview would be (a small example app, written for these pictures) |
 |---|
@@ -855,7 +855,7 @@ her cursor reach him as she types:
 Excel and PowerPoint rows under **Apps**, and no line saying office documents
 need ONLYOFFICE - only the one about draw.io, in the server's words:
 
-![New document with an office app installed: its .docx, .xlsx and .pptx rows, and no line asking for a document server](https://filex.sh/shots/officeapp/newdoc-office-app-1280.5346ee2d09b2.png)
+![New document with an office app installed: its .docx, .xlsx and .pptx rows, and no line asking for a document server](https://filex.sh/shots/officeapp/newdoc-office-app-1280.d93599ae636c.png)
 
 On a phone the app's interface takes the viewer's whole width; the previous
 and next arrows lie over its edges:
@@ -954,9 +954,9 @@ kept, and the kind opens in the next handler that is on until it is back.
 
 ### What the administrator decides
 
-![Admin → Plugins → Default apps: every kind something besides filex handles, who opens it and who draws its thumbnails](https://filex.sh/shots/defaultapps/default-apps-1440.e2d12479bc23.png)
+![Admin → Apps and plugins → Default apps: every kind something besides filex handles, who opens it and who draws its thumbnails](https://filex.sh/shots/defaultapps/default-apps-1440.5d7786efdb42.png)
 
-**Admin → Plugins → Default apps** lists every kind something other than
+**Admin → Apps and plugins → Default apps** lists every kind something other than
 filex handles (`.csv` too while OnlyOffice is configured), plus every kind
 the administrator has already changed: its extension and type, who opens it
 and who draws its thumbnails, in order, and whether that is the default or a
@@ -994,7 +994,7 @@ The office conversions apps ask for (the Convert app's office targets, MCP's
 `file_convert`) and the thumbnails of office documents are made by an
 **office engine**: the one an app brings - the Office editor app's, from its
 0.4.0, run on this server in a process of its own - or a Document Server
-connected under External services. The **Office engine** section of
+connected under Office and previews. The **Office engine** section of
 *Default apps* lists the ones there are, each with how it stands (*Ready*,
 *Being prepared* for a few minutes after an install or an update, *Failed*
 with the reason, *Not connected*), in the order they are asked: an app's
@@ -1054,7 +1054,7 @@ administrator's rules are `/api/admin/file-types`
 The office editor checks spelling and hyphenates in the languages it brings
 with it (filex's interface languages: English, Turkish, German, Spanish,
 French, Arabic). The other languages its release offers are listed on the
-app's page, *Admin → Plugins → Apps → Office editor → Dictionaries*: a row
+app's page, *Admin → Apps and plugins → Apps → Office editor → Dictionaries*: a row
 each, **Install** in its menu. filex downloads the language's files from the
 app's release and checks each against the release's sha256 before it keeps
 any of them; the row then says *Installed*.
@@ -1190,16 +1190,16 @@ in its name. A key the store retires leaves the trust, and one published as
 *next* becomes usable when the store makes it active, without anybody: they
 do not widen the trust.
 
-![The first link from a store: its address and its keys' fingerprints](https://filex.sh/shots/store/store-trust-1440.ab4b9e896eff.png)
+![The first link from a store: its address and its keys' fingerprints](https://filex.sh/shots/store/store-trust-1440.abafa28aa1a9.png)
 
-**Admin → Plugins → Apps → Trusted stores** lists them: where the trust comes
+**Admin → Apps and plugins → Apps → Trusted stores** lists them: where the trust comes
 from (who trusted it and when, or *Configured*) and the key fingerprints.
 **Stop trusting** refuses the store's links from then on; the licenses it
 issued can no longer be checked, and they hold until their grace ends.
 **Connect** binds this filex to the store for [the store
 screen](#the-store-screen): see [Connecting a store](#connecting-a-store).
 
-![Admin → Plugins → Apps → Trusted stores](https://filex.sh/shots/store/store-trusted-1440.4a97448baeaf.png)
+![Admin → Apps and plugins → Apps → Trusted stores](https://filex.sh/shots/store/store-trusted-1440.860a76fc9c0a.png)
 
 **The reference store.** [filex Apps](https://apps.filex.sh) publishes these keys
 (`https://apps.filex.sh/v1/keys.json`); the trust question shows the first 32
@@ -1271,15 +1271,15 @@ next answer gives the hour back. The exact rule:
 [APP-PLUGINS-API.md → the license check](APP-PLUGINS-API.md#post-storev1licensesverify)
 (*Time*).
 
-**Admin → Plugins → Apps → the app → License** shows the status, the licensee,
+**Admin → Apps and plugins → Apps → the app → License** shows the status, the licensee,
 the seats in use, *valid until*, *updates until*, when it was last checked
 and when it is next, the store, the key's prefix and the last failed check;
 there you enter a new key and press **Verify now**. An app reads its own
 status with [`fx.license.get()`](APP-PLUGINS-API.md#the-app-reads-its-license).
 
-![An app's License section: valid, licensed to, seats, dates, the key's prefix](https://filex.sh/shots/store/store-license-1440.71eda14620a4.png)
+![An app's License section: valid, licensed to, seats, dates, the key's prefix](https://filex.sh/shots/store/store-license-1440.ae26caab1391.png)
 
-![The same app held after the store revoked its license, the band on an admin page](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
+![The same app held after the store revoked its license, the band on an admin page](https://filex.sh/shots/store/store-license-held-1440.0f83314ff8a9.png)
 
 ### The store screen
 
@@ -1328,7 +1328,7 @@ build of for this server is offered no request.
 
 ![The store screen's Storage plugins tab: the server's note, the Store checks column, a plugin with no build for this server](https://filex.sh/shots/store/store-screen-storage-tab-1280.29d3996ec137.png)
 
-**Who sees it** is the platform operator's choice, on **Admin → Plugins →
+**Who sees it** is the platform operator's choice, on **Admin → Apps and plugins →
 Apps → Store screen**: turn it on, pick which trusted stores it shows, and
 show it to **everyone**, to the people of some **built-in roles**
 (administrator, user, viewer) or to the members of some **groups**. On a
@@ -1367,7 +1367,7 @@ signed by a key only this filex holds.
 1. On the store, open **My instances**, pick this filex's address and press
    **Connect a filex server**. The store shows a one-time **connection
    code** (`fxc_…`): it works once, for 30 minutes.
-2. Here, **Admin → Plugins → Apps → Trusted stores → Connect** on that store's
+2. Here, **Admin → Apps and plugins → Apps → Trusted stores → Connect** on that store's
    row, paste the code and press **Connect**. The store must be trusted
    first ([Trusted stores](#trusted-stores)).
 3. filex makes an ed25519 key for this store and sends the store the code,
@@ -1387,7 +1387,7 @@ replaces the key; **Disconnect** forgets it and tells the store to forget it
 too. A store the screen shows but this filex is not connected to still takes
 requests; they wait until it is connected.
 
-![Trusted stores with the store connected, its key's fingerprint, and the Store screen settings under it](https://filex.sh/shots/store/store-connected-1440.6d22453d400c.png)
+![Trusted stores with the store connected, its key's fingerprint, and the Store screen settings under it](https://filex.sh/shots/store/store-connected-1440.90ed555ec4cf.png)
 
 ## Install requests
 
@@ -1446,7 +1446,7 @@ request waiting, with the refusal shown on it.
 
 ### Deciding one
 
-**Admin → Plugins → Install requests** is above both tabs. Each row says the
+**Admin → Apps and plugins → Install requests** is above both tabs. Each row says the
 plugin, the version (an upgrade: from → to), who asked through which key, their
 reason, how many permissions it asks for and when. **Review** opens the frozen
 SHA-256, the source, the requester's words and the permission list the install
@@ -1465,9 +1465,9 @@ when that install ends ([The store screen](#the-store-screen)). **Reject**
 works as for any request, and the person reads the reason on their *My
 requests*.
 
-![Plugins → Install requests: two requests an agent's API key left](https://filex.sh/shots/pluginrequests/requests-1440.dfb6b0babfe6.png)
+![Apps and plugins → Install requests: two requests an agent's API key left](https://filex.sh/shots/pluginrequests/requests-1440.722025cbc6d4.png)
 
-![One request's review: the frozen SHA-256, the source, the reason and the permissions](https://filex.sh/shots/pluginrequests/review.e570a75dcfa2.png)
+![One request's review: the frozen SHA-256, the source, the reason and the permissions](https://filex.sh/shots/pluginrequests/review.0915ac0f67fe.png)
 
 ### Leaving one
 
@@ -1658,7 +1658,7 @@ files to keep.
   audit trail saved - by anybody who may edit the document, not only the
   requester.
 
-  ![The document frozen, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.311048b75a03.png)
+  ![The document frozen, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.d9730ca390a2.png)
 
 - **The Signatures home screen**, under **Apps** in the navigation: what is
   *waiting for my signature*, what *I asked for*, what *I have signed* - and,
@@ -1845,7 +1845,7 @@ its own permission:
 |---|---|
 | ffmpeg | video, audio, animated images, frames, waveform and spectrogram pictures |
 | ImageMagick | HEIC, PSD, XCF, DDS, EXR and AVIF, in or out |
-| ONLYOFFICE (the office engine) | office documents with their layout kept - Word, Excel, PowerPoint and OpenDocument to PDF (PDF/A too) and to each other, EPUB and `.odg` drawings in. Install the Office editor app (its engine runs on the server, 0.4.0) or connect a Document Server under External services; until then these targets say so |
+| ONLYOFFICE (the office engine) | office documents with their layout kept - Word, Excel, PowerPoint and OpenDocument to PDF (PDF/A too) and to each other, EPUB and `.odg` drawings in. Install the Office editor app (its engine runs on the server, 0.4.0) or connect a Document Server under Office and previews; until then these targets say so |
 | Ghostscript | PDF compression, PDF/A, PostScript/EPS |
 | poppler | PDF to images, text or SVG |
 | rsvg | SVG to PNG, PDF, PS or EPS |
@@ -2086,7 +2086,7 @@ dialog, and the text handed to the device's share sheet, carry the short
 address; an [uploader](UPLOADERS.md#make-an-uploader) can answer each upload
 with it. One app holds the role at a time.
 
-![The share dialog after Get short link: the short address leads, the full link one copy away (dark theme)](https://filex.sh/shots/shortlinks/share-short-dark-1440.677b087da655.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away (dark theme)](https://filex.sh/shots/shortlinks/share-short-dark-1440.716412516852.png)
 
 [`backend/examples/app-shortlinks`](../backend/examples/app-shortlinks/main.go)
 is the smallest app that holds the role; the contract is
@@ -2137,7 +2137,7 @@ What filex holds around every short address, whichever app answers it:
 | Outbound HTTP | hosts named in the grant; 8 MiB each way, 30 s, 5 redirects | private, loopback and link-local addresses are refused *after* DNS, so a granted name that resolves inward is refused too |
 | Pinned downloads (`asset_fetch`) | 32 MiB a file, 256 MiB an app (least recently used first), on the hosts named in the grant | a font or a dictionary an app fetches once instead of shipping it; every file is pinned by its SHA-256, and a mismatch keeps nothing |
 | Engines | arguments are bare tokens: no path separators, no `..`, no `@lists`, no `file:`/`http:` schemes, no output handed to a program; ffmpeg's inputs and outputs are bare file names, its formats come from a list, its inputs are read through the file protocol and formats that follow no reference, and its filter graphs, decoded as ffmpeg decodes them, name no filter that opens a socket, loads code or reads or writes a file of its own (0.63); Ghostscript keeps `-dSAFER` under every spelling and writes only a bare file name | the only files an engine can name are the ones placed in its private run directory, and ffmpeg neither listens nor loads a library |
-| Streams (`media:stream`) | 2 conversions at once on the server, 1 per person (and 1 per share link, share links together half the server's, 0.63), 8 sessions per person, 4 per link and 32 for every link together, 5 minutes idle, 4 hours at most, a conversion restarted at most 8 times in a row and then once every 4 seconds (`FILEX_MEDIA_*`, **Settings → Plugins → Apps**, 0 conversions = off); an app names output options only, from a fixed list, and filters from a fixed list, never an input, an output or a path | a conversion is a processor core (or the graphics card) for as long as somebody watches; the defaults are a four-core NAS's ([CONFIGURATION.md → Streaming media](CONFIGURATION.md#streaming-media)) |
+| Streams (`media:stream`) | 2 conversions at once on the server, 1 per person (and 1 per share link, share links together half the server's, 0.63), 8 sessions per person, 4 per link and 32 for every link together, 5 minutes idle, 4 hours at most, a conversion restarted at most 8 times in a row and then once every 4 seconds (`FILEX_MEDIA_*`, **Admin → Apps and plugins → Apps**, 0 conversions = off); an app names output options only, from a fixed list, and filters from a fixed list, never an input, an output or a path | a conversion is a processor core (or the graphics card) for as long as somebody watches; the defaults are a four-core NAS's ([CONFIGURATION.md → Streaming media](CONFIGURATION.md#streaming-media)) |
 | An app's public link | 16 files, 64 MiB each, 128 MiB total; PIN 5 strikes / 10 min; 12 h unlock cookie; the instance's maximum link life | a public link is a door; keep it small. A document larger than 64 MiB cannot be sent to an outside signer |
 
 ## ⚠⚠ A public demo must not offer this
@@ -2155,7 +2155,7 @@ admin surface refuses installs regardless.
 | Variable | Default | Meaning |
 |---|---|---|
 | `FILEX_APP_PLUGINS_DISABLED` | `0`, **`1` in demo mode** | Turns the runtime off: nothing under `<data-dir>/app-plugins` is loaded, the file menu shows no app rows, no app is woken, the admin tab explains why |
-| `FILEX_APP_PLUGIN_MAX_INPUT_MB` | `256` | Per-file input ceiling for a job. [Seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting) the setting on **Admin → Settings → Plugins → Apps** (applies at the next start), like the three below |
+| `FILEX_APP_PLUGIN_MAX_INPUT_MB` | `256` | Per-file input ceiling for a job. [Seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting) the setting on **Admin → Apps and plugins → Apps** (applies at the next start), like the three below |
 | `FILEX_APP_PLUGIN_MAX_OUTPUT_MB` | `512` | Per-file output ceiling for a job |
 | `FILEX_APP_PLUGIN_MAX_WASM_MB` | `64` | Largest module an install accepts |
 | `FILEX_APP_PLUGIN_MAX_UI_MB` | `128` | Largest interface bundle (zipped) an install accepts |
@@ -2164,7 +2164,7 @@ admin surface refuses installs regardless.
 | `FILEX_APP_ROUTE_POOL` | half the CPUs | How many warm instances answer one app's public addresses at once (1 to 16): the most of the machine a flood of visits can take ([Short links](#short-links)) |
 | `FILEX_APP_PLUGIN_UPDATE_CHECK` | `1` | The daily check that asks every app's source for a newer version and **tells the administrators** - it installs nothing ([Updates](#updates)). `0` = no request leaves the server for it; **Check for updates** still works. Off on a demo regardless |
 | `FILEX_PLUGIN_TRUSTED_KEYS` | - | Shared with storage plugins: set it and every module must carry a detached ed25519 signature over its sha256 |
-| `FILEX_PLUGIN_REQUEST_TTL_DAYS` | `14` | How long an [install request](#install-requests) waits for an administrator before it expires (both kinds of plugin). [Seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting) the setting on **Admin → Settings → Plugins → Apps** |
+| `FILEX_PLUGIN_REQUEST_TTL_DAYS` | `14` | How long an [install request](#install-requests) waits for an administrator before it expires (both kinds of plugin). [Seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting) the setting on **Admin → Apps and plugins → Apps** |
 | `FILEX_APP_STORE_URLS` / `FILEX_APP_STORE_KEYS` | - | Stores trusted by configuration, and the keys they sign with ([Trusted stores](#trusted-stores)) |
 | `FILEX_APP_GITHUB_RAW_BASE` | `https://raw.githubusercontent.com` | Where a GitHub install and a store link read a repository's files (a mirror; the guard applies) |
 | `FILEX_APP_CLOCK` | - | ⚠ Screenshots and tests only: an RFC 3339 instant the apps' clock starts at - the time inside every module, and the host's times handed to an app (a lock's end, a link's expiry, a wake-up's window). What filex stores stays on the real clock ([CONFIGURATION.md](CONFIGURATION.md)) |
@@ -2307,7 +2307,7 @@ for an interface, the Video player for a module and an interface that stream); t
 | Mail from an app never arrives | SMTP must be configured **and verified** (Admin → Settings → **Email (SMTP)**); the app is told *unavailable* until then; then the 60/hour window |
 | `http_request` refused | the host is not in the grant, or the name resolves to a private address |
 | Signing *unavailable* | `FILEX_SECRET_KEY` is not set |
-| A signing link expires sooner than the request said | an app too old to read `share_max_ttl_days`: the instance's **Maximum link life** (Admin → Protection, default 7 days) caps every link. A current app is told the ceiling and names the real date |
+| A signing link expires sooner than the request said | an app too old to read `share_max_ttl_days`: the instance's **Maximum link life** (Admin → Data protection, default 7 days) caps every link. A current app is told the ceiling and names the real date |
 | A CA import answers `ca_invalid` | the key is encrypted (`openssl pkcs12 -in ca.p12 -nodes -out ca.pem` first), the key does not match the certificate, or the certificate is not one that may sign |
 | An app's public link says it is not available | it **expired** (the clock ran out - an administrator's Revoke lands here too, by moving the expiry to now), or it is **revoked**: the visit ceiling is spent, the file is gone, the app was switched off or removed, or the account that created the link was switched off or deleted (switching it back on brings the link back). A shut PIN gate is neither - it lifts itself after ten minutes |
 | An outside signer is told the link "can no longer be used" | the link's creator lost access to the document, or the action it needs was switched off; the creator sends a new link |

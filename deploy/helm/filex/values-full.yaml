@@ -1,6 +1,6 @@
 # Full install: bundled Postgres + Redis + S3 server, plus external draw.io wired
 # in. Every add-on is a toggle - flip `enabled` to add/remove it. Office
-# documents need no add-on: install the Office editor app (Admin -> Plugins ->
+# documents need no add-on: install the Office editor app (Admin -> Apps and plugins ->
 # Apps); an ONLYOFFICE Document Server is optional (below, off).
 #
 # Usage (this file ships inside the chart; `helm pull brf-tech/filex --untar`
@@ -93,7 +93,7 @@ drawio:
 # Left unset on purpose: this chart does not deploy ClamAV, and a filex told
 # to scan with nothing listening reports scanning unavailable rather than
 # scanning. Run `clamav/clamav` as its own Deployment + Service first, then
-# uncomment. ⚠ First-boot seeds — after that, Settings → Protection.
+# uncomment. ⚠ First-boot seeds — after that, Admin → Data protection.
 # antivirus:
 #   mode: daemon
 #   address: "clamav:3310"

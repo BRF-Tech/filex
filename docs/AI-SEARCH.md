@@ -48,7 +48,7 @@ meaning is on, not only what people look for. Decide that before you turn it on.
 
 ## Set it up
 
-1. **Admin → Settings → AI search** (under *File processing & integrations*). In
+1. **Admin → AI search** (under *Apps and connections*). In
    a multi-tenant installation the page is the platform operator's.
 2. Pick the **provider**, and give its **address** if it is not the provider's
    own.

@@ -37,7 +37,7 @@ Config in use:
   DB:    {{ if .Values.postgresql.enabled }}bundled PostgreSQL{{ else if ne .Values.database.driver "sqlite" }}external {{ .Values.database.driver }}{{ else }}SQLite (on the PVC){{ end }}
   Queue: {{ if .Values.redis.enabled }}bundled Redis{{ else }}{{ .Values.queue.driver }}{{ end }}
   S3:    {{ if .Values.versitygw.enabled }}bundled versitygw (add as S3 storage: http://{{ include "filex.fullname" . }}-versitygw:7070, region us-east-1, bucket {{ .Values.versitygw.bucket }}){{ else }}off{{ end }}
-  Office:     the Office editor app edits office documents (install it under Admin -> Plugins -> Apps)
+  Office:     the Office editor app edits office documents (install it under Admin -> Apps and plugins -> Apps)
   OnlyOffice: {{ if and .Values.onlyoffice.enabled .Values.onlyoffice.url }}{{ .Values.onlyoffice.url }}{{ else }}not connected (optional){{ end }}
   Drawio:     {{ if and .Values.drawio.enabled .Values.drawio.url }}{{ .Values.drawio.url }}{{ else }}off{{ end }}
   GPU:        {{ if .Values.gpu.enabled }}on, from {{ if .Values.gpu.devicePath }}{{ .Values.gpu.devicePath }} (hostPath, {{ if and (hasKey (.Values.securityContext | default dict) "privileged") (not .Values.securityContext.privileged) }}NOT privileged: see the warning{{ else }}privileged{{ end }}){{ else }}the device plugin{{ end }}; the image must carry the driver. Check the log: kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "filex.fullname" . }} | grep "hardware for streams"{{ else }}off (video conversions run on the processor; gpu.enabled, docs/INSTALLATION.md -> GPU installation){{ end }}

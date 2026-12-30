@@ -36,8 +36,8 @@ const GUIDES: Guide[] = [
     source:
       'https://github.com/goauthentik/authentik/blob/main/website/integrations/chat-communication-collaboration/filex/index.mdx',
     labels: {
-      'nav.top.settings': 'Settings',
-      'nav.authProviders': 'Identity providers',
+      'nav.group.security': 'Security',
+      'nav.authProviders': 'Sign-in methods',
       'authProviders.tabs.oidc': 'OIDC',
       'authProviders.providers.oidc': 'OIDC (Keycloak, Auth0, Authentik…)',
       'common.enabled': 'Enabled',
@@ -49,13 +49,13 @@ const GUIDES: Guide[] = [
       'authProviders.fields.trust_email': "Trust this provider's email addresses",
       'common.testNow': 'Test now',
       'authProviders.saveApply': 'Save and apply',
-      'nav.top.people': 'People',
+      'nav.group.people': 'People',
       'nav.users': 'Users',
       'login.oidc': 'Sign in with SSO',
     },
     menus: [
-      ['nav.top.settings', 'nav.authProviders'],
-      ['nav.top.people', 'nav.users'],
+      ['nav.group.security', 'nav.authProviders'],
+      ['nav.group.people', 'nav.users'],
     ],
     code: [
       ['backend/internal/api/routes.go', 'r.Get("/oidc/callback"'],

@@ -210,7 +210,7 @@ function bootIfReady(): void {
        "operator must wire FILEX_DRAWIO_URL" — which is a riddle to a person
        who only wanted to look at a diagram. */
     error.value = props.canConfigure
-      ? tt('viewer.drawio.disabled_admin', 'draw.io is not set up on this server. Set it up in the admin panel under External services.')
+      ? tt('viewer.drawio.disabled_admin', 'draw.io is not set up on this server. Set it up in the admin panel under Office and previews.')
       : tt('viewer.drawio.disabled', 'Diagrams cannot be opened here: this server has no draw.io. Download the file to open it elsewhere.');
     disabledPane = true;
     status.value = 'error';

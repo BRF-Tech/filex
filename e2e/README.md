@@ -117,7 +117,7 @@ depend on running after another.
 | `tests/20-storage.spec.ts` | admin storage list + dashboard widget |
 | `tests/25-connections.spec.ts` | the connection guides (WebDAV, SFTP, S3, mount) name the real address |
 | `tests/26-s3-storage.spec.ts` | a real S3 server (`--s3`, two storages): round trip, ranged read, re-chunking, trash, a >8 MiB move between object stores |
-| `tests/27-usage.spec.ts` | the *Usage & cost* page |
+| `tests/27-usage.spec.ts` | the *Usage and cost* page |
 | `tests/30-files.spec.ts` | upload, list, soft-delete |
 | `tests/40-share.spec.ts` / `77-share.spec.ts` | the admin share list / share creation + public access |
 | `tests/50-search.spec.ts` | admin search index page + rebuild |

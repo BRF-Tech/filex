@@ -396,7 +396,7 @@ func (d *Driver) VerifyPassword(ctx context.Context, identifier, password string
 		slog.Debug("pam: refused", slog.String("user", name), slog.String("pam", out.Detail))
 		return nil, auth.ErrUnauthorized
 	case verdictUndecided:
-		slog.Warn("pam: could not decide a sign-in; the setup needs attention (Admin → Identity providers → pam → Test now)",
+		slog.Warn("pam: could not decide a sign-in; the setup needs attention (Admin → Sign-in methods → pam → Test now)",
 			slog.String("user", name), slog.String("reason", out.Reason), slog.String("detail", out.Detail))
 		return nil, fmt.Errorf("%w: pam: %s", auth.ErrUndecided, out.Reason)
 	}

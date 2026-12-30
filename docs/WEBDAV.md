@@ -55,7 +55,7 @@ Every request needs **HTTP Basic** credentials:
 
 Both secrets are accepted in the same password field - filex first tries the
 account password, then falls back to interpreting the value as an API token
-(mint one under **API / MCP** in the admin UI, or - for any account - from the
+(mint one under **API keys and MCP** in the admin UI, or - for any account - from the
 file explorer's navigation panel under **Connections → API keys**). With LDAP,
 Windows or Linux (PAM) sign-in switched on, the directory or operating-system
 password is accepted too, unless that provider's `protocol_login` is off
@@ -105,7 +105,7 @@ Notes:
 >
 > - the file explorer's navigation panel → **Connections** - the same entry
 >   on every surface that draws the panel, for every signed-in user;
-> - admins also reach it from **Connections** in the admin menu (*Files & storage*).
+> - admins also reach it from **Connections** in the admin menu (*Apps and connections*).
 >
 > Both routes render the same component from `@brftech/filex-core`, so they
 > cannot drift apart from each other - but they *can* drift from this file.

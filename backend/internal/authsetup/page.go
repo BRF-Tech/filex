@@ -586,7 +586,7 @@ func UpgradeLegacy(ctx context.Context, store db.Store, box *secretbox.Box, log 
 		if err := store.UpsertSetting(ctx, settingKey(name, keyLegacy), "true"); err != nil {
 			return err
 		}
-		log.Warn("auth: identity provider settings saved before v0.43.0 were never applied; imported switched OFF - review them on Admin → Identity providers and enable them there",
+		log.Warn("auth: identity provider settings saved before v0.43.0 were never applied; imported switched OFF - review them on Admin → Sign-in methods and enable them there",
 			slog.String("provider", name))
 	}
 	return store.UpsertSetting(ctx, SchemaSetting, schemaV2)

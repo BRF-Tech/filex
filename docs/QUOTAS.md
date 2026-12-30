@@ -69,7 +69,7 @@ starts with:
   a custom role. A role's value wins over the one for every new account, and
   *Unlimited* is a value a role can have while the others are limited.
 
-![Admin, Settings, General, New accounts: a group, a folder and a starting storage quota chosen and saved - 10 GB for every new account, 2 GB for a Viewer - and what a new account starts with, in one sentence](https://filex.sh/shots/newaccounts/new-accounts-1440.3ffa26296c5b.png)
+![Admin, Settings, General, New accounts: a group, a folder and a starting storage quota chosen and saved - 10 GB for every new account, 2 GB for a Viewer - and what a new account starts with, in one sentence](https://filex.sh/shots/newaccounts/new-accounts-1440.50f5504fee61.png)
 
 **Which role picks it.** The role the account starts with: an administrator's
 (a provider's first sign-in that makes one, or an administrator made on the
@@ -87,7 +87,7 @@ already given.
 | `POST /api/admin/users` without `quota_bytes` (the admin API, `admin_users_create` over MCP) | the setting's quota for the role asked for |
 | A folder invitation that makes an account (`create_user`) | the setting's quota for the role it is made with |
 
-![Users, Add user with Viewer picked: the storage quota field filled in with the Viewer's starting quota, which the administrator can change](https://filex.sh/shots/newaccounts/users-add-quota-1440.28fc52f74d3e.png)
+![Users, Add user with Viewer picked: the storage quota field filled in with the Viewer's starting quota, which the administrator can change](https://filex.sh/shots/newaccounts/users-add-quota-1440.6c9f306b8702.png)
 
 **Accounts that exist already keep the quota they have**: saving the setting
 writes no account's `quota_bytes`. A person's quota is changed on their page
@@ -97,7 +97,7 @@ writes no account's `quota_bytes`. A person's quota is changed on their page
 The rule lives in one function, `auth.StartingAccess.QuotaFor` (the role's
 value, else the general one); the sign-in, the sign-up, the Users page, the
 admin API and the invitation all ask it, and the summary on the New accounts
-card and on **Identity providers** says what it answers.
+card and on **Sign-in methods** says what it answers.
 
 ## The rule
 

@@ -1147,7 +1147,7 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 		func(_ adminVoidIn) reqSpec {
 			return reqSpec{handler: a.authProv.List, method: http.MethodGet, path: "/api/ai/admin/auth-providers"}
 		})
-	regAdminTool(r, "admin_auth_providers_update", "Change an identity provider managed on the Identity providers page (oidc, ldap, proxy-header, windows, pam) and apply it at once. body: {enabled?, config?: {field: value}, confirm_failed_test?, test_account?: {username, password}}. A provider the environment defines is read-only; switching one on whose test fails needs confirm_failed_test; the last way an administrator can sign in cannot be switched off. The operating-system providers (windows, pam = Linux PAM) are tested by signing a real account in: send test_account (used once, never stored or logged); their test must pass - confirm_failed_test does not override it - and the account that passed becomes a super administrator. Fields: windows = auto_create (default false), allowed_groups, domain, protocol_login, show_refusal_reason (default false; on, a person whose password was right but who is refused is told why, which also confirms the password to anybody guessing - ldap and pam take it too); pam = see the Identity providers page; oidc = trust_email (default false; on, every email address the provider sends counts as verified - email_verified or not - so anybody who can set an address there can sign in to the account with it; off, an unverified address opens no account not yet bound to its SSO identity and a new account opens switched off for an administrator to approve). A provider's set_by_upgrade names fields whose value the upgrade to 0.50 set.",
+	regAdminTool(r, "admin_auth_providers_update", "Change an identity provider managed on the Sign-in methods page (oidc, ldap, proxy-header, windows, pam) and apply it at once. body: {enabled?, config?: {field: value}, confirm_failed_test?, test_account?: {username, password}}. A provider the environment defines is read-only; switching one on whose test fails needs confirm_failed_test; the last way an administrator can sign in cannot be switched off. The operating-system providers (windows, pam = Linux PAM) are tested by signing a real account in: send test_account (used once, never stored or logged); their test must pass - confirm_failed_test does not override it - and the account that passed becomes a super administrator. Fields: windows = auto_create (default false), allowed_groups, domain, protocol_login, show_refusal_reason (default false; on, a person whose password was right but who is refused is told why, which also confirms the password to anybody guessing - ldap and pam take it too); pam = see the Sign-in methods page; oidc = trust_email (default false; on, every email address the provider sends counts as verified - email_verified or not - so anybody who can set an address there can sign in to the account with it; off, an unverified address opens no account not yet bound to its SSO identity and a new account opens switched off for an administrator to approve). A provider's set_by_upgrade names fields whose value the upgrade to 0.50 set.",
 		func(in adminNameBodyIn) reqSpec {
 			return reqSpec{handler: a.authProv.Update, method: http.MethodPatch, path: "/api/ai/admin/auth-providers/" + in.Name,
 				urlParams: nameParam(in.Name), body: in.Body}
@@ -1471,7 +1471,7 @@ func registerAdminTools(srv *mcp.Server, a *AIAdmin, principal *model.User) {
 // the rule from the catalogue rather than from a refusal.
 const pluginModel = " Plugins are installed by an administrator, never by an API key: you can read them and LEAVE A REQUEST " +
 	"(admin_plugin_request_install / admin_plugin_request_upgrade), which waits for an administrator signed in to the " +
-	"admin panel (Plugins → Install requests) to approve or reject. There is no tool to approve, reject, install, upgrade, remove " +
+	"admin panel (Apps and plugins → Install requests) to approve or reject. There is no tool to approve, reject, install, upgrade, remove " +
 	"or switch a plugin."
 
 // pluginRequestIn is a plugin request as an agent leaves it. The source is
@@ -1560,7 +1560,7 @@ func registerPluginTools(r *adminReg, a *AIAdmin) {
 		"with an administrator's rule - for each, who OPENS it and who draws its THUMBNAILS, in the order they are asked (`on`), "+
 		"the ones switched off (`off`), and whether that order is the default or a rule (`custom`). Handlers are `builtin`, "+
 		"`app:<app>/<view>` (opens) and `app:<app>` (thumbnails). Read only: changing it needs an administrator signed in to the "+
-		"admin panel (Plugins → Default apps).",
+		"admin panel (Apps and plugins → Default apps).",
 		func(_ adminVoidIn) reqSpec {
 			return reqSpec{handler: a.fileTypes.List, method: http.MethodGet, path: "/api/ai/admin/file-types"}
 		})
@@ -1572,7 +1572,7 @@ func registerPluginTools(r *adminReg, a *AIAdmin) {
 
 	regAdminTool(r, "admin_plugin_request_install", "Ask an administrator to INSTALL a plugin. filex fetches the source now "+
 		"(the install review's dry run) and freezes what it found - the manifest, the sha256, the permissions it asks for - "+
-		"then the request waits for an administrator signed in to the admin panel (Plugins → Install requests). Nothing is installed "+
+		"then the request waits for an administrator signed in to the admin panel (Apps and plugins → Install requests). Nothing is installed "+
 		"by this call, and you cannot approve it: the administrator installs exactly the frozen bytes, or the request becomes "+
 		"`superseded` when the source has changed by then. Asking again for the same source answers the pending request. "+
 		"Requests expire after 14 days (FILEX_PLUGIN_REQUEST_TTL_DAYS). An app: github_repo (+ ref), or manifest_url (+ url "+

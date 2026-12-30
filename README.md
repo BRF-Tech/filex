@@ -111,7 +111,7 @@ Open http://localhost:5212/admin - the first run prints admin credentials and em
 instructions to the console. That URL is the operator's; the people you give accounts to
 get **http://localhost:5212/drive**, the same file manager without the panel around it.
 For Word, Excel and PowerPoint, install the [office editor app](#apps) from
-*Admin → Plugins → Apps*: it edits them in the browser and needs no other container.
+*Admin → Apps and plugins → Apps*: it edits them in the browser and needs no other container.
 
 <details>
 <summary><b>What that command mounts, and which user it runs as</b></summary>
@@ -217,7 +217,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 </td>
 <td width="50%" valign="top">
 
-![Searching a folder](https://filex.sh/shots/driveshell/driveshell-search-1440.46d7ebc14cf7.png)
+![Searching a folder](https://filex.sh/shots/driveshell/driveshell-search-1440.8ff931d424d8.png)
 
 <sub>Searching this folder; `⌘K` / `Ctrl K` hands the query to the palette</sub>
 
@@ -290,7 +290,7 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![The theme editor](https://filex.sh/shots/appearance/theme-editor-1440.419f2214b784.png)
+![The theme editor](https://filex.sh/shots/appearance/theme-editor-1440.17a6141efb1e.png)
 
 <sub>Appearance - compose a theme in your own colors, previewed as you type</sub>
 
@@ -322,14 +322,14 @@ Every explorer feature in full: [docs/FEATURES.md → The explorer](docs/FEATURE
 <tr>
 <td width="50%" valign="top">
 
-![A semicolon CSV open in ONLYOFFICE's spreadsheet](https://filex.sh/shots/csvoffice/csv-view-1440.0c715f301d3f.png)
+![A semicolon CSV open in ONLYOFFICE's spreadsheet](https://filex.sh/shots/csvoffice/csv-view-1440.83237ba55d3d.png)
 
 <sub>A `.csv` opens in ONLYOFFICE's spreadsheet when one is connected - a look first, and no delimiter dialog: the file's own separator is passed along ([CSV files](docs/ONLYOFFICE.md#csv-files))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The CSV in ONLYOFFICE's editor, with the note on what a save keeps](https://filex.sh/shots/csvoffice/csv-edit-1440.f21057ebf5e3.png)
+![The CSV in ONLYOFFICE's editor, with the note on what a save keeps](https://filex.sh/shots/csvoffice/csv-edit-1440.4efc379a293d.png)
 
 <sub>…and its editor, which says what a save as CSV keeps; the file goes back as the same kind of CSV, and the cells nobody changed keep their text - `007` stays `007` ([cells nobody changed](docs/ONLYOFFICE.md#cells-nobody-changed-keep-their-text))</sub>
 
@@ -388,7 +388,7 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.5289785272ff.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.fbc7e5d2cb3d.png)
 
 <sub>API keys - mint your own, in the explorer or in an embed (a person's session or token; an embed proxied with one shared *app* token does not get this entry)</sub>
 
@@ -397,30 +397,30 @@ Every storage and protocol feature in full: [docs/FEATURES.md → Storage and pr
 <tr>
 <td width="50%" valign="top">
 
-![Connection guide](https://filex.sh/shots/connections-guide.c1e1ebac0b3f.png)
+![Connection guide](https://filex.sh/shots/connections-guide.d71cdf7bf5a3.png)
 
 <sub>Reaching filex from anything - S3, SFTP, FTPS, NFS, WebDAV. Every command is built from *your* deployment</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Plugins](https://filex.sh/shots/admin-plugins.5cbcbc39bd8c.png)
+![Plugins](https://filex.sh/shots/admin-plugins.af62d02c5c93.png)
 
-<sub>A storage filex does not ship - installed as a plugin on **Plugins → Storage plugins**, describing its own config form</sub>
+<sub>A storage filex does not ship - installed as a plugin on **Apps and plugins → Storage plugins**, describing its own config form</sub>
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-![The filex-watch card on a storage's page: a key shown once and the commands that install the agent](https://filex.sh/shots/filexwatch/filex-watch-key-1440.64f0c29c10da.png)
+![The filex-watch card on a storage's page: a key shown once and the commands that install the agent](https://filex.sh/shots/filexwatch/filex-watch-key-1440.7fd8502b6fb0.png)
 
 <sub>filex-watch - a key for the machine that owns a storage's disk, shown once, with the commands that install the agent on Linux, Docker, Windows or macOS</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The filex-watch card with the agent heard: its version, host, folder and last report](https://filex.sh/shots/filexwatch/filex-watch-1440.7e366ab5405b.png)
+![The filex-watch card with the agent heard: its version, host, folder and last report](https://filex.sh/shots/filexwatch/filex-watch-1440.f9ca423e395c.png)
 
 <sub>The same card once the agent reports: what each machine's agent last said, and when</sub>
 
@@ -469,7 +469,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Share modal](https://filex.sh/shots/share-modal.9ef8dfe4f3f5.png)
+![Share modal](https://filex.sh/shots/share-modal.349e1a30a245.png)
 
 <sub>Sharing - PIN, expiry, download limit, one-line `curl`</sub>
 
@@ -501,14 +501,14 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.a22ecff8e208.png)
+![Admin → Shares, a row's Actions menu open](https://filex.sh/shots/signing/admin-table-actions-1440.cec1aac285aa.png)
 
 <sub>Every admin table - one pinned **Actions** menu per row, the same menu the explorer's ⋮ opens</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Encryption: the approval policy and three requests waiting](https://filex.sh/shots/encryption/admin-encryption-1440.05d9aab27f49.png)
+![Admin → Encryption: the approval policy and three requests waiting](https://filex.sh/shots/encryption/admin-encryption-1440.a43c1d87cf87.png)
 
 <sub>Who may encrypt - off, administrators only, everyone whose role allows it, or after an administrator's approval; the requests waiting, with who asked and why ([who may encrypt](docs/E2E-ENCRYPTION.md#who-may-encrypt))</sub>
 
@@ -533,14 +533,14 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 <tr>
 <td width="50%" valign="top">
 
-![Admin, Settings, Templates: the share mail's source in the code editor and the preview the server rendered](https://filex.sh/shots/templates/templates-editor-dark-1440.2406b310bff8.png)
+![Admin, Settings, Templates: the share mail's source in the code editor and the preview the server rendered](https://filex.sh/shots/templates/templates-editor-dark-1440.a99401e09de2.png)
 
 <sub>Templates - every mail filex sends and every page a link opens is HTML and CSS you can rewrite, with a live preview and a test mail; a tenant's administrator rewrites their own tenant's, and an edited template runs in a sandbox and carries no script ([docs/TEMPLATES.md](docs/TEMPLATES.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → File activity: a folder made, files created, renamed, downloaded through an API key, written over WebDAV and moved to the trash](https://filex.sh/shots/fileactivity/file-activity-1440.4f616063df39.png)
+![Admin → File activity: a folder made, files created, renamed, downloaded through an API key, written over WebDAV and moved to the trash](https://filex.sh/shots/fileactivity/file-activity-1440.33abbcf7589c.png)
 
 <sub>File activity - one row for every file created, changed, moved, deleted or downloaded and every access given or taken away, on every protocol, with who, the key or link it came through and from where; filtered, exported as CSV, and a tenant's administrator reads their tenant's rows ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md#file-activity))</sub>
 
@@ -578,7 +578,7 @@ Every sharing and protection feature in full: [docs/FEATURES.md → Sharing and 
 
 Every feature for people and access in full: [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
 
-<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png" alt="Admin → Roles: the built-in roles and two custom ones" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png" alt="Admin → Roles: the built-in roles and two custom ones" width="860"></p>
 
 <details>
 <summary><b>Screenshots of people and access</b> - roles, groups, sign-in security, a locked account, bot protection, the admin panel and its menu</summary>
@@ -587,14 +587,14 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Roles: the built-in roles and two custom ones](https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png)
+![Admin → Roles: the built-in roles and two custom ones](https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png)
 
 <sub>Roles - Administrator, User, Viewer and roles of your own: who holds each, what it allows, where it differs by folder, its limits ([docs/PERMISSIONS.md](docs/PERMISSIONS.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Groups](https://filex.sh/shots/groups/groups-list-1440.8e0f1942b237.png)
+![Admin → Groups](https://filex.sh/shots/groups/groups-list-1440.c04ca9df0dbf.png)
 
 <sub>Groups - named sets of people with folder access and a role; members by hand or kept in step with the groups a sign-in carries ([docs/GROUPS.md](docs/GROUPS.md))</sub>
 
@@ -610,23 +610,23 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 </td>
 <td width="50%" valign="top">
 
-![Admin → Sign-in security](https://filex.sh/shots/loginsecurity/login-security-1440.41a6ca41ee53.png)
+![Admin → Sign-in limits](https://filex.sh/shots/loginsecurity/login-security-1440.8e9d41e73c2d.png)
 
-<sub>Sign-in security - the attempt limit and the addresses it never counts; trusted proxies, the locks and the sign-in trail follow on the same page ([sign-in attempt limits](docs/CONFIGURATION.md#sign-in-attempt-limits))</sub>
+<sub>Sign-in limits - the attempt limit and the addresses it never counts; trusted proxies, the locks and the sign-in trail follow on the same page ([sign-in attempt limits](docs/CONFIGURATION.md#sign-in-attempt-limits))</sub>
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.48bebf57190f.png)
+![The sign-in form on a locked account](https://filex.sh/shots/loginsecurity/login-locked-1440.ad22a15dc9ad.png)
 
 <sub>…and what a locked account's sign-in form says, counting the lock down on its button</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin dashboard](https://filex.sh/shots/admin-dashboard.931353a02c7c.png)
+![Admin dashboard](https://filex.sh/shots/admin-dashboard.6caabe593b68.png)
 
 <sub>Admin panel</sub>
 
@@ -635,7 +635,7 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Bot protection, in the dark theme](https://filex.sh/shots/botprotection/bot-protection-dark-1440.6c9826826cee.png)
+![Admin → Bot protection, in the dark theme](https://filex.sh/shots/botprotection/bot-protection-dark-1440.5db1e6c22926.png)
 
 <sub>Bot protection - Cloudflare Turnstile or Google reCAPTCHA, its keys and the forms it guards; when the provider cannot be reached, the browser does a short proof of work instead ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
@@ -651,16 +651,16 @@ Every feature for people and access in full: [docs/FEATURES.md → People and ac
 <tr>
 <td width="50%" valign="top">
 
-![Demo landing](https://filex.sh/shots/demo-landing.43f697a7238b.png)
+![Demo landing](https://filex.sh/shots/demo-landing.f89a323f6452.png)
 
 <sub>Demo landing</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The Settings panel of the admin menu, open over Admin → Settings → General](https://filex.sh/shots/megamenu/settings-panel-1440.e2ff1c07905c.png)
+![Admin → Users with the admin menu beside it: eight groups, People open](https://filex.sh/shots/adminmenu/people-1440.57a34d0a1f25.png)
 
-<sub>The admin menu - every page in four panels, **Files & storage**, **People**, **Settings** (General, Security & data, File processing & integrations) and **Maintenance & records**, with a short line under each; a phone gets the same pages in a drawer ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
+<sub>The admin menu - every page in eight groups down the side, **Files**, **Storage**, **People**, **Security**, **Apps and connections**, **Look and messages**, **System** and **Activity and health**, with a search at its head; a phone gets the same menu in a drawer ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
 </td>
 </tr>
@@ -924,14 +924,14 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.311048b75a03.png)
+![The document locked, its Signatures panel open](https://filex.sh/shots/signing/sign-status-1440.d9730ca390a2.png)
 
 <sub>While it is out - the document frozen for everybody, who has signed in its details</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![The install wizard's permission review](https://filex.sh/shots/apps/apps-install-review-1440.ede02e8b845f.png)
+![The install wizard's permission review](https://filex.sh/shots/apps/apps-install-review-1440.155cab72f272.png)
 
 <sub>Installing an app - every permission it asks for, in plain words, before anything runs</sub>
 
@@ -940,7 +940,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![An installed app's detail](https://filex.sh/shots/apps/apps-detail-1440.a774b7cc60dd.png)
+![An installed app's detail](https://filex.sh/shots/apps/apps-detail-1440.ed4181329b8f.png)
 
 <sub>An installed app - where it came from, its fingerprint, and every permission it holds in plain words (its settings and its actions follow, further down the page)</sub>
 
@@ -956,7 +956,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The install review of an app with its own interface](https://filex.sh/shots/apps/app-interface-review-1440.970f87ce958a.png)
+![The install review of an app with its own interface](https://filex.sh/shots/apps/app-interface-review-1440.43aa7939f4f9.png)
 
 <sub>An app that brings its own interface - the review shows the package's fingerprint, every address outside it (a live one is a permission, in yellow) and what a browser cannot promise</sub>
 
@@ -988,14 +988,14 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.f0f81d66c181.png)
+![The Apps list, a language pack among the apps](https://filex.sh/shots/langpack/apps-list-1440.e18ad699f54e.png)
 
 <sub>Every app on the instance, and a **language pack** among them - a manifest with nothing that runs, which says how much of this filex it translates and leaves with it</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Plugins → Default apps](https://filex.sh/shots/defaultapps/default-apps-1440.e2d12479bc23.png)
+![Apps and plugins → Default apps](https://filex.sh/shots/defaultapps/default-apps-1440.5d7786efdb42.png)
 
 <sub>Default apps - every kind of file something besides filex handles: who opens it and who draws its thumbnail, in the order you set ([Default apps](docs/APP-PLUGINS.md#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail))</sub>
 
@@ -1011,7 +1011,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 </td>
 <td width="50%" valign="top">
 
-![The install review opened from a store's link](https://filex.sh/shots/store/store-review-1440.711d77a0ed6c.png)
+![The install review opened from a store's link](https://filex.sh/shots/store/store-review-1440.b66c7b1b239e.png)
 
 <sub>Installing from a store - the same review, marked **From store**, the paid app's license key shown by its first characters ([Installing from a store](docs/APP-PLUGINS.md#installing-from-a-store))</sub>
 
@@ -1020,14 +1020,14 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 <tr>
 <td width="50%" valign="top">
 
-![The first link from a store: trust it?](https://filex.sh/shots/store/store-trust-1440.ab4b9e896eff.png)
+![The first link from a store: trust it?](https://filex.sh/shots/store/store-trust-1440.abafa28aa1a9.png)
 
 <sub>The first link from a store - its address and the fingerprints of its keys, to compare before you trust it ([Trusted stores](docs/APP-PLUGINS.md#trusted-stores))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![A paid app held, the band on an admin page](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
+![A paid app held, the band on an admin page](https://filex.sh/shots/store/store-license-held-1440.0f83314ff8a9.png)
 
 <sub>A license the store revoked - the app held, *Unlicensed*, nothing removed, and a band on every admin page ([Paid apps](docs/APP-PLUGINS.md#paid-apps))</sub>
 
@@ -1043,7 +1043,7 @@ screen is drawn by filex, and the link the partner gets is an ordinary share.
 </td>
 <td width="50%" valign="top">
 
-![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.677b087da655.png)
+![The share dialog after Get short link: the short address leads, the full link one copy away](https://filex.sh/shots/shortlinks/share-short-dark-1440.716412516852.png)
 
 <sub>Short links - an app holding the link-shortener role puts **Get short link** in the share dialog, file requests, My shares and uploaders ([Short links](docs/APP-PLUGINS.md#short-links))</sub>
 
@@ -1182,7 +1182,7 @@ filex runs at the root of a host of its own or under a path of one it shares
 that passes the full path - Caddy, nginx and Helm examples in
 [docs/DEPLOYMENT.md → Serving filex under a sub-path](docs/DEPLOYMENT.md#serving-filex-under-a-sub-path).
 
-Once it runs, **Admin → Maintenance & records → Diagnostics**, or
+Once it runs, **Admin → Diagnostics**, or
 [`filex doctor`](docs/CLI.md#filex-doctor---check-a-local-installation) on the server, checks
 the staging disk, pending migrations, settings that override the configuration, app errors,
 the update feed and every writable storage (a tiny object written, read back and removed, so

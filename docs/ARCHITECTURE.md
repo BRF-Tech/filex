@@ -78,7 +78,7 @@ SPA, talking to pluggable storage / auth / DB drivers.
                                   │
                                   ▼ on capability discovery
                        ┌────────────────────────┐
-                       │  External services     │
+                       │  Office and previews     │
                        │  (URL = enabled)       │
                        │  - OnlyOffice          │
                        │  - Drawio              │
@@ -165,7 +165,7 @@ type Provisioner interface {
 ```
 
 Built-ins: `local` (bcrypt), `oidc`, `ldap`, `proxy-header`, `windows` and `pam`
-(the last two only from **Admin → Identity providers**). Multiple drivers can be
+(the last two only from **Admin → Sign-in methods**). Multiple drivers can be
 enabled simultaneously. A driver that redirects (`oidc`) gets its own button;
 the four that read a **password** (`local`, `ldap`, `windows`, `pam`) share the
 one form and are chained - `auth.LoginChain` tries them in the configured order

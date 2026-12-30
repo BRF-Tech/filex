@@ -115,7 +115,7 @@ the server
   is compiled in the background - a minute or two on a machine with 8 to 12
   cores, up to five minutes on a slower one - and later processes load it
   from the cache in `<data dir>/office-engine/` in about a second. **Admin →
-  Plugins → Default apps → Office engine** says *Being prepared*, then
+  Apps and plugins → Default apps → Office engine** says *Being prepared*, then
   *Ready* ([Being prepared](ONLYOFFICE.md#being-prepared)).
 - **Memory.** Each module is capped by `FILEX_OFFICE_ENGINE_MAX_MB` (2048 by
   default); an engine process stays far below it for ordinary documents
@@ -128,7 +128,7 @@ An administrator, once; filex never installs it by itself.
 - **From a store.** On [filex Apps](https://apps.filex.sh) press **Install**
   on *Office editor* and give your filex's address: the install review opens
   on your filex ([Installing from a store](APP-PLUGINS.md#installing-from-a-store)).
-- **From GitHub.** *Admin → Plugins → Apps → Install an app → GitHub
+- **From GitHub.** *Admin → Apps and plugins → Apps → Install an app → GitHub
   repository*: `BRF-Tech/filex-office-editor`, tag `v0.5.4`
   ([From GitHub, step by step](APP-PLUGINS.md#from-github-step-by-step)).
 - **From its files**, on a server that cannot reach GitHub: download
@@ -157,7 +157,7 @@ review only offer what fits.
 
 ## Update it
 
-Nothing updates by itself. When a new release is out, *Admin → Plugins →
+Nothing updates by itself. When a new release is out, *Admin → Apps and plugins →
 Apps* marks the app **Needs approval**; **Review update** shows the
 permissions the new version adds and the release notes. From 0.3.1 to 0.4.0
 it adds `office-engine`, the 39 new kinds and the three OpenDocument rows,
@@ -192,7 +192,7 @@ conversions can move every one of them to the app and stop the container:
    `FILEX_ONLYOFFICE_URL`, `FILEX_ONLYOFFICE_JWT` and
    `FILEX_ONLYOFFICE_FRAME_ORIGIN` (or the `external_services.onlyoffice`
    block of `config.yaml`), and restart filex.
-4. ⚠ **Switch it off under *Admin → Settings → External services* too, and
+4. ⚠ **Switch it off under *Admin → Office and previews* too, and
    clear its address and secret.** The environment only gives the first
    value; the stored ONLYOFFICE row then belongs to the admin page
    ([Point filex at it](ONLYOFFICE.md#2-point-filex-at-it)). Removing the

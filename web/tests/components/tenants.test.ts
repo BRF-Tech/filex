@@ -273,7 +273,7 @@ describe('Tenant page', () => {
     expect(w.find('[data-testid="tenant-delete"]').exists()).toBe(false);
     expect(w.get('[data-testid="tenant-enabled"] button[role="switch"]').attributes('disabled')).toBeDefined();
     expect(w.text()).toContain(en.tenants.platformRealmHint);
-    expect(w.find('[data-testid="tenant-self"]').exists(), 'the platform’s own sign-in is on Identity providers').toBe(false);
+    expect(w.find('[data-testid="tenant-self"]').exists(), 'the platform’s own sign-in is on Sign-in methods').toBe(false);
     await w.get('[data-testid="tenant-form"]').trigger('submit');
     await flushPromises();
     expect('enabled' in (tenantsApi.update.mock.calls[0][1] as object)).toBe(false);

@@ -282,7 +282,7 @@ func (h *MCPOAuth) ready(w http.ResponseWriter, r *http.Request) (oauthSite, boo
 
 func (h *MCPOAuth) unavailableReason() string {
 	if p, _ := h.public(); p.Issuer == "" {
-		return "Configure an HTTPS public address first (Admin → Settings → General, or FILEX_PUBLIC_URL)"
+		return "Configure an HTTPS public address first (Admin → General, or FILEX_PUBLIC_URL)"
 	}
 	return "MCP OAuth is not offered on this address"
 }

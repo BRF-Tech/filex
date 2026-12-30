@@ -192,7 +192,7 @@ func refusePublicAddressSetting(w http.ResponseWriter, key string) bool {
 	}
 	writeJSON(w, http.StatusBadRequest, map[string]string{
 		"error":   "public_address_setting",
-		"message": "the public address is changed with PUT /api/admin/public-address (Admin → Settings → General), which checks it, applies it at once and records the change",
+		"message": "the public address is changed with PUT /api/admin/public-address (Admin → General), which checks it, applies it at once and records the change",
 	})
 	return true
 }

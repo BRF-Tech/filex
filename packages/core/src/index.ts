@@ -245,6 +245,7 @@ export {
  * sections of pages. The admin panel's navigation draws it; the host passes
  * the entries it lets the reader open and does the navigating. */
 export { default as MegaMenu } from './components/MegaMenu.vue';
+export { default as SideMenu } from './components/SideMenu.vue';
 export {
   entryIsCurrent,
   isLinkEntry,
@@ -270,6 +271,7 @@ export {
   PANEL_SEARCH_PREFIX_ORDER,
   panelExact,
   panelScore,
+  panelDetail,
   panelSearchGroups,
   panelSearchRows,
   panelWords,

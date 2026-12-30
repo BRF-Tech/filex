@@ -5,7 +5,7 @@
 #                  · ClamAV (antivirus — this image ships no scanner)
 #                  · ONLYOFFICE Document Server (optional, see below)
 #
-# Office documents: install the Office editor app (Admin -> Plugins -> Apps,
+# Office documents: install the Office editor app (Admin -> Apps and plugins -> Apps,
 # or the App store). It edits Word, Excel and PowerPoint in the browser, alone
 # or together, and needs no container in this file. The ONLYOFFICE Document
 # Server stays an option (profile `onlyoffice`, not in the default
@@ -127,9 +127,9 @@ services:
       # ⚠ A proxy on the HOST instead of the caddy service reaches filex
       # through a published port and arrives from this network's gateway: list
       # it ("auto, <gateway>") only with the port published on 127.0.0.1.
-      # The Sign-in security admin page names such a peer and offers to add it.
+      # The Sign-in limits admin page names such a peer and offers to add it.
       # ⚠ A SEED since 0.57: the first start writes this list into the setting,
-      # and from then on it is kept on Admin -> Settings -> Sign-in security; a
+      # and from then on it is kept on Admin -> Sign-in limits; a
       # changed value here is not read again (a start says so in its log) until
       # `filex settings reseed login.trusted_proxies` writes it over the saved one.
       # docs/CONFIGURATION.md -> "Trusted proxies".
@@ -151,7 +151,7 @@ services:
       # with no error on either side.
       FILEX_SFTP: ${FILEX_SFTP:-0}
       FILEX_FTPS: ${FILEX_FTPS:-0}
-      # FTPS refuses plain FTP until Admin -> Login security -> Connections
+      # FTPS refuses plain FTP until Admin -> Sign-in limits -> Connections
       # without encryption allows it (first value: FILEX_FTPS_ALLOW_PLAIN=true).
       # Not safe: the password and the files then cross the network in the clear.
       FILEX_FTPS_PUBLIC_HOST: ${FILEX_DOMAIN}
@@ -165,7 +165,7 @@ services:
       FILEX_NFS: ${FILEX_NFS:-0}
       # External integrations — each is blank unless you enable it (see header).
       # filex offers an integration as soon as its URL is set; it does not hide
-      # one that is down. Settings -> External services -> Test says whether
+      # one that is down. Admin -> Office and previews -> Test says whether
       # filex AND your browser can actually reach it.
       # The ONLYOFFICE lines matter only with the onlyoffice profile (or a
       # Document Server of your own); the Office editor app needs none of them.
@@ -204,7 +204,7 @@ services:
       FILEX_OIDC_EXTRA_SCOPES: ${FILEX_OIDC_EXTRA_SCOPES:-}
       # Trusted return addresses (an SSO start's return_to, an app connected
       # with "Allow"): origins such as https://portal.example.com. Seeds the
-      # list on the Identity providers page at the first start only; an edit
+      # list on the Sign-in methods page at the first start only; an edit
       # here later needs `filex settings reseed auth.return_origins` and a restart.
       FILEX_AUTH_RETURN_ORIGINS: ${FILEX_AUTH_RETURN_ORIGINS:-}
       FILEX_ADMIN_EMAIL: ${FILEX_ADMIN_EMAIL:-}

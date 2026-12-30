@@ -24,7 +24,6 @@ import { useSettingsDeepLink } from '@/composables/useSettingsDeepLink';
 // pass; this was the last pair.
 import NotificationBell from './NotificationBell.vue';
 import QuotaWidget from './QuotaWidget.vue';
-import AdminNav from './AdminNav.vue';
 import AdminSearch from './AdminSearch.vue';
 import LogoMark from './LogoMark.vue';
 
@@ -35,8 +34,8 @@ const UserSettingsModal = defineAsyncComponent(() => import('./UserSettingsModal
 const showSettings = ref(false);
 
 /* `wide`: the layout's own answer to "is this a wide screen" (AdminLayout's
-   1024px query). Wide, the menu is in this bar; narrow, this bar has the
-   button that opens the drawer instead. */
+   1024px query). Wide, the menu and the search are beside the page; narrow,
+   this bar has the button that opens the menu's drawer, and the search. */
 defineProps<{ wide: boolean; drawerOpen?: boolean }>();
 const emit = defineEmits<{ (e: 'toggleDrawer'): void }>();
 
@@ -57,7 +56,7 @@ async function logout() {
 
 <template>
   <header
-    class="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 backdrop-blur px-4 sm:px-6 lg:px-8"
+    class="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 backdrop-blur px-4 sm:px-6 lg:pe-8 lg:ps-4"
   >
     <!-- ⚠ Named "Menu", not "Dashboard": it opens the menu (it was labelled
          with the dashboard's name until 0.51, so a screen reader announced a
@@ -89,16 +88,13 @@ async function logout() {
       </span>
     </RouterLink>
 
-    <AdminNav v-if="wide" mode="bar" />
-
     <div class="ms-auto flex items-center gap-1.5">
       <!-- The panel's search (task #168, docs/ADMIN-PANEL.md → Search): pages,
            settings, people, API keys, apps, storages, shares and files, in
-           one box. It used to be a button that opened the file search page,
-           and only from 768px: a phone had no search at all. Now a box on a
-           wide screen and a button with a layer over the window on a phone;
-           Ctrl+K opens it on either. -->
-      <AdminSearch :compact="!wide" />
+           one box. A button here on a phone, with a layer over the window; a
+           wide screen has it at the head of the side menu (AdminNav). Ctrl+K
+           opens it on either. -->
+      <AdminSearch v-if="!wide" compact />
       <QuotaWidget />
       <NotificationBell />
 
@@ -116,9 +112,9 @@ async function logout() {
           >
             {{ personInitial(auth.user, localeTag(locale)) || '?' }}
           </span>
-          <!-- The name from 1280px up: below it, beside the menu, the bar
-               keeps the avatar alone (the menu's email row names the account). -->
-          <span class="hidden xl:inline truncate max-w-[12rem]">
+          <!-- The name from 1024px up; on a phone the bar keeps the avatar
+               alone (the menu's email row names the account). -->
+          <span class="hidden lg:inline truncate max-w-[12rem]">
             {{ personName(auth.user) || '-' }}
           </span>
           <ChevronDown class="h-4 w-4 opacity-60" />

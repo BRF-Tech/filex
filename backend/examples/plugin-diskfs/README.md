@@ -15,7 +15,7 @@ against, without which a plugin is installed *unverified*.
 
 ```bash
 chmod +x plugin.py
-# Admin → Plugins → Storage plugins → Install a plugin → upload plugin.py
+# Admin → Apps and plugins → Storage plugins → Install a plugin → upload plugin.py
 # Then: Admin → Storages → Add storage → "Disk (Python example)"
 ```
 

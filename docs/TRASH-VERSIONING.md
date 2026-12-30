@@ -26,7 +26,7 @@ or a stolen account deletes and overwrites files in bulk: emptying the trash
 afterwards, or saving over the files again and again, no longer takes away what
 could undo it.
 
-It is **30 days** and **on** by default. **Admin → Settings → Protection →
+It is **30 days** and **on** by default. **Admin → Data protection →
 Protection period** sets it to 30 days, 14 days or off (`recovery_days` on
 [`PATCH /api/admin/protection`](PROTECTION.md#protection-settings-api),
 `recovery.days` in the `settings` table). It counts from the moment something

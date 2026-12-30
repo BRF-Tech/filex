@@ -50,6 +50,6 @@ func TestCapabilities_NewdocWithheld(t *testing.T) {
 		email, pw := testutil.SeedAdmin(t, store)
 		testutil.LoginAs(t, srv, client, email, pw)
 		w := withheldOf(t, client, "en")
-		require.Equal(t, "Set them up in the admin panel under Apps or External services.", w["admin"])
+		require.Equal(t, "Set them up in the admin panel under Apps or Office and previews.", w["admin"])
 	})
 }

@@ -111,7 +111,7 @@ docker run -p 5212:5212 \
   ghcr.io/brf-tech/filex:latest
 ```
 
-打开 http://localhost:5212/admin 即可，首次运行时会把管理员凭据和嵌入说明打印到控制台。那是运维人员的地址；你给谁开了账户，谁拿到的就是 **http://localhost:5212/drive** 这个地址：同一个文件管理器，只是外面没有那层管理面板。要编辑 Word、Excel 和 PowerPoint，请在 *Admin → Plugins → Apps*（管理 → 插件 → 应用）安装[办公编辑器应用](#应用)：它在浏览器里编辑文档，不需要别的容器。
+打开 http://localhost:5212/admin 即可，首次运行时会把管理员凭据和嵌入说明打印到控制台。那是运维人员的地址；你给谁开了账户，谁拿到的就是 **http://localhost:5212/drive** 这个地址：同一个文件管理器，只是外面没有那层管理面板。要编辑 Word、Excel 和 PowerPoint，请在 *Admin → Apps and plugins → Apps*（管理 → 插件 → 应用）安装[办公编辑器应用](#应用)：它在浏览器里编辑文档，不需要别的容器。
 
 <details>
 <summary><b>这条命令挂载了什么，以什么用户身份运行</b></summary>
@@ -191,7 +191,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![在文件夹中搜索](https://filex.sh/shots/driveshell/driveshell-search-1440.46d7ebc14cf7.png)
+![在文件夹中搜索](https://filex.sh/shots/driveshell/driveshell-search-1440.8ff931d424d8.png)
 
 <sub>在这个文件夹中搜索；`⌘K` / `Ctrl K` 把查询交给命令面板</sub>
 
@@ -264,7 +264,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![主题编辑器](https://filex.sh/shots/appearance/theme-editor-1440.419f2214b784.png)
+![主题编辑器](https://filex.sh/shots/appearance/theme-editor-1440.17a6141efb1e.png)
 
 <sub>Appearance（外观）：用你自己的颜色组合出一个主题，边输入边预览</sub>
 
@@ -296,14 +296,14 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![以分号分隔的 CSV，在 ONLYOFFICE 的电子表格中打开](https://filex.sh/shots/csvoffice/csv-view-1440.0c715f301d3f.png)
+![以分号分隔的 CSV，在 ONLYOFFICE 的电子表格中打开](https://filex.sh/shots/csvoffice/csv-view-1440.83237ba55d3d.png)
 
 <sub>连接了 ONLYOFFICE 时，`.csv` 在 ONLYOFFICE 的电子表格中打开，先是查看，而且没有分隔符对话框：文件自己的分隔符会一并传过去（[CSV 文件](docs/ONLYOFFICE.md#csv-files)）</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![ONLYOFFICE 编辑器中的 CSV，附有保存时保留什么的说明](https://filex.sh/shots/csvoffice/csv-edit-1440.f21057ebf5e3.png)
+![ONLYOFFICE 编辑器中的 CSV，附有保存时保留什么的说明](https://filex.sh/shots/csvoffice/csv-edit-1440.4efc379a293d.png)
 
 <sub>…以及它的编辑器，其中会说明保存为 CSV 时保留什么；文件写回去时仍是同一种 CSV，没人改过的单元格保留原来的文本：`007` 还是 `007`（[没人改过的单元格](docs/ONLYOFFICE.md#cells-nobody-changed-keep-their-text)）</sub>
 
@@ -342,7 +342,7 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.5289785272ff.png)
+![API keys](https://filex.sh/shots/sidenav/apikeys-minted-1440.fbc7e5d2cb3d.png)
 
 <sub>API keys（API 密钥）：在资源管理器或嵌入端里签发你自己的密钥（凭某个人的会话或令牌；用一个共享的*应用*令牌做代理的嵌入端没有这个条目）</sub>
 
@@ -351,30 +351,30 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![连接指南](https://filex.sh/shots/connections-guide.c1e1ebac0b3f.png)
+![连接指南](https://filex.sh/shots/connections-guide.d71cdf7bf5a3.png)
 
 <sub>用什么都能访问 filex：S3、SFTP、FTPS、NFS、WebDAV。每条命令都根据*你的*部署生成</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Plugins](https://filex.sh/shots/admin-plugins.5cbcbc39bd8c.png)
+![Plugins](https://filex.sh/shots/admin-plugins.af62d02c5c93.png)
 
-<sub>filex 未内置的一个存储：在 **Plugins → Storage plugins**（插件 > 存储插件）中以插件形式安装，配置表单由插件自己描述</sub>
+<sub>filex 未内置的一个存储：在 **Apps and plugins → Storage plugins**（插件 > 存储插件）中以插件形式安装，配置表单由插件自己描述</sub>
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-![存储页面上的 filex-watch 卡片：只显示一次的密钥和安装代理的命令](https://filex.sh/shots/filexwatch/filex-watch-key-1440.64f0c29c10da.png)
+![存储页面上的 filex-watch 卡片：只显示一次的密钥和安装代理的命令](https://filex.sh/shots/filexwatch/filex-watch-key-1440.7fd8502b6fb0.png)
 
 <sub>filex-watch：为拥有存储磁盘的那台机器生成的密钥，只显示一次，并附有在 Linux、Docker、Windows 或 macOS 上安装代理的命令</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![已收到代理报告的 filex-watch 卡片：版本、主机、文件夹和最后一次报告](https://filex.sh/shots/filexwatch/filex-watch-1440.7e366ab5405b.png)
+![已收到代理报告的 filex-watch 卡片：版本、主机、文件夹和最后一次报告](https://filex.sh/shots/filexwatch/filex-watch-1440.f9ca423e395c.png)
 
 <sub>代理开始报告后的同一张卡片：每台机器的代理最后一次报告了什么，以及何时报告</sub>
 
@@ -407,7 +407,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![共享对话框](https://filex.sh/shots/share-modal.9ef8dfe4f3f5.png)
+![共享对话框](https://filex.sh/shots/share-modal.349e1a30a245.png)
 
 <sub>共享：PIN、过期时间、下载次数上限、单行 `curl` 命令</sub>
 
@@ -439,14 +439,14 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Shares，其中一行的 Actions 菜单已打开](https://filex.sh/shots/signing/admin-table-actions-1440.a22ecff8e208.png)
+![Admin → Shares，其中一行的 Actions 菜单已打开](https://filex.sh/shots/signing/admin-table-actions-1440.cec1aac285aa.png)
 
 <sub>管理面板里的每张表格：每行一个固定的 **Actions**（操作）菜单，与资源管理器的 ⋮ 打开的是同一个菜单</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Encryption：策略设为须经批准，三个请求等待处理](https://filex.sh/shots/encryption/admin-encryption-1440.05d9aab27f49.png)
+![Admin → Encryption：策略设为须经批准，三个请求等待处理](https://filex.sh/shots/encryption/admin-encryption-1440.a43c1d87cf87.png)
 
 <sub>谁可以加密：关闭、仅限管理员、角色允许的每个人，或者经管理员批准之后；还有等待处理的请求，注明是谁提出的、为什么提出（[谁可以加密](docs/E2E-ENCRYPTION.md#who-may-encrypt)）</sub>
 
@@ -471,14 +471,14 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![Admin、Settings、Templates：代码编辑器里共享邮件的源码，以及由服务器渲染的预览](https://filex.sh/shots/templates/templates-editor-dark-1440.2406b310bff8.png)
+![Admin、Settings、Templates：代码编辑器里共享邮件的源码，以及由服务器渲染的预览](https://filex.sh/shots/templates/templates-editor-dark-1440.a99401e09de2.png)
 
 <sub>Templates（模板）：filex 发出的每封邮件、链接打开的每个页面，都是你可以改写的 HTML 和 CSS，带实时预览和测试邮件；租户管理员改写自己租户的模板，修改过的模板在沙箱中运行，不带任何脚本（[docs/TEMPLATES.md](docs/TEMPLATES.md)）</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → File activity：创建了一个文件夹；文件被创建、重命名、通过 API 密钥下载、通过 WebDAV 写入、移到回收站](https://filex.sh/shots/fileactivity/file-activity-1440.4f616063df39.png)
+![Admin → File activity：创建了一个文件夹；文件被创建、重命名、通过 API 密钥下载、通过 WebDAV 写入、移到回收站](https://filex.sh/shots/fileactivity/file-activity-1440.33abbcf7589c.png)
 
 <sub>File activity（文件活动）：在每种协议上，每个被创建、更改、移动、删除或下载的文件，以及每次授予或收回的访问权限，都有一行记录，写明是谁、通过哪把密钥或哪个链接、来自哪里；可以筛选、导出为 CSV，租户管理员可以查看自己租户的记录（[docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md#file-activity)）</sub>
 
@@ -501,7 +501,7 @@ docker run -p 5212:5212 \
 
 人员与访问的全部功能：[docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access)。
 
-<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png" alt="Admin → Roles：内置角色和两个自定义角色" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png" alt="Admin → Roles：内置角色和两个自定义角色" width="860"></p>
 
 <details>
 <summary><b>人员与访问截图</b> - 角色、群组、登录安全、被锁定的账户、机器人防护、管理面板及其菜单</summary>
@@ -510,14 +510,14 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Roles：内置角色和两个自定义角色](https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png)
+![Admin → Roles：内置角色和两个自定义角色](https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png)
 
 <sub>Roles（角色）：Administrator（管理员）、User（用户）、Viewer（查看者）以及你自己的角色，每个角色由谁持有、允许什么、在哪些文件夹上有所不同、有哪些限制（[docs/PERMISSIONS.md](docs/PERMISSIONS.md)）</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Groups](https://filex.sh/shots/groups/groups-list-1440.8e0f1942b237.png)
+![Admin → Groups](https://filex.sh/shots/groups/groups-list-1440.c04ca9df0dbf.png)
 
 <sub>Groups（群组）：具名的一组人，带有文件夹访问权限和一个角色；成员手动添加，或者与登录带来的群组保持一致（[docs/GROUPS.md](docs/GROUPS.md)）</sub>
 
@@ -533,23 +533,23 @@ docker run -p 5212:5212 \
 </td>
 <td width="50%" valign="top">
 
-![Admin → Sign-in security](https://filex.sh/shots/loginsecurity/login-security-1440.41a6ca41ee53.png)
+![Admin → Sign-in limits](https://filex.sh/shots/loginsecurity/login-security-1440.8e9d41e73c2d.png)
 
-<sub>Sign-in security（登录安全）：尝试次数限制，以及从不计数的允许地址；受信任的代理、锁定和登录记录在同一页面的下方（[登录尝试次数限制](docs/CONFIGURATION.md#sign-in-attempt-limits)）</sub>
+<sub>Sign-in limits（登录安全）：尝试次数限制，以及从不计数的允许地址；受信任的代理、锁定和登录记录在同一页面的下方（[登录尝试次数限制](docs/CONFIGURATION.md#sign-in-attempt-limits)）</sub>
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.48bebf57190f.png)
+![账户被锁定时的登录表单](https://filex.sh/shots/loginsecurity/login-locked-1440.ad22a15dc9ad.png)
 
 <sub>…以及账户被锁定时登录表单显示的内容，锁定的倒计时就在按钮上</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![管理仪表盘](https://filex.sh/shots/admin-dashboard.931353a02c7c.png)
+![管理仪表盘](https://filex.sh/shots/admin-dashboard.6caabe593b68.png)
 
 <sub>管理面板</sub>
 
@@ -558,7 +558,7 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![管理 → 机器人防护，深色主题](https://filex.sh/shots/botprotection/bot-protection-dark-1440.6c9826826cee.png)
+![管理 → 机器人防护，深色主题](https://filex.sh/shots/botprotection/bot-protection-dark-1440.5db1e6c22926.png)
 
 <sub>机器人防护 - Cloudflare Turnstile 或 Google reCAPTCHA、它的密钥和它保护的表单；服务商不可达时，浏览器改做一次简短的工作量证明（[docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md)）</sub>
 
@@ -574,16 +574,16 @@ docker run -p 5212:5212 \
 <tr>
 <td width="50%" valign="top">
 
-![演示首页](https://filex.sh/shots/demo-landing.43f697a7238b.png)
+![演示首页](https://filex.sh/shots/demo-landing.f89a323f6452.png)
 
 <sub>演示首页</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![管理菜单的 Settings 面板已打开，覆盖在 Admin → Settings → General 之上](https://filex.sh/shots/megamenu/settings-panel-1440.e2ff1c07905c.png)
+![Admin → Users 页面，旁边是管理菜单：八个分组，People 已展开](https://filex.sh/shots/adminmenu/people-1440.57a34d0a1f25.png)
 
-<sub>管理菜单：所有页面分在 **Files & storage**（文件与存储）、**People**（人员）、**Settings**（设置：General、Security & data、File processing & integrations）和 **Maintenance & records**（维护与记录）四个菜单面板里，每个页面下面都有一行简短说明；在手机上，同一批页面放在抽屉里（[docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md)）</sub>
+<sub>管理菜单：所有页面分在侧边的八个分组里：**Files**（文件）、**Storage**（存储）、**People**（人员）、**Security**（安全）、**Apps and connections**（应用与连接）、**Look and messages**（外观与消息）、**System**（系统）和 **Activity and health**（活动与健康），顶部有搜索框；在手机上，同一个菜单放在抽屉里（[docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md)）</sub>
 
 </td>
 </tr>
@@ -779,14 +779,14 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![文档已锁定，Signatures 面板已打开](https://filex.sh/shots/signing/sign-status-1440.311048b75a03.png)
+![文档已锁定，Signatures 面板已打开](https://filex.sh/shots/signing/sign-status-1440.d9730ca390a2.png)
 
 <sub>等待签署期间：文档对每个人都是冻结的，谁已签署，在文档的详细信息里可以看到</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![安装向导的权限审核](https://filex.sh/shots/apps/apps-install-review-1440.ede02e8b845f.png)
+![安装向导的权限审核](https://filex.sh/shots/apps/apps-install-review-1440.155cab72f272.png)
 
 <sub>安装应用：在任何东西运行之前，先用直白的文字列出它请求的每一项权限</sub>
 
@@ -795,7 +795,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![已安装应用的详情](https://filex.sh/shots/apps/apps-detail-1440.a774b7cc60dd.png)
+![已安装应用的详情](https://filex.sh/shots/apps/apps-detail-1440.ed4181329b8f.png)
 
 <sub>已安装的应用：它从哪里来、指纹是什么，以及它持有的每一项权限，用直白的文字写明（它的设置和操作接在后面，在页面更靠下的地方）</sub>
 
@@ -811,7 +811,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![自带界面的应用的安装审核](https://filex.sh/shots/apps/app-interface-review-1440.970f87ce958a.png)
+![自带界面的应用的安装审核](https://filex.sh/shots/apps/app-interface-review-1440.43aa7939f4f9.png)
 
 <sub>自带界面的应用：审核时会显示应用包的指纹、应用包之外的每个地址（实时加载的地址是一项权限，以黄色显示），以及浏览器无法保证的事</sub>
 
@@ -843,14 +843,14 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![Apps 列表，其中有一个语言包](https://filex.sh/shots/langpack/apps-list-1440.f0f81d66c181.png)
+![Apps 列表，其中有一个语言包](https://filex.sh/shots/langpack/apps-list-1440.e18ad699f54e.png)
 
 <sub>实例上的每个应用，其中有一个**语言包**：一份没有任何可运行内容的清单，会说明自己翻译了这个 filex 的多少内容；语言包一走，它的语言也跟着走</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Plugins → Default apps](https://filex.sh/shots/defaultapps/default-apps-1440.e2d12479bc23.png)
+![Apps and plugins → Default apps](https://filex.sh/shots/defaultapps/default-apps-1440.5d7786efdb42.png)
 
 <sub>Default apps（默认应用）：每一种由 filex 之外的东西处理的文件，谁来打开它、谁来绘制它的缩略图，按你设定的顺序（[默认应用](docs/APP-PLUGINS.md#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail)）</sub>
 
@@ -866,7 +866,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 </td>
 <td width="50%" valign="top">
 
-![从商店链接打开的安装审核](https://filex.sh/shots/store/store-review-1440.711d77a0ed6c.png)
+![从商店链接打开的安装审核](https://filex.sh/shots/store/store-review-1440.b66c7b1b239e.png)
 
 <sub>从商店安装：同样的审核，标为 **From store**（来自商店），付费应用的许可证密钥只显示开头几个字符（[Installing from a store](docs/APP-PLUGINS.md#installing-from-a-store)）</sub>
 
@@ -875,14 +875,14 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 <tr>
 <td width="50%" valign="top">
 
-![来自商店的第一个链接：要信任它吗？](https://filex.sh/shots/store/store-trust-1440.ab4b9e896eff.png)
+![来自商店的第一个链接：要信任它吗？](https://filex.sh/shots/store/store-trust-1440.abafa28aa1a9.png)
 
 <sub>来自某个商店的第一个链接：它的地址和它的密钥指纹，信任之前先比对（[受信任的商店](docs/APP-PLUGINS.md#trusted-stores)）</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![被搁置的付费应用，管理页面上的横幅](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
+![被搁置的付费应用，管理页面上的横幅](https://filex.sh/shots/store/store-license-held-1440.0f83314ff8a9.png)
 
 <sub>商店吊销了的许可证：应用被搁置，显示 *Unlicensed*（未授权），什么都没删除，每个管理页面上都有一条横幅（[付费应用](docs/APP-PLUGINS.md#paid-apps)）</sub>
 
@@ -898,7 +898,7 @@ Dana 请同一个 filex 上的一位同事和 filex 之外的一位合作伙伴�
 </td>
 <td width="50%" valign="top">
 
-![点击 Get short link 之后的共享对话框：短地址在最前面，完整链接一键可复制](https://filex.sh/shots/shortlinks/share-short-dark-1440.677b087da655.png)
+![点击 Get short link 之后的共享对话框：短地址在最前面，完整链接一键可复制](https://filex.sh/shots/shortlinks/share-short-dark-1440.716412516852.png)
 
 <sub>短链接：持有链接缩短角色的应用会把 **Get short link**（获取短链接）放进共享对话框、文件请求、My shares 和上传器（[短链接](docs/APP-PLUGINS.md#short-links)）</sub>
 
@@ -975,7 +975,7 @@ filex 是文件管理器，不是协作办公套件。对照你可能来自的�
 
 filex 可以运行在独立的主机的根路径上，也可以运行在共用主机的某个路径下（`https://example.com/filex/`）：需要 `FILEX_BASE_PATH` 这一项设置，外加一个传递完整路径的代理。Caddy、nginx 和 Helm 的示例见 [docs/DEPLOYMENT.md → Serving filex under a sub-path](docs/DEPLOYMENT.md#serving-filex-under-a-sub-path)。
 
-运行起来之后，**Admin → Maintenance & records → Diagnostics**（管理 → 维护与记录 → 诊断），或服务器上的 [`filex doctor`](docs/CLI.md#filex-doctor---check-a-local-installation)，会检查暂存磁盘、待执行的迁移、覆盖了配置的设置、应用错误、更新源，以及每个可写的存储（写入一个很小的对象，读回后删除，因此运行一次不会留下任何东西）。
+运行起来之后，**Admin → Diagnostics**（管理 → 诊断），或服务器上的 [`filex doctor`](docs/CLI.md#filex-doctor---check-a-local-installation)，会检查暂存磁盘、待执行的迁移、覆盖了配置的设置、应用错误、更新源，以及每个可写的存储（写入一个很小的对象，读回后删除，因此运行一次不会留下任何东西）。
 
 <br>
 

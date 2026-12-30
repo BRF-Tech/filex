@@ -59,12 +59,12 @@ other, AGPL-3.0, based on ONLYOFFICE Docs by Ascensio System SIA.
   ([Installing from a store](APP-PLUGINS.md#installing-from-a-store)). People
   who are not administrators can ask for it on the **Apps → App store** page,
   when it is shown to them ([The store screen](APP-PLUGINS.md#the-store-screen)).
-- **From GitHub.** *Admin → Plugins → Apps → Install an app → GitHub
+- **From GitHub.** *Admin → Apps and plugins → Apps → Install an app → GitHub
   repository*, `BRF-Tech/filex-office-editor` and the tag of its latest
   release ([From GitHub, step by step](APP-PLUGINS.md#from-github-step-by-step)).
 - **From its files**, on a server that cannot reach GitHub. Download
   `filex-app.json`, `ui.zip` and `engine.zip` from the release, then *Admin →
-  Plugins → Apps → Install an app → Upload files*: the manifest, **Interface**
+  Apps and plugins → Apps → Install an app → Upload files*: the manifest, **Interface**
   `ui.zip`, **Office engine** `engine.zip`, and no module. The wizard says
   which file is missing before it uploads anything.
 
@@ -199,7 +199,7 @@ services* show a red warning that cannot be dismissed until a secret is set.
 
 Two ways, and either is complete on its own.
 
-**In the admin UI** - *Settings → External services*: fill in the URL and the
+**In the admin UI** - *Admin → Office and previews*: fill in the URL and the
 JWT secret, press **Test now**, save. **Test now** tests the values in the form
 as they are, before you save them, and saves nothing (the card says so), so a
 wrong address never reaches the editors that are already open. **Saving
@@ -265,7 +265,7 @@ addresses](#three-machines-three-addresses); the short version:
   usually means a real hostname or the compose service name - never
   `http://localhost`.
 
-Then press **Test** on *Settings → External services* and read **both** lines
+Then press **Test** on *Admin → Office and previews* and read **both** lines
 it prints. *From the filex server: reachable* and *From this browser: not
 reachable* together mean the address is container-internal: the editor loads
 in the browser, so it will fail there.
@@ -492,7 +492,7 @@ Without a Document Server, the office engine the Office editor app brings
 (0.4.0) draws the same pictures on the server
 ([The office engine without a Document Server](#the-office-engine-without-a-document-server));
 with both, **Default apps → Office engine** says which one draws. With
-neither, office documents show their type icon, and *Admin → Tools →
+neither, office documents show their type icon, and *Admin → Maintenance tools →
 Thumbnail repair* lists them as "No office engine runs". Install the app or
 connect a Document Server (no restart) and they are drawn as they are listed.
 
@@ -606,7 +606,7 @@ it did not have.
 2. Set `FILEX_ONLYOFFICE_FRAME_ORIGIN=https://docs.example.com` on filex
    (YAML `external_services.onlyoffice.frame_origin`) and restart: filex reads
    it at start, because it decides what that host may be answered.
-3. Open a document. The ONLYOFFICE card under **External services** loses its
+3. Open a document. The ONLYOFFICE card under **Office and previews** loses its
    `editor_same_origin` note, and the start-up log says
    `onlyoffice: the editor runs in a frame on its own origin`.
 
@@ -757,7 +757,7 @@ the editor derives it.
 
 ### Choosing one language for everybody
 
-**Admin → External services → ONLYOFFICE → Editor language**: *Automatic*
+**Admin → Office and previews → ONLYOFFICE → Editor language**: *Automatic*
 (the default) or one of the languages the editor offers, named in themselves
 (Deutsch, Français, Türkçe, ...). Save the card; the next editor anybody opens
 uses it, no restart. The list is ONLYOFFICE's own (its
@@ -817,7 +817,7 @@ file is written ([CSV files: how they are written](APP-PLUGINS-API.md#csv-files-
   handler id `onlyoffice`): the file menu's *Open with* lists *Open with
   ONLYOFFICE* and *Open with the built-in viewer*, **Choose an app…** can make
   either the person's default (`PUT /api/me/open-with/csv`), and the
-  administrator can reorder or switch it off under *Admin → Plugins → Default
+  administrator can reorder or switch it off under *Admin → Apps and plugins → Default
   apps*, which lists `.csv` while OnlyOffice is configured
   (`PUT /api/admin/file-types/csv`). Switch OnlyOffice off and a `.csv` opens
   in the next choice - an app that opens CSV, or the table - without an
@@ -828,12 +828,12 @@ file is written ([CSV files: how they are written](APP-PLUGINS-API.md#csv-files-
 
 | | |
 |---|---|
-| ![A semicolon CSV open in ONLYOFFICE's spreadsheet, a look first](https://filex.sh/shots/csvoffice/csv-view-1440.0c715f301d3f.png) | ![The CSV in the editor tab, with the line on what a save keeps](https://filex.sh/shots/csvoffice/csv-edit-1440.f21057ebf5e3.png) |
+| ![A semicolon CSV open in ONLYOFFICE's spreadsheet, a look first](https://filex.sh/shots/csvoffice/csv-view-1440.83237ba55d3d.png) | ![The CSV in the editor tab, with the line on what a save keeps](https://filex.sh/shots/csvoffice/csv-edit-1440.4efc379a293d.png) |
 | A double click: the spreadsheet, a look first, no "Choose CSV options" question. | **Edit**: the editor tab, and filex's line on what a save as CSV keeps. |
 | ![The file menu: Open with ONLYOFFICE, the built-in viewer, Choose an app…](https://filex.sh/shots/csvoffice/csv-open-with-menu.7d5ee5ae8350.png) | ![Choose an app…, ONLYOFFICE and the table](https://filex.sh/shots/csvoffice/csv-choose-app.57b1ed93440f.png) |
 | The file's menu offers both. | **Choose an app…** can make either the person's default. |
-| ![Default apps: .csv, ONLYOFFICE first, the table second](https://filex.sh/shots/csvoffice/default-apps-csv-1440.ab6009c0d460.png) | ![ONLYOFFICE switched off: its row greyed, saying where to set it up](https://filex.sh/shots/csvoffice/csv-menu-no-onlyoffice.42fe3539a369.png) |
-| *Admin → Plugins → Default apps* lists `.csv` while ONLYOFFICE is connected. | ONLYOFFICE switched off: the table opens the file, and an administrator sees the row greyed. |
+| ![Default apps: .csv, ONLYOFFICE first, the table second](https://filex.sh/shots/csvoffice/default-apps-csv-1440.abe739196dc6.png) | ![ONLYOFFICE switched off: its row greyed, saying where to set it up](https://filex.sh/shots/csvoffice/csv-menu-no-onlyoffice.42fe3539a369.png) |
+| *Admin → Apps and plugins → Default apps* lists `.csv` while ONLYOFFICE is connected. | ONLYOFFICE switched off: the table opens the file, and an administrator sees the row greyed. |
 
 ### Opening without the "Choose CSV options" question
 
@@ -1297,9 +1297,9 @@ An office app installed and no document server - the app's rows, and only
 draw.io said to be missing - then the same dialog in Turkish, the server's
 sentence in the reader's language:
 
-![New document with an office app installed: its .docx, .xlsx and .pptx rows, and no line asking for a document server](https://filex.sh/shots/officeapp/newdoc-office-app-1280.5346ee2d09b2.png)
+![New document with an office app installed: its .docx, .xlsx and .pptx rows, and no line asking for a document server](https://filex.sh/shots/officeapp/newdoc-office-app-1280.d93599ae636c.png)
 
-![The same dialog in Turkish, dark: only draw.io is said to be missing, in the server's Turkish](https://filex.sh/shots/officeapp/newdoc-office-app-dark-tr-1280.de4906405641.png)
+![The same dialog in Turkish, dark: only draw.io is said to be missing, in the server's Turkish](https://filex.sh/shots/officeapp/newdoc-office-app-dark-tr-1280.cdcd6a15665f.png)
 
 An installed app may add rows of its own (`new_documents` - draw.io's
 **draw.io diagram**, say): they are listed under **Apps**, in the app's own
@@ -1334,7 +1334,7 @@ field selects the name part only, the way a rename does, so typing replaces
   extension is swapped (`notes.txt` → `notes.md`); a name with no extension, or
   one you chose (`test.conf`), stays as it is.
 
-![The New document dialog with a Plain text document named LICENSE](https://filex.sh/shots/newdoc/newdoc-any-name-1280.2d5754c8bdca.png)
+![The New document dialog with a Plain text document named LICENSE](https://filex.sh/shots/newdoc/newdoc-any-name-1280.ec30216469af.png)
 
 The create itself is `POST /api/files/manager?action=newfile` with
 `{path, name, type, exact_name}` - the extension rules, `400 EXT_NEEDS_TYPE`
@@ -1374,7 +1374,7 @@ nothing until you save it.
   On disk it is `.filex-drafts/<your user id>/<key>/<name>` - one of the
   [names filex keeps for itself](BACKEND.md#names-filex-keeps-for-itself).
 - **At most 50 drafts per person**, by default. An administrator changes the
-  number under *Admin → Protection → Drafts*
+  number under *Admin → Data protection → Drafts*
   ([PROTECTION.md](PROTECTION.md#drafts)); at the limit, New document says so
   and offers to open Drafts - it never creates the file in the folder instead.
 
@@ -1402,7 +1402,7 @@ PowerPoint and OpenDocument targets, PDF and PDF/A from any of them, MCP's
 Office editor app brings (0.4.0), run on the server
 ([The office engine without a Document Server](#the-office-engine-without-a-document-server)),
 or a connected Document Server's conversion API. When both are there,
-**Admin → Plugins → Default apps → Office engine** decides which
+**Admin → Apps and plugins → Default apps → Office engine** decides which
 is asked first (the app's engine, by default). filex ships and runs no
 LibreOffice, not even one installed next to a bare binary.
 
@@ -1414,7 +1414,7 @@ A Document Server as the engine:
   (`/api/files/onlyoffice/fetch`, with an address made for that one conversion
   and withdrawn when it ends). A setup where documents open in the editor
   converts too.
-- **Live.** Connecting or removing the Document Server under External services
+- **Live.** Connecting or removing the Document Server under Office and previews
   turns the engine on or off at once; no restart.
 - **What it does not do** (Document Server 9.4): HTML from a spreadsheet or a
   presentation, and one CSV file per sheet (the first sheet is written).
@@ -1426,7 +1426,7 @@ A Document Server as the engine:
 job that asks for an office conversion fails with `office_unconfigured` and
 says that office documents are converted by the Office editor app's engine or
 by a Document Server; an administrator is told to install the app under Apps
-(or connect a Document Server under External services) - never a silent
+(or connect a Document Server under Office and previews) - never a silent
 error. With the app installed but its engine still being prepared, and no
 Document Server, the job fails with `office_preparing` instead
 ([Being prepared](#being-prepared)).
@@ -1451,7 +1451,7 @@ for:
 **Set it up:** install the Office editor app (a release that carries its
 engine; its manifest says `engines.office`). There is no address, no secret
 and no callback to fill in. For a few minutes after the install the engine is
-**being prepared**; **Admin → Plugins → Default apps → Office engine** says
+**being prepared**; **Admin → Apps and plugins → Default apps → Office engine** says
 when it is ready.
 
 ### How it runs
@@ -1506,7 +1506,7 @@ tried again after 30 minutes, and at every start.
 
 ### The engine and a Document Server
 
-Both may be there. **Admin → Plugins → Default apps → Office engine** lists
+Both may be there. **Admin → Apps and plugins → Default apps → Office engine** lists
 them in the order they are asked - by default the app's engine first, the
 Document Server after it - and its **Runs first** picks the one asked first
 (a rule sent to `PUT /api/admin/file-types/engines/office` may also switch
@@ -1590,9 +1590,9 @@ You can add a Document Server later at any time - it's purely additive.
 
 ### Failure: "OnlyOffice not configured" / no Edit option
 Only one (or neither) of URL and secret is set. Set **both** - in *Settings →
-External services*, which takes effect immediately, or as
+Office and previews*, which takes effect immediately, or as
 `FILEX_ONLYOFFICE_URL` + `FILEX_ONLYOFFICE_JWT` followed by a restart. Since
-0.57 the URL only [seeds](CONFIGURATION.md#external-services) a service
+0.57 the URL only [seeds](CONFIGURATION.md#office-and-previews) a service
 nothing is stored for yet: with an address already saved, run
 `filex settings reseed --external` before the restart, or set it on the
 page. The secret from `FILEX_ONLYOFFICE_JWT` is read at every start (since
@@ -1689,7 +1689,7 @@ level=WARN msg="onlyoffice: the document server could not download this file"
 
 **No `fetch` line at all** means the request never arrived, and the problem is
 the third address - the route from the Document Server back to filex. Press
-**Test** in *Settings → External services* and read the third leg: it reports
+**Test** in *Admin → Office and previews* and read the third leg: it reports
 *reached*, *did not reach*, or *could not be measured*, and the last of those
 is **not** a pass. See [Three machines, three addresses](#three-machines-three-addresses).
 
@@ -1783,7 +1783,7 @@ The two JWT secrets don't match. The secret filex holds - the `external_services
 row, whatever put it there - **must** equal the Document Server's `JWT_SECRET`;
 a mismatch makes the Document Server reject the config (or filex reject the
 callback) with a token error. ⚠ Correct it on whichever side is wrong: an edit
-in *Admin → Settings → External services* takes effect on the next request with
+in *Admin → Office and previews* takes effect on the next request with
 no filex restart; a changed `FILEX_ONLYOFFICE_JWT` takes effect when filex
 restarts (since 0.68 it is read from the environment, never stored), unless a
 secret saved on the card stands over it - clear that one, or run
@@ -1797,7 +1797,7 @@ with `JWT_ENABLED` off - turn it on with the same secret.
 
 ### Failure: document won't load or save
 Almost always a **reachability / URL** problem - and which of the three
-addresses is wrong is the whole diagnosis. Open *Settings → External services*
+addresses is wrong is the whole diagnosis. Open *Admin → Office and previews*
 and read the two probe lines plus any warning next to the URL field; the
 [two commands](#two-commands-that-say-which-half-is-wrong) answer the same
 question from a shell.

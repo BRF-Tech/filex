@@ -71,7 +71,7 @@ realtime folder update and antivirus scan behaviour.
 
 Executable paths are not editable in the admin UI. Allowing an HTTP request to
 select a program for the server to execute would turn archive configuration
-into arbitrary command execution. **Settings → Archives** controls the live
+into arbitrary command execution. **Admin → Archives** controls the live
 policy instead: whether 7-Zip is used, allowed/default creation formats,
 expanded-size and member limits, timeout, provider status and an encrypted
 round-trip test.
@@ -88,7 +88,7 @@ archive:
 
 Extraction unpacks into a private folder under `archive.work_dir` and copies
 the members into the destination from there, so that folder needs room for one
-archive's expanded size (the limit set under **Settings → Archives**). Put it on
+archive's expanded size (the limit set under **Admin → Archives**). Put it on
 fast local storage, and preferably not on the file system that holds the
 database: an archive that is being unpacked fills the workspace first.
 

@@ -93,7 +93,7 @@ affected; another origin is trusted only when it is in
 ### `POST /api/auth/login` ![public](https://img.shields.io/badge/-public-lightgrey)
 Password login. Every running password provider is asked in turn: the local
 accounts, and LDAP, Windows and Linux (PAM) when they are switched on (Admin →
-Identity providers). `email` is what the person typed - an e-mail address or a
+Sign-in methods). `email` is what the person typed - an e-mail address or a
 username, and with a Windows provider also `.\alex` or `CORP\alex`.
 
 **Request**
@@ -208,7 +208,7 @@ honoured on the tenant's host only.
 
 ### `POST /api/auth/register` ![public](https://img.shields.io/badge/-public-lightgrey)
 Open registration: a person creates their own local account on the sign-in
-page. Closed unless an administrator opened it (**Admin → Settings → General → New
+page. Closed unless an administrator opened it (**Admin → General → New
 accounts**); `GET /api/capabilities` says `registration: {open}`.
 `{email, password, display_name?, locale?}` plus the bot check's fields (form
 `register`) → **200** `{status, email}`, `status` one of `verify_email` (a link
@@ -1078,7 +1078,12 @@ version, on a `206` as on a `200`:
 
 A client that reads a file in pieces compares them on every piece: another
 version means another file. The cheap question "which version is it now" is
-`Range: bytes=-1`, which is not recorded as a download.
+`Range: bytes=-1`, which is not recorded as a download. Add
+`X-Filex-Version-Only: 1` to it (0.76.1) and the answer is `204` with the
+headers above and no bytes: nothing is read from the storage, which on an object
+store saves one of two requests. A server before 0.76.1 does not know the header
+and sends the last byte; so does a new one for a linked file or a storage that
+keeps no date.
 
 ### `GET /api/files/read` ![user](https://img.shields.io/badge/-user-blue)
 Stream one file's bytes, addressed by its catalogue id or by storage and path:
@@ -1168,6 +1173,10 @@ for byte, whatever the body's `Content-Type` (JSON, `text/plain`, none) and
 whether the storage, the folder or the file exists or is read-only. Up to
 0.51.0 a body not labelled JSON reached the checks above as written, and an
 unknown storage answered `400`, a read-only one `READ_ONLY` with its name.
+
+The folder itself is not theirs to delete or move: a path that is empty or
+names it is refused with `400` (0.76.1), here, on `POST /api/files/delete`, in
+the queue and in the agent API. What is in it is deleted and moved as before.
 
 ⚠ Before v0.27.0 the destination's `<adapter>://` prefix was dropped and the
 remaining relative path applied to the SOURCE storage, so a cross-storage paste
@@ -1861,7 +1870,7 @@ end-to-end encryption boundary: no encrypted file is packed into a zip
 outside its folder (`409 E2E_BOUNDARY`,
 [MCP.md](MCP.md#encrypted-folders-and-fxe)).
 
-**Limits.** **Settings → Archives** holds the live policy: whether 7-Zip is
+**Limits.** **Admin → Archives** holds the live policy: whether 7-Zip is
 used, the formats allowed for creation and the default one, the most members
 an archive may hold, the most bytes it may expand to, and a timeout
 ([ARCHIVES.md](ARCHIVES.md#process-configuration)). Listing, extracting and
@@ -3652,7 +3661,7 @@ empty) makes a key: **201** `{key, row, setup}`. `key` (`fxw_…`) is in this
 answer and never again - only its hash is kept - and `setup` carries the
 install commands with it filled in. The key is an API key row of its own kind,
 bound to this storage and to the route below; it is also listed, and can be
-revoked, on the API / MCP page. **409** `watch_keys_full` past 20 keys, **409**
+revoked, on the API keys and MCP page. **409** `watch_keys_full` past 20 keys, **409**
 `watch_unsupported_driver` for a storage an agent cannot serve (`supported`
 above). Audited as `storage.watch_key_create`.
 
@@ -3731,7 +3740,7 @@ An API key cannot install, upgrade, remove, switch or re-permission a plugin -
 of either kind ([Admin: plugins](#admin-plugins),
 [APP-PLUGINS.md → Admin API](APP-PLUGINS.md#admin-api)). It **leaves a
 request**, and an administrator signed in to the panel approves or rejects it
-(Plugins → Install requests). The model, and why:
+(Apps and plugins → Install requests). The model, and why:
 [APP-PLUGINS.md → Install requests](APP-PLUGINS.md#install-requests).
 
 Instance-wide like the plugins: in multi-tenant mode only the supertenant's
@@ -4114,7 +4123,7 @@ per word in the reader's language. Both are empty until the address has its
 The storage quota the Add user form fills in for the role picked
 ([GitHub #152](https://github.com/BRF-Tech/filex/issues/152)):
 `{ "role": "viewer", "quota_bytes": 5000000000 }`, `0` for unlimited. It is
-what **Settings → New accounts** gives an account that starts with `role` -
+what **General → New accounts** gives an account that starts with `role` -
 the role's own value, else the one for every new account
 (`auth.StartingAccess.QuotaFor`, the rule `StartNewAccount` applies). `role` is
 `admin`, `user`, `viewer` or `custom:<id>` (empty is `user`); any other shape
@@ -4139,7 +4148,7 @@ the panel: an API key gets `403 session_required`
 ```
 `quota_bytes` is the account's storage quota in bytes, `0` unlimited (a
 negative value is **400**). Left out, the account starts with the quota
-**Settings → New accounts** gives its role
+**General → New accounts** gives its role
 ([`GET /api/admin/users/starting-quota`](#get-apiadminusersstarting-quotarole-)),
 unlimited unless one is set there; the answer's `quota_bytes` says what it got.
 `password` is optional, and when given passes the same rule as a person's own
@@ -4259,7 +4268,7 @@ toward any per-user total while the files remain on storage. To keep the
 account's history and quota intact, prefer `enabled: false` over deletion.
 
 ### `GET /api/admin/new-accounts` ![admin](https://img.shields.io/badge/-admin-red)
-**Admin → Settings → General → New accounts**: open registration's switches and what
+**Admin → General → New accounts**: open registration's switches and what
 every account filex opens by itself starts with - a provider's first sign-in
 and a sign-up, not an account made here or by an invitation (but for the
 storage quota, which those start with too).
@@ -4388,7 +4397,7 @@ admin-scoped key where its page says so.
 | `GET /api/admin/tenant`, `POST /api/admin/tenant/auth-providers`, `PATCH` · `DELETE …/auth-providers/{name}`, `POST …/auth-providers/{name}/test`, `POST /api/admin/tenant/domains`, `POST …/domains/{id}/check`, `PUT` · `DELETE …/domains/{id}/certificate`, `DELETE …/domains/{id}`, `PUT /api/admin/tenant/insecure` | a tenant's own screen: its own OIDC and LDAP, its domains and certificates, the operator's insecure switch; `tenant.allowed_email_domains` is the [email domains it accepts](TENANT-ADMIN.md#allowed-email-domains), to read | [TENANT-ADMIN.md](TENANT-ADMIN.md#the-tenant-screen) |
 | `GET /api/tls/ask`, `GET /api/tls/certificate` | the reverse proxy's questions about the tenants' addresses (`FILEX_TLS_MODE=proxy`); the proxy itself only | [TENANT-ADMIN.md](TENANT-ADMIN.md#tls-an-installation-setting-plus-a-tenants-own-certificate) |
 | `GET /api/auth/methods?realm=` | public: how a sign-in for the address's tenant (or the realm named) may go - the password form, the recovery form, its SSO buttons | [TENANT-ADMIN.md](TENANT-ADMIN.md#the-sign-in-page-per-realm) |
-| `GET` · `POST /api/admin/tools/thumbnails/repair`, `GET …/problems`, `GET …/generators`, `GET` · `PATCH …/settings` | Admin → Tools → Thumbnail repair, the files without a thumbnail, who drew what, folder previews and the SVG limits | [thumbnails.md](thumbnails.md#admin--tools--thumbnail-repair) |
+| `GET` · `POST /api/admin/tools/thumbnails/repair`, `GET …/problems`, `GET …/generators`, `GET` · `PATCH …/settings` | Admin → Maintenance tools → Thumbnail repair, the files without a thumbnail, who drew what, folder previews and the SVG limits | [thumbnails.md](thumbnails.md#admin--maintenance-tools--thumbnail-repair) |
 | `GET /api/admin/plugins/{id}/logs`, `GET /api/admin/app-plugins/{id}/logs` | a storage plugin's log, an app's log | [PLUGINS.md](PLUGINS.md#plugin-log), [APP-PLUGINS.md](APP-PLUGINS.md) |
 | `GET` · `POST /api/admin/app-plugins/stores`, `DELETE …/stores?store=` | the app stores this filex trusts (trust on first use names the key fingerprints shown, or `FILEX_APP_STORE_URLS`); a signed-in platform administrator only, an API key of any kind `403 session_required` | [APP-PLUGINS.md](APP-PLUGINS.md#trusted-stores), [APP-PLUGINS-API.md](APP-PLUGINS-API.md#filexs-side-apiadminapp-plugins) |
 | `POST /api/admin/app-plugins/store-intent`, `POST …/store-intent/install`, `POST …/store-intent/cancel` | a store's install link: its review (or the trust question), the install of what it names, its cancellation; the same gate. A storage plugin's link (0.55) answers `storage_review` in place of `review` - the build for this server, where its signature stands, what the store's plugin validator measured, the sentences to read before Install, `can_install` - and its install takes `{handle, license_key?}` | [APP-PLUGINS.md](APP-PLUGINS.md#installing-from-a-store), [PLUGINS.md](PLUGINS.md#installing-from-a-store), [APP-PLUGINS-API.md](APP-PLUGINS-API.md#the-store-contract-0520) |
@@ -4397,7 +4406,7 @@ admin-scoped key where its page says so.
 | `GET /api/app-store`, `GET /api/app-store/catalog`, `GET /api/app-store/media`, `GET` · `POST /api/app-store/requests` | a person's store screen: whether it is shown, a trusted store's catalog as filex verified it, its icons, the requests this person left; a browser session or the desktop app's pairing (any other API key `403 session_required`; `GET /api/app-store` answers it `{visible: false}`) | [APP-PLUGINS.md](APP-PLUGINS.md#the-store-screen), [APP-PLUGINS-API.md](APP-PLUGINS-API.md#the-embedded-store-053-162) |
 | `GET /api/admin/app-plugins/licenses`, `GET` · `PUT /api/admin/app-plugins/{id}/license`, `POST …/{id}/license/verify` | paid apps' licenses: the status and the facts (never the key), a new key, a check now; the same gate. `licenses` lists a paid storage plugin's too (`app` `storage:<name>`, `name`, `kind` `storage`) | [APP-PLUGINS.md](APP-PLUGINS.md#paid-apps) |
 | `GET` · `PUT /api/admin/app-plugins/storage/{name}/license`, `POST …/storage/{name}/license/verify` | a paid storage plugin's license from a store (0.55): the same view, a new key, a check now; the same gate | [PLUGINS.md](PLUGINS.md#a-paid-storage-plugin) |
-| `GET` · `PATCH /api/admin/archives`, `POST /api/admin/archives/test` | **Settings → Archives**: the live archive policy, the providers' status, an encrypted round trip (platform operator only) | [ARCHIVES.md](ARCHIVES.md#process-configuration) |
+| `GET` · `PATCH /api/admin/archives`, `POST /api/admin/archives/test` | **Admin → Archives**: the live archive policy, the providers' status, an encrypted round trip (platform operator only) | [ARCHIVES.md](ARCHIVES.md#process-configuration) |
 | `GET /api/files/onlyoffice/diagnose?path=` (or `?id=`) | what filex last answered the document server for a document, and when its editor was last opened - this process only | [ONLYOFFICE.md](ONLYOFFICE.md#failure-editor-shows-download-failed) |
 | `POST /api/files/onlyoffice/session` `{path, key, action, token}` | whether an open editing session is still on the document's current version (`state`), and the person's answer when it is not (`mine`, `theirs`); answers need `files.modify` and, since 0.54, to be one of that session's own editors - `token` is the editor configuration's signed token, which any instance can check (else `403 not_your_session`); each answer is audited (`file.office_session_answered`). A key that is not the document's is answered `{"stale": false, "known": false}`. Kept in the database (`office_sessions`), so every instance sees it | [ONLYOFFICE.md](ONLYOFFICE.md#when-the-document-changes-while-it-is-open) |
 | `GET` · `HEAD /filex-frame/editor` | only with `FILEX_ONLYOFFICE_FRAME_ORIGIN`, and only on that host (normally the Document Server's, whose proxy sends `/filex-frame/*` here), at its root whatever the base path; every other path there is a `404`, and `/filex-frame/` is a `404` on every other host: the page the ONLYOFFICE editor's `api.js` runs in, credential-free and `no-store`, under a policy naming the Document Server in force (`404` while there is none) | [ONLYOFFICE.md](ONLYOFFICE.md#the-editor-in-a-frame-of-its-own) |
@@ -4667,7 +4676,7 @@ stores the verdict on the row and returns
 `200 + { ok, name, reachable, url, state, detail }`. An unknown name is `404`.
 When the row has an `internal_url` (the address filex reaches the service at,
 when the browser's is another:
-[CONFIGURATION.md → External services](CONFIGURATION.md#external-services)),
+[CONFIGURATION.md → Office and previews](CONFIGURATION.md#office-and-previews)),
 the probe and, for `onlyoffice`, the questions of `service_to_filex` go there
 instead of `${url}`; `url` in the answer stays the service's URL, the browser's,
 and `internal_url` and `server_url` say where the probe went.

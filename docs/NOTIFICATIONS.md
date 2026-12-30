@@ -234,7 +234,7 @@ optional - the defaults give you a working in-app bell with no outbound webhook.
 | `FILEX_NOTIFY_ENABLED` | `notify.enabled` | `true` | [Seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting) the master switch (the setting `notify.enabled`, **Admin → Settings → Notifications**; applies at the next start). `1`/`true` enables; any other value disables (503 + no-op). |
 | `FILEX_WEBHOOK_URL` | `notify.webhook_url` | `""` | Where each event is POSTed. **Empty = webhook skipped** (the bell still records). |
 | `FILEX_WEBHOOK_TOKEN` | `notify.webhook_token` | `""` | Optional secret. Sent as `Authorization: Bearer <token>` on every webhook POST. |
-| `FILEX_WEBHOOK_LANG` | `notify.webhook_lang` | `""` | [Seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting) the language the legacy webhook's `title` and `body` are said in (the setting `notify.webhook_lang`, **Admin → Settings → Webhooks**; applies at once): `tr`, `en`, a language pack's. Empty = the instance's default language, else English. A webhook v2 target has its own setting. |
+| `FILEX_WEBHOOK_LANG` | `notify.webhook_lang` | `""` | [Seeds](CONFIGURATION.md#variables-that-seed-a-stored-setting) the language the legacy webhook's `title` and `body` are said in (the setting `notify.webhook_lang`, **Admin → Webhooks**; applies at once): `tr`, `en`, a language pack's. Empty = the instance's default language, else English. A webhook v2 target has its own setting. |
 | `FILEX_PUSH_ENABLED` | `notify.push.enabled` | `true` | [Web Push](#web-push). Works only with `FILEX_SECRET_KEY` set: the key pushes are signed with is stored sealed with it. |
 | `FILEX_PUSH_SUBJECT` | `notify.push.subject` | `FILEX_PUBLIC_URL` (https) | The contact a push service may write to about this server: `mailto:ops@example.com` or an https address. Without an https public address: `mailto:filex@<its host>`. |
 | `FILEX_PUSH_HOSTS` | `notify.push.hosts` | `""` | Push services accepted besides the browsers' own, `ntfy.sh` and `up.conversations.im`, comma separated; `*` accepts any https host that is a name, never an address. |
@@ -420,7 +420,7 @@ a problem, which is the worst way to learn your monitoring was never wired.
 | `two_factor_reset` | warning | yes | An administrator turned a person's two-factor authentication off ([BACKEND.md](BACKEND.md)). Told to that person only, by email too where mail is set up; like `device_connected`, no mute list or digest reaches it and only a webhook target that **names** it receives it. Meta: `when`. |
 | `permission_gaps` | warning | yes | Saved roles allow adding files but not encrypting, as a save on 0.50 or older leaves them; Admin → Roles lists them with one click to give the permission back ([PERMISSIONS.md → Things to know](PERMISSIONS.md#things-to-know)). **Once** per new one: a broadcast the administrators nobody confines read, and one notification each to a tenant's administrators about that tenant's own roles. Meta: `count`, `title_<lang>`, `body_<lang>`. |
 | `disk_full` | critical | **no** ⚠ | The host disk is out of space. |
-| `file_damaged` | error | yes | The [damaged file check](PROTECTION.md#damaged-file-check) read stored files that no longer match their recorded SHA-256 (meta `count`); Admin → Protection lists them. At most once an hour during a check, and once at its end. |
+| `file_damaged` | error | yes | The [damaged file check](PROTECTION.md#damaged-file-check) read stored files that no longer match their recorded SHA-256 (meta `count`); Admin → Data protection lists them. At most once an hour during a check, and once at its end. |
 | `update_available` | info | yes | A newer release was published. Fires **once** per release - the announcement is persisted, so a restart loop cannot turn it into a stream. |
 | `update_applied` | info | **no** ⚠ | A self-upgrade replaced the binary. |
 | `app_updated` | info | yes | An administrator approved another version of an app - an upgrade, or going back (meta `rollback`) ([APP-PLUGINS.md → Updates](APP-PLUGINS.md#updates)). Nothing updates itself since 0.48. Meta: `plugin`, `plugin_label_<lang>`, `version`, `from`. |
@@ -428,7 +428,7 @@ a problem, which is the worst way to learn your monitoring was never wired.
 | `app_update_needs_approval` | warning | yes | A newer version of an app asks for permissions it was not granted (meta `added`), or a language pack now brings a module (`adds_module`). **Once** per version. |
 | `app_update_failed` | warning | 0.47 only | An automatic app update was tried and undone; the version it had kept running. Only filex 0.47, which updated apps by itself, wrote it; the id stays so its rows still read. |
 | `plugin_update_available` | info | yes | A storage plugin's update source has a newer version for this server's platform; nothing is installed until an administrator reviews it ([PLUGINS.md → Updates from a source](PLUGINS.md#updates-from-a-source)). Meta: `plugin`, `version`. **Once** per version. |
-| `plugin_requested` | info | yes | An API key (an agent, a script, the CLI) asked for a plugin to be installed or upgraded, and the request waits under **Plugins → Install requests** ([APP-PLUGINS.md → Install requests](APP-PLUGINS.md#install-requests)). Meta: `plugin`, `plugin_label_<lang>`, `version`, `kind` (`app` \| `storage`), `op` (`install` \| `upgrade`), `requester`, `request_id`, `reason`. **Once** per request: asking again for the same source tells nobody. |
+| `plugin_requested` | info | yes | An API key (an agent, a script, the CLI) asked for a plugin to be installed or upgraded, and the request waits under **Apps and plugins → Install requests** ([APP-PLUGINS.md → Install requests](APP-PLUGINS.md#install-requests)). Meta: `plugin`, `plugin_label_<lang>`, `version`, `kind` (`app` \| `storage`), `op` (`install` \| `upgrade`), `requester`, `request_id`, `reason`. **Once** per request: asking again for the same source tells nobody. |
 
 **File and share events** (webhook v2) - the subscribable catalogue, every one
 of them tickable on a target in **Admin → Webhooks**:
@@ -585,7 +585,7 @@ otherwise hit:
 | `update_available` · `update_applied` | `none` | Not about a file. |
 | `auth_provider_down` · `ldap_legacy_account_elsewhere` · `captcha_fallback` · `captcha_misconfigured` | `none` | About sign-in and the public forms, not a file. |
 | `tenant_domain_suspended` · `tenant_domain_restored` | `none` | About a tenant's address, not a file. |
-| `file_damaged` | `none` | About one file or many, which Admin → Protection lists. |
+| `file_damaged` | `none` | About one file or many, which Admin → Data protection lists. |
 | `device_connected` | `settings` - `devices`; `api-keys` for an app allowed by redirect | Where the device is disconnected. |
 | `two_factor_reset` | `settings` - `security` | Where it is turned on again. |
 | `permission_gaps` | `none` | About roles, which Admin → Roles lists. |

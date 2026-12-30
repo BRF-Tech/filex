@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Admin → Settings → Security & data → Bot protection (#294): which provider
+ * Admin → Bot protection (#294): which provider
  * checks the anonymous forms (Cloudflare Turnstile, Google reCAPTCHA, or
  * none), its keys, which forms it guards, and what happens when the server
  * cannot reach it.

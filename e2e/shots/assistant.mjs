@@ -73,7 +73,7 @@ async function main() {
     await sleep(500);
 
     // ── the administrator's page ─────────────────────────────────────────
-    await page.setViewportSize({ width: 1440, height: 1300 });
+    await page.setViewportSize({ width: 1440, height: 1500 });
     await page.goto(`${inst.url}/admin/ai-assistant`);
     const settings = page.getByTestId('ai-assistant-admin');
     await settings.waitFor({ timeout: 20_000 });

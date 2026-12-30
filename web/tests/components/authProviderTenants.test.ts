@@ -114,7 +114,7 @@ beforeEach(() => {
   ];
 });
 
-describe('Identity providers - tenants', () => {
+describe('Sign-in methods - tenants', () => {
   it('ticks the tenants a provider serves and saves exactly those', async () => {
     const { w } = await mountPage('ldap');
     await flushPromises();
@@ -201,7 +201,7 @@ describe('Identity providers - tenants', () => {
 // bindings, not the upgrade notice, not a card's tenant count, not the add
 // dialog's "for some tenants only" - and the page follows the server's one
 // answer (capabilities `multi_tenant`), not its own reading of its list.
-describe('Identity providers - multi-tenant mode off', () => {
+describe('Sign-in methods - multi-tenant mode off', () => {
   beforeEach(() => {
     const caps = useCapabilitiesStore();
     caps.data = { ...caps.data, multi_tenant: false };

@@ -148,7 +148,7 @@ describe('two languages and the synonyms', () => {
     expect(firstFor(searchCtx({ locale: 'en' }), 'apps')?.id).toBe('tab:plugins:apps');
   });
 
-  it('"LDAP" finds Identity providers', () => {
+  it('"LDAP" finds Sign-in methods', () => {
     expect(firstFor(searchCtx({ locale: 'tr' }), 'ldap')?.id).toBe('page:auth-providers');
     expect(firstFor(searchCtx({ locale: 'en' }), 'LDAP')?.id).toBe('page:auth-providers');
   });

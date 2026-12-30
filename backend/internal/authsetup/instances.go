@@ -195,7 +195,7 @@ func EnsureAnchors(ctx context.Context, store db.Store, env []Entry, log *slog.L
 			if err := store.UpsertSetting(ctx, ReviewSetting, "1"); err != nil {
 				return err
 			}
-			log.Warn("auth: sign-in providers are now bound to tenants; every provider that existed was bound to every tenant that existed, as it served them before - review the bindings on Admin → Identity providers and remove the tenants a provider should not serve",
+			log.Warn("auth: sign-in providers are now bound to tenants; every provider that existed was bound to every tenant that existed, as it served them before - review the bindings on Admin → Sign-in methods and remove the tenants a provider should not serve",
 				slog.Int("tenants", len(ts.others)))
 		}
 		if err := store.UpsertSetting(ctx, InstancesSetting, "1"); err != nil {

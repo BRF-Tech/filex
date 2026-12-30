@@ -188,7 +188,7 @@ describe('breadcrumbs', () => {
   });
 
   it('a page under the dashboard does not repeat it either', async () => {
-    expect(await crumbs('/sync')).toEqual(['Dashboard', 'Sync runs']);
+    expect(await crumbs('/sync')).toEqual(['Dashboard', 'Storage scans']);
   });
 
   // 0.51 (GitHub #82): the trail names the menu section a page lives in,
@@ -198,10 +198,8 @@ describe('breadcrumbs', () => {
     expect(await crumbs('/storages/8')).toEqual(['Dashboard', 'Storage', 'Storages', 'Edit storage']);
   });
 
-  // Task #258: the Settings page is the "General" page of the Settings
-  // menu's General column - the trail says "General" once, not twice.
-  it('a step that says what the previous one says is not repeated', async () => {
-    expect(await crumbs('/settings')).toEqual(['Dashboard', 'General']);
+  it('the settings page is General, under System', async () => {
+    expect(await crumbs('/settings')).toEqual(['Dashboard', 'System', 'General']);
   });
 
   it('the section is words, not a link: a menu heading is not a page', async () => {

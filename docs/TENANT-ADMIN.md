@@ -178,7 +178,7 @@ database, the first time it runs (the mark `auth.instances.upgraded`):
    either, a client secret or bind password left empty is kept only while the
    address it goes to (`oidc_issuer`, `url`, …) stays what it was and the
    connection stays as protected (StartTLS, CA); a new one needs it typed
-   again ([SSO.md](SSO.md#managing-providers-on-the-identity-providers-page)).
+   again ([SSO.md](SSO.md#managing-providers-on-the-sign-in-methods-page)).
    The redirect address (`oidc_redirect_url`) is not one: no secret goes there.
 4. **Bindings: every instance that exists at the upgrade is bound to the
    platform's tenant and to every tenant that exists at that moment**
@@ -205,9 +205,9 @@ database, the first time it runs (the mark `auth.instances.upgraded`):
 
 A **single-tenant install** reads none of this: every enabled instance serves
 every sign-in, as every provider does today. The tables are filled anyway, so
-turning multi-tenant mode on later (Admin → Settings → Multi-tenant mode, or
+turning multi-tenant mode on later (Admin → Multi-tenant mode, or
 `FILEX_MULTI_TENANT`) starts from the same bindings. While the mode is off the
-Identity providers page shows no bindings and lists no tenant's own provider;
+Sign-in methods page shows no bindings and lists no tenant's own provider;
 the rows are kept for when it is back on.
 
 ## Sign-in providers bound to tenants
@@ -428,7 +428,7 @@ treats them alike. Two rules move with it:
     reaches filex's own port from another container on those networks
     counts as the proxy. Keep that port unpublished (the proxy reaches it on
     the container network), or set the trusted list to the proxy's own
-    address (**Sign-in security**, or `FILEX_TRUSTED_PROXIES` before the
+    address (**Sign-in limits**, or `FILEX_TRUSTED_PROXIES` before the
     first start: since 0.57 the variable only seeds the list).
   - Proxies without such hooks (Traefik, nginx, an Ingress) issue certificates
     per host as they do today; the screen says the certificate is the proxy's.
@@ -507,13 +507,13 @@ exactly that section on every tenant's page (one component,
 (`admin.tenant.domains`).
 
 A tenant's administrator also edits their tenant's mail and page templates
-(**Admin → Settings → Templates**): what they save reaches their tenant's
+(**Admin → Page and email templates**): what they save reaches their tenant's
 mails and the pages of their tenant's links, never another tenant's
 ([TEMPLATES.md](TEMPLATES.md)).
 
 A tenant's administrator is offered, in the admin menu, only the pages that
 work on their tenant: the pages about the instance - Protection, Plugins,
-External services, the Queue and the rest whose API refuses them - are left
+Office and previews, the Queue and the rest whose API refuses them - are left
 out ([ADMIN-PANEL.md → Who sees which page](ADMIN-PANEL.md#who-sees-which-page)).
 
 - **New tenant**: a name and a slug; the **realm is suggested from the slug**
@@ -604,7 +604,7 @@ install: their Users and Groups pages have no Tenant column, filter or field,
 and every account and group they add is their own tenant's (the server decides
 it, `resolveProvider`).
 
-![Admin → Groups as the platform operator sees it: a Tenant column, the tenant filter, and the whole installation's group among the tenants'](https://filex.sh/shots/tenants/groups-by-tenant-1440.3a5ddc442969.png)
+![Admin → Groups as the platform operator sees it: a Tenant column, the tenant filter, and the whole installation's group among the tenants'](https://filex.sh/shots/tenants/groups-by-tenant-1440.cb812f5d4fad.png)
 
 ### Allowed email domains
 
@@ -613,7 +613,7 @@ domains the tenant accepts, such as `acme.com` and `acme.co.uk`. It keeps a
 tenant's administrator from opening an account at the wrong address. Leave it
 empty, as every tenant is after the upgrade, and every address is accepted.
 
-![A tenant's page: who administers it, its name, slug and realm, and the email domains it accepts](https://filex.sh/shots/tenants/tenant-page-1440.631a44c41b5e.png)
+![A tenant's page: who administers it, its name, slug and realm, and the email domains it accepts](https://filex.sh/shots/tenants/tenant-page-1440.7fc48c8ba7b0.png)
 
 | Who | With a list |
 |---|---|
@@ -630,7 +630,7 @@ The server decides it, in one place for every way in (`emailProblem` in
 > globex.com is not one of the email domains this tenant accepts. Accepted:
 > acme.com, acme.co.uk.
 
-![Add user as the tenant's own administrator: an address outside the list, refused under the box with the domains it accepts](https://filex.sh/shots/tenants/add-user-refused-1440.c93bd76fa561.png)
+![Add user as the tenant's own administrator: an address outside the list, refused under the box with the domains it accepts](https://filex.sh/shots/tenants/add-user-refused-1440.6818780a5555.png)
 
 - **Any spelling is one domain.** `Acme.COM`, `@acme.com` and `acme.com.` are
   kept as `acme.com`, and an internationalized name is the same domain written

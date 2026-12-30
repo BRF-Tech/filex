@@ -1017,7 +1017,7 @@ watch(
                  no backend id, and an empty "ID —" teaches nothing.
 
                  ⚠⚠ And only for an ADMINISTRATOR (the maintainer, 2026-09-23): the id
-                 is the handle admin screens take (Admin → File history, an
+                 is the handle admin screens take (Admin → File versions, an
                  audit row), and it says nothing to anyone else. Here, in the
                  shared panel, so every surface that draws it — the explorer,
                  the Drive shell, an embed — answers the same way. -->

@@ -24,7 +24,7 @@ A plugin that fails its own claims is refused, because a half-working driver
 produces failures the user reads as *filex* being broken.
 
 ```
-Admin → Plugins → Storage plugins  Admin → Storages → Add storage
+Admin → Apps and plugins → Storage plugins  Admin → Storages → Add storage
         ┌──────────────┐                  ┌────────────────────┐
         │ your program │◀── HTTP/JSON ────│ filex              │
         │  (any lang)  │   unix socket    │  storage.Driver    │
@@ -35,7 +35,7 @@ Admin → Plugins → Storage plugins  Admin → Storages → Add storage
 
 ## Install one
 
-**Admin → Plugins → Storage plugins → Install a plugin**, in one of four ways -
+**Admin → Apps and plugins → Storage plugins → Install a plugin**, in one of four ways -
 or, from 0.55, from an app store's install link ([Installing from a
 store](#installing-from-a-store)).
 (The Plugins page has two tabs, **Storage plugins** and **Apps** - the other
@@ -50,7 +50,7 @@ app runtime is on and at least one app is installed.)
 | **Remote service** | Nothing is launched: filex connects to an address you give it with a bearer token you give it. **Remote = TLS**: `https://` anywhere; plain `http://` only when the address is on the private network (loopback, link-local, RFC 1918, ULA), because the token and every storage credential travel on that connection. | A sidecar container, a plugin on another host, or a plugin you are developing. |
 | **From a store** (0.55) | A store's install link opens a review; **Install** reads the release's feed the store reviewed, holds this server's build to the store's pin and installs it as **From its source** would ([Installing from a store](#installing-from-a-store)). | A plugin a store lists - reviewed, its builds pinned and signed, its claims checked by the store. |
 
-![The Plugins page with the example plugin running](https://filex.sh/shots/admin-plugins.5cbcbc39bd8c.png)
+![The Plugins page with the example plugin running](https://filex.sh/shots/admin-plugins.af62d02c5c93.png)
 
 > ⚠ **A plugin runs with filex's own privileges** and is handed the credentials
 > of every storage created on it. Install only plugins you trust - the same
@@ -112,7 +112,7 @@ whole model): filex resolves the source now and freezes the build it found -
 the feed's version and the binary's SHA-256 for this server's platform, or,
 for a plugin by address, the SHA-256 of the binary it downloaded and hashed
 (without running it). An administrator approves or rejects it under **Admin →
-Plugins → Install requests**; approval installs exactly that build, held to
+Apps and plugins → Install requests**; approval installs exactly that build, held to
 that hash before anything is started, and a source that publishes another
 build by then closes the request as **Source changed** instead.
 
@@ -229,7 +229,7 @@ discover that the safety net is down by meeting a broken storage.
 
 `POST /api/admin/plugins/{id}/upgrade` - multipart, `file` (and `signature` and
 the `version` it was signed as when this instance requires one - [What is
-signed](#what-is-signed)). Admin → Plugins → Storage plugins → the plugin's
+signed](#what-is-signed)). Admin → Apps and plugins → Storage plugins → the plugin's
 **Actions** menu → **Upgrade** does the same thing.
 
 The row, the name, the driver and every storage built on it survive. What
@@ -405,7 +405,7 @@ refusal of a storage plugin's link carries the server's sentence in
 app's wording.
 
 The store screen's **Storage plugins** tab is shown to the same people as
-the store screen itself (**Admin → Plugins → Apps → Store screen**): there
+the store screen itself (**Admin → Apps and plugins → Apps → Store screen**): there
 is no separate audience for it. A person there can only ask; installing a
 storage plugin stays an administrator's decision on this review. A storage
 plugin is the whole server's, so the tab tells a person who is not the
@@ -432,7 +432,7 @@ every day and on **Verify now**. The review asks for the key (the link usually
 carries one). The plugin is **held** from before it lands until the store
 confirms the license, and whenever the license stops holding (revoked,
 expired, its grace ended): state **Held**, nothing runs, its storages do not
-open, nothing is removed. **Admin → Plugins → Storage plugins → the row's
+open, nothing is removed. **Admin → Apps and plugins → Storage plugins → the row's
 Actions → License…** shows the license and takes a new key; a held plugin
 also names itself on the warning band above every admin page.
 
@@ -615,7 +615,7 @@ fapps sign -key store.seed -sha256 "$sha" -name myfs -version 1.3.0 -platform li
 > signature was over the lower-hex SHA256 and nothing else; it vouched for the
 > bytes but not for which plugin, which version or which platform they were. A
 > build whose signature verifies only that way still installs and starts, and:
-> its row on **Admin → Plugins → Storage plugins** says so (`legacy_signature:
+> its row on **Admin → Apps and plugins → Storage plugins** says so (`legacy_signature:
 > true` and the server's sentence in `signature_notice` on
 > `GET /api/admin/plugins`, which names the end of the window), its log says
 > so at every start, and the audit row of the install or upgrade carries
@@ -895,7 +895,7 @@ install and drive them, so neither can rot:
 
 ```bash
 go build -o myfs ./cmd/myfs      # for the SERVER's platform
-# Admin → Plugins → Storage plugins → Install a plugin → upload `myfs`
+# Admin → Apps and plugins → Storage plugins → Install a plugin → upload `myfs`
 ```
 
 ### Capabilities are your method set
@@ -982,7 +982,7 @@ a restart of your own process:
 
 ```bash
 FILEX_PLUGIN_TOKEN=dev-token FILEX_PLUGIN_LISTEN=127.0.0.1:9099 go run ./cmd/myfs
-# Admin → Plugins → Storage plugins → Install a plugin → Remote service
+# Admin → Apps and plugins → Storage plugins → Install a plugin → Remote service
 #   Address: http://127.0.0.1:9099   Token: dev-token
 ```
 

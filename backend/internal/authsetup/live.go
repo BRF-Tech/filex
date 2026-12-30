@@ -546,7 +546,7 @@ func (l *Live) Reload(ctx context.Context) error {
 		if s == nil || !s.Enabled {
 			continue
 		}
-		e := l.buildOne(name, name, s, Entry{Name: name, Slug: name, Origin: OriginPage, From: "Admin → Identity providers"}, nil)
+		e := l.buildOne(name, name, s, Entry{Name: name, Slug: name, Origin: OriginPage, From: "Admin → Sign-in methods"}, nil)
 		anchor(&e)
 		keep[name] = true
 		entries = append(entries, e)
@@ -556,7 +556,7 @@ func (l *Live) Reload(ctx context.Context) error {
 		if r.Origin == model.AuthOriginEnvironment || PrimarySlug(r.Slug, r.Driver) || !r.Enabled {
 			continue
 		}
-		e := Entry{Name: Canonical(r.Driver), Slug: r.Slug, InstanceID: r.ID, Label: r.Label, Origin: OriginPage, From: "Admin → Identity providers"}
+		e := Entry{Name: Canonical(r.Driver), Slug: r.Slug, InstanceID: r.ID, Label: r.Label, Origin: OriginPage, From: "Admin → Sign-in methods"}
 		var tweak func(map[string]any)
 		if r.Origin == model.AuthOriginTenant {
 			e.Origin, e.From = OriginTenant, "tenant"

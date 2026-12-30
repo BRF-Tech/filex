@@ -164,7 +164,7 @@ see what: set the [permissions](PERMISSIONS.md) in filex yourself.
 
 ## For administrators
 
-| Setting (**Admin → Settings → General**) | Default | |
+| Setting (**Admin → General**) | Default | |
 |---|---|---|
 | **Import from Nextcloud** (`import.enabled`, `FILEX_IMPORT_ENABLED`) | on | Off: the entry is gone, nobody can start an import and one that is running stops, in the middle of a file if need be. What it brought stays, and what is missing comes when it is run again |
 | **Allow a Nextcloud on the internal network** (`import.allow_private`, `FILEX_IMPORT_ALLOW_PRIVATE`) | off | On: an import may reach private addresses. ⚠ It also accepts plain http, for **every** address and not only for private ones: a sign-in to a public `http://` address then travels unencrypted. Off again: a running import from an address that is no longer allowed stops too |

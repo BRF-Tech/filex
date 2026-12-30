@@ -269,13 +269,13 @@ describe('pluginMenuRows', () => {
     const office = gatedNeedWords({ kind: 'office', id: 'libreoffice', name: 'ONLYOFFICE' }, t);
     expect(office).toBe(t('plugin.needs_office', { name: 'ONLYOFFICE' }));
     expect(office).toContain('Office editor app');
-    expect(office).toContain('ONLYOFFICE under External services');
+    expect(office).toContain('ONLYOFFICE under Office and previews');
     expect(office).not.toMatch(/restart/i);
     expect(office).not.toBe(t('plugin.needs_engine', { name: 'ONLYOFFICE' }));
     expect(gatedNeedWords({ kind: 'engine', id: 'ffmpeg', name: 'FFmpeg' }, t)).toBe(t('plugin.needs_engine', { name: 'FFmpeg' }));
     expect(gatedNeedWords({ kind: 'other', id: 'x', name: 'X' }, t)).toBe(t('plugin.needs_other', { name: 'X' }));
     const tr = wordsIn('tr');
-    expect(gatedNeedWords({ kind: 'office', id: 'office', name: 'ONLYOFFICE' }, tr)).toContain('Dış servisler');
+    expect(gatedNeedWords({ kind: 'office', id: 'office', name: 'ONLYOFFICE' }, tr)).toContain('Ofis ve önizleme');
     expect(gatedNeedWords({ kind: 'office', id: 'office', name: 'ONLYOFFICE' }, tr)).toContain('Ofis düzenleyici');
   });
 

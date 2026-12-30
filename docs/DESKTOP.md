@@ -1293,7 +1293,7 @@ left*: the byte counts appear once there are bytes to move, the estimate after
 the first few seconds, from the average rate so far (so a limit or a busy line
 shows up in it).
 
-> Sync runs while the app does, so a folder kept a moment ago starts filling at
+> Storage scans while the app does, so a folder kept a moment ago starts filling at
 > once - no restart - unless sync is paused (see
 > [Running in the background](#running-in-the-background)). After that, an edit
 > on either side is synced as it happens: a save in the browser is on disk

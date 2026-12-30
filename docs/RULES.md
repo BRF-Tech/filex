@@ -107,11 +107,11 @@ with an encrypted folder somewhere below leaves the files in that one alone and 
 
 ## For administrators
 
-**Admin → Files & storage → Rules** lists everybody's rules with the same details their
+**Admin → Rules** lists everybody's rules with the same details their
 owners see: what they do, how often they ran, on how many files, and every file. The ones
 that wait for you are counted at the top.
 
-![Everybody's rules on the admin panel, the ones waiting for approval counted at the top](https://filex.sh/shots/rules/rules-admin-1440.8373ee2f8ce8.png)
+![Everybody's rules on the admin panel, the ones waiting for approval counted at the top](https://filex.sh/shots/rules/rules-admin-1440.86d7a42d9c21.png)
 
 You can
 
@@ -129,7 +129,7 @@ On an install with several [tenants](MULTI-TENANCY.md) a tenant's administrators
 decide the rules of their own tenant. The platform operator sees all of them and can
 switch off or delete any, and approves only those of the platform's own accounts.
 
-**Admin → Settings → General → Rules** switches the whole feature off, at
+**Admin → General → Rules** switches the whole feature off, at
 once and for everybody (`rules.enabled`, seeded by
 [`FILEX_RULES_ENABLED`](CONFIGURATION.md#rules)). Files that arrive while it is off are not
 looked at later. In demo mode no rule runs.

@@ -109,10 +109,10 @@ describe('Tools', () => {
     expect(r.currentRoute.value.query.tab).toBe('thumbnails');
   });
 
-  it('is "Araçlar" with "Küçük resim onarımı" in Turkish', async () => {
+  it('is "Bakım araçları" with "Küçük resim onarımı" in Turkish', async () => {
     const w = mount(Tools, { global: { plugins: [await router(), i18n('tr')] } });
     await flushPromises();
-    expect(w.find('h1').text()).toBe('Araçlar');
+    expect(w.find('h1').text()).toBe('Bakım araçları');
     expect(w.find('[data-testid="tools-tab-thumbnails"]').text()).toBe('Küçük resim onarımı');
   });
 });
@@ -193,7 +193,7 @@ describe('Thumbnail repair', () => {
       'ImageMagick with HEIC support is not installed',
       // 0.50: office documents are OnlyOffice's, not a program's here; 0.57:
       // the Office editor app's engine draws them too, so the reason names it.
-      "No office engine runs: install the Office editor app (Apps) or connect ONLYOFFICE (Settings → External services); an app's engine is prepared for a few minutes after it is installed",
+      "No office engine runs: install the Office editor app (Apps) or connect ONLYOFFICE (Admin → Office and previews); an app's engine is prepared for a few minutes after it is installed",
       // A kind this client does not know yet still says what happened.
       'A program this kind of file needs is not installed',
       'Encrypted archive: its contents are not listed',

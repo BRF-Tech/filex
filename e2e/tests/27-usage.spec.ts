@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { loginAs } from '../helpers/auth';
+import { openMenuGroup } from '../helpers/menu';
 
 /**
  * Usage & cost — the admin page (issue #20).
@@ -10,7 +11,7 @@ import { loginAs } from '../helpers/auth';
  * an empty chart for an instance that has nothing configured, because "you
  * spent nothing" and "nothing is set up" look identical as a zero.
  */
-test.describe('Usage & cost', () => {
+test.describe('Usage and cost', () => {
   test('the page is reachable from the admin menu and its strings resolve', async ({ page }) => {
     await loginAs(page);
     await page.goto('/admin/usage');
@@ -23,10 +24,7 @@ test.describe('Usage & cost', () => {
     expect(body).not.toMatch(/\busage\.[a-z]+\./i);
 
     // The menu entry exists, which is what makes the page findable at all.
-    // ⚠ Since 0.51 it is in the mega menu's Files & storage panel, hidden until
-    // the panel opens: open it, once one menu is left after the cross-fade.
-    await expect(page.getByTestId('mega-menu')).toHaveCount(1, { timeout: 10_000 });
-    await page.getByTestId('nav-top-files').click();
+    await openMenuGroup(page, 'storage');
     await expect(page.getByTestId('nav-usage')).toBeVisible();
     await expect(page.getByTestId('nav-usage')).toContainText(/usage/i);
   });

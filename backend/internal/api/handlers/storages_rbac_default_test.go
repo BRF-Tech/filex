@@ -322,5 +322,5 @@ func TestOpenFirstSignIn_PerTenantAndNotToATenantAdmin(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, string(raw))
 	assert.NotContains(t, string(raw), "open_first_sign_in")
 	status, _ = doReq(t, tenantAdmin, http.MethodGet, srv.URL+"/api/admin/auth-providers", nil)
-	assert.Equal(t, http.StatusForbidden, status, "nor on the Identity providers page, which is the platform's")
+	assert.Equal(t, http.StatusForbidden, status, "nor on the Sign-in methods page, which is the platform's")
 }

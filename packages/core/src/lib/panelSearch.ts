@@ -88,6 +88,13 @@ export interface PanelSearchItem {
    * NAMED what was typed comes before a row that is only LIKE it.
    */
   aliases?: readonly string[];
+  /**
+   * The names it had before, and what the row says instead of `detail` when
+   * it was found by one of them ("Was called Plugins"): a person who types
+   * the name a guide used must see why the row in front of them is the one.
+   * The names are searched as `terms`.
+   */
+  formerly?: { names: readonly string[]; text: string };
   /** A glyph from the HOST's icon set, drawn as a component (the menu's own). */
   icon?: Component;
   /** Or a glyph from the core icon library, by name (`lib/actionIcons`). */
@@ -208,7 +215,7 @@ function wordScore(hay: string, word: string, weight: number): number {
 export function panelScore(item: PanelSearchItem, words: readonly string[]): number {
   if (words.length === 0) return 0;
   const label = foldText(item.label ?? '');
-  const terms = (item.terms ?? []).map((x) => foldText(x));
+  const terms = [...(item.terms ?? []), ...(item.formerly?.names ?? [])].map((x) => foldText(x));
   const aliases = (item.aliases ?? []).map((x) => foldText(x));
   const detail = foldText(item.detail ?? '');
   let score = 0;
@@ -238,7 +245,20 @@ export function panelExact(item: PanelSearchItem, words: readonly string[]): boo
   if (words.length === 0) return false;
   const phrase = words.join(' ');
   if (foldText(item.label ?? '') === phrase) return true;
-  return (item.terms ?? []).some((x) => foldText(x) === phrase);
+  return [...(item.terms ?? []), ...(item.formerly?.names ?? [])].some((x) => foldText(x) === phrase);
+}
+
+/**
+ * The row's second line for these words: what the item used to be called when
+ * its present name does not answer them and the old one does, else `detail`.
+ */
+export function panelDetail(item: PanelSearchItem, words: readonly string[]): string | undefined {
+  const was = item.formerly;
+  if (!was || words.length === 0) return item.detail;
+  const label = foldText(item.label ?? '');
+  if (words.every((w) => label.includes(w))) return item.detail;
+  const phrase = words.join(' ');
+  return was.names.some((n) => foldText(n).includes(phrase)) ? was.text : item.detail;
 }
 
 /**

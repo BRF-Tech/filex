@@ -63,7 +63,7 @@ describe('one home per setting', () => {
   // Task #400: ONE setting for every way an account opens by itself; the
   // Identity providers page says what it means and links here, it draws no
   // second copy.
-  it('the new accounts setting is drawn on General alone; Identity providers links there', () => {
+  it('the new accounts setting is drawn on General alone; Sign-in methods links there', () => {
     expect(drawnIn('NewAccountsCard')).toEqual(['views/Settings.vue']);
     expect(read('components/settings/NewAccountsCard.vue')).toContain('id="new-accounts"');
     expect(drawnIn('NewAccountsSummary').sort()).toEqual(['components/settings/NewAccountsCard.vue', 'views/AuthProviders.vue']);

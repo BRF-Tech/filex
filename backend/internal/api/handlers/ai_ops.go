@@ -936,6 +936,9 @@ func (a *aiOps) WriteStreamOn(ctx context.Context, storageID int64, p string, sr
 
 // deniedAt is ref in the agent's words; s is the storage it is on.
 func deniedAt(s *model.Storage, ref refusal) error {
+	if ref.ownRoot {
+		return badInput(errOwnRoot)
+	}
 	return denied(errAIForbidden, "access denied: your account lacks the %s permission on %s", ref.v.p, joinAdapterPath(s.Name, ref.at))
 }
 

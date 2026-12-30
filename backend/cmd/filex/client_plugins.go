@@ -21,7 +21,7 @@ func clientPluginsCmd(opts *clientOpts) *cobra.Command {
 		Use:   "plugins",
 		Short: "Ask for a plugin to be installed, and follow the request",
 		Long: "An API key cannot install, upgrade or remove a plugin: it leaves a request, and an administrator\n" +
-			"signed in to the admin panel approves or rejects it (Plugins → Install requests).",
+			"signed in to the admin panel approves or rejects it (Apps and plugins → Install requests).",
 	}
 	c.AddCommand(clientPluginRequestCmd(opts), clientPluginRequestsCmd(opts))
 	return c

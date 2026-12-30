@@ -649,6 +649,14 @@ func TestRemoveAndRename_OfAnOpenFile(t *testing.T) {
 	}
 }
 
+// readsTheBytes is req as a server before 0.76.1 takes it: that one does not
+// know the question for a version alone, and answers with bytes.
+func readsTheBytes(req *http.Request) *http.Request {
+	req = req.Clone(req.Context())
+	req.Header.Del("X-Filex-Version-Only")
+	return req
+}
+
 // A server before 0.72 says the date in whole seconds and not the version. The
 // mount reads the new file and keeps both all the same.
 func TestOlderServer(t *testing.T) {
@@ -656,7 +664,7 @@ func TestOlderServer(t *testing.T) {
 	r.save("plan.txt", pattern("old", 500))
 	f := r.fs(nil)
 	faults(func(req *http.Request, next http.RoundTripper) (*http.Response, error) {
-		resp, err := next.RoundTrip(req)
+		resp, err := next.RoundTrip(readsTheBytes(req))
 		if err == nil {
 			resp.Header.Del("X-Filex-Version")
 		}

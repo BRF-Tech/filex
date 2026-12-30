@@ -439,7 +439,7 @@ describe('New webhook', () => {
   });
 });
 
-describe('New API / MCP token', () => {
+describe('New API keys and MCP token', () => {
   async function open(locale: 'en' | 'tr' = 'en') {
     const w = mountView(ApiMcp, locale);
     await flushPromises();

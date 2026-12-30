@@ -1,4 +1,4 @@
-// Identity providers — the overview (one tab per kind of sign-in, a card per
+// Sign-in methods — the overview (one tab per kind of sign-in, a card per
 // provider) and the operating-system providers (windows, pam) on their own
 // pages: the test account beside the buttons, a test that signs nobody in
 // without one, and a switch-on that a failing test refuses with no "switch
@@ -9,7 +9,7 @@
 //
 // Writes e2e/.artifacts/shots/capture/authproviders/ (or SHOTS_OUT):
 //
-//   auth-providers-1440.png        Admin → Identity providers, the overview on
+//   auth-providers-1440.png        Security → Sign-in methods, the overview on
 //                                  its Windows tab (the card of each provider)
 //   auth-providers-958.png         the same at the narrowest desktop width
 //   auth-provider-windows-1440.png the Windows provider's page: its test run
@@ -132,12 +132,12 @@ async function checkPam(page) {
 /** The words each page must say, per language. */
 const SAYS = {
   en: {
-    overview: ['Identity providers', 'Windows account', 'Linux (PAM)'],
+    overview: ['Sign-in methods', 'Windows account', 'Linux (PAM)'],
     windows: ['Windows account', 'Test account', 'Username', 'Password', 'super administrator', 'Save and apply'],
     pam: ['Linux account (PAM)', 'Test account', 'Username', 'Password', 'pamtester path', 'Sign-ins at the same time', 'Save and apply'],
   },
   tr: {
-    overview: ['Kimlik sağlayıcılar', 'Windows hesabı', 'Linux (PAM)'],
+    overview: ['Oturum açma yöntemleri', 'Windows hesabı', 'Linux (PAM)'],
     windows: ['Windows hesabı', 'Deneme hesabı', 'Kullanıcı adı', 'Parola', 'süper yönetici', 'Kaydet ve uygula'],
     pam: ['Linux hesabı (PAM)', 'Deneme hesabı', 'Kullanıcı adı', 'Parola', 'pamtester yolu', 'Aynı anda oturum açma sayısı', 'Kaydet ve uygula'],
   },

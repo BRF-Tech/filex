@@ -12,6 +12,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
@@ -69,6 +70,33 @@ type refusal struct {
 	v         permVerdict
 	at        string
 	storageID int64
+	ownRoot   bool // at is the folder the caller is confined to
+}
+
+const errOwnRoot = "this is the folder your access is limited to: name a file or folder in it"
+
+// ownRootRefusal refuses the folder a `root:` token is confined to as a thing
+// to delete, move, rename or put something in the place of. An empty path
+// means that folder to such a caller, so a delete whose path was left out took
+// everything in it (task #377); and what lands on it lands beside it, outside.
+func ownRootRefusal(ctx context.Context, store db.Store, storageID int64, rels ...string) (refusal, error) {
+	root, ok := confine.CallerRoot(ctx)
+	if !ok || root.Rel == "" {
+		return refusal{}, nil
+	}
+	for _, rel := range rels {
+		if acl.CleanRel(rel) != root.Rel {
+			continue
+		}
+		s, err := store.GetStorage(ctx, storageID)
+		if err != nil {
+			return refusal{}, err
+		}
+		if s != nil && s.Name == root.Adapter {
+			return refusal{refused: true, ownRoot: true, at: root.Rel, storageID: storageID}, nil
+		}
+	}
+	return refusal{}, nil
 }
 
 func refusalOf(k protoperm.Refusal, storageID int64) refusal {
@@ -85,6 +113,14 @@ func refusalOf(k protoperm.Refusal, storageID int64) refusal {
 // An app lock is not asked here: the door asked writegate, and an item that
 // lands beside a frozen name does not touch it.
 func landingRefusal(ctx context.Context, resolver *acl.Resolver, store db.Store, drvFor func(int64) (storage.Driver, error), srcID int64, src string, dstID int64, dst string, copied bool, needs ...perm.Perm) (refusal, error) {
+	if ref, err := ownRootRefusal(ctx, store, dstID, dst); err != nil || ref.refused {
+		return ref, err
+	}
+	if !copied {
+		if ref, err := ownRootRefusal(ctx, store, srcID, src); err != nil || ref.refused {
+			return ref, err
+		}
+	}
 	if resolver == nil {
 		return refusal{}, nil
 	}
@@ -131,6 +167,9 @@ func refuseLanding(w http.ResponseWriter, r *http.Request, resolver *acl.Resolve
 // removalRefusal asks files.delete of everything in the folder rel, which a
 // delete takes along (protoperm.TreeRefused). rel itself is the door's to ask.
 func removalRefusal(ctx context.Context, resolver *acl.Resolver, store db.Store, drvFor func(int64) (storage.Driver, error), storageID int64, rel string) (refusal, error) {
+	if ref, err := ownRootRefusal(ctx, store, storageID, rel); err != nil || ref.refused {
+		return ref, err
+	}
 	if resolver == nil {
 		return refusal{}, nil
 	}
@@ -162,6 +201,10 @@ func writeRefusal(w http.ResponseWriter, r *http.Request, ref refusal, err error
 	}
 	if !ref.refused {
 		return false
+	}
+	if ref.ownRoot {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": errOwnRoot})
+		return true
 	}
 	if !ref.v.WritePerm(w, r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient permission: " + ref.at})

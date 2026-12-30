@@ -126,14 +126,14 @@
     "storages": "Depolar",
     "storageSpace": "Depolama alanı",
     "users": "Kullanıcılar",
-    "external": "Dış servisler",
-    "authProviders": "Kimlik sağlayıcılar",
-    "apiMcp": "API / MCP",
+    "external": "Ofis ve önizleme",
+    "authProviders": "Oturum açma yöntemleri",
+    "apiMcp": "API anahtarları ve MCP",
     "grants": "Klasör erişimi",
     "audit": "Denetim kaydı",
     "fileActivity": "Dosya etkinliği",
     "rewind": "Geçmişe dön",
-    "sync": "Senkron çalışmaları",
+    "sync": "Depo taramaları",
     "shares": "Paylaşımlar",
     "trash": "Çöp kutusu",
     "search": "Arama indeksi",
@@ -141,30 +141,30 @@
     "rules": "Kurallar",
     "tagged": "Etiketli dosyalar",
     "replica": "Replikasyon",
-    "queue": "Kuyruk",
-    "tools": "Araçlar",
+    "queue": "Arka plan işleri",
+    "tools": "Bakım araçları",
     "notifications": "Bildirimler",
     "webhooks": "Webhook'lar",
     "about": "Hakkında",
-    "adminFiles": "Dosya geçmişi",
+    "adminFiles": "Dosya sürümleri",
     "logout": "Oturumu kapat",
     "language": "Dil",
     "theme": "Tema",
     "themeAuto": "Otomatik",
     "themeLight": "Aydınlık",
     "themeDark": "Karanlık",
-    "protection": "Koruma",
+    "protection": "Veri koruma",
     "branding": "Kurumsal kimlik",
     "archives": "Arşivler",
     "updates": "Güncellemeler",
     "connections": "Bağlantılar",
-    "plugins": "Eklentiler",
+    "plugins": "Uygulamalar ve eklentiler",
     "usage": "Kullanım ve maliyet",
     "apps": "Uygulamalar",
-    "appearance": "Görünüm",
+    "appearance": "Temalar",
     "roles": "Roller",
     "encryption": "Şifreleme",
-    "loginSecurity": "Giriş güvenliği",
+    "loginSecurity": "Oturum açma sınırları",
     "groups": "Gruplar",
     "tenants": "Kiracılar",
     "tenancy": "Çok kiracılı mod",
@@ -172,21 +172,6 @@
     "menu": "Menü",
     "adminMenu": "Yönetim menüsü",
     "general": "Genel",
-    "top": {
-      "files": "Dosyalar ve depolama",
-      "people": "Kişiler",
-      "maintenance": "Bakım ve kayıtlar",
-      "settings": "Ayarlar"
-    },
-    "section": {
-      "files": "Dosyalar",
-      "storage": "Depolama",
-      "people": "Kişiler ve erişim",
-      "maintenance": "Bakım ve kayıtlar",
-      "general": "Genel",
-      "security": "Güvenlik ve veri",
-      "integrations": "Dosya işleme ve entegrasyonlar"
-    },
     "hint": {
       "dashboard": "Sunucunun durumu bir bakışta",
       "files": "Dosya yöneticisini açın",
@@ -200,7 +185,7 @@
       "storages": "filex'in sunduğu depolar",
       "storageSpace": "Kotayı dolduranlar ve açık yüklemeler",
       "connections": "Bağlayın ya da S3, SFTP veya uygulamayla erişin",
-      "sync": "Her deponun değişiklik taramaları",
+      "sync": "Her depo en son ne zaman okundu, ne değişti",
       "replica": "Dosyaları kurala göre ikinci bir yere kopyalayın",
       "usage": "Sağlayıcının bildirdiği kullanım ve maliyeti",
       "users": "Hesaplar ve rolleri",
@@ -210,16 +195,16 @@
       "tenants": "Platformun tüm kiracıları",
       "tenancy": "Tek kurulumda birden çok kiracı",
       "myTenant": "Kiracınızın oturum açma yolları ve alan adları",
-      "authProviders": "Kim, nasıl oturum açabilir",
+      "authProviders": "Kim, nasıl oturum açabilir: SSO, LDAP, parola",
       "loginSecurity": "Hatalı parola sınırları ve kilitlenmeler",
       "encryption": "Uçtan uca şifreleme kuralları ve onaylar",
       "protection": "Çöp kutusu, sürümler, bağlantı süresi, taslaklar, bozuk dosyalar, antivirüs",
       "apiMcp": "Yapay zekâ ajanları için API anahtarları ve MCP",
-      "plugins": "Depolama eklentileri, uygulamalar, varsayılan uygulamalar",
+      "plugins": "Uygulama, depolama eklentisi ve dil paketi kurun",
       "external": "filex'in bağlandığı editörler ve önizleme servisleri",
       "webhooks": "Dosya olaylarını başka sistemlere gönderin",
       "notifications": "Bildirimler ve iletimi",
-      "settings": "Sunucu geneli ayarlar ve e-posta",
+      "settings": "Adres, dil, e-posta ve sunucu geneli öteki ayarlar",
       "branding": "Herkese açık sayfalarda, oturum açma ekranında ve e-postalarda ad ve logo",
       "appearance": "Temalar ve varsayılan görünüm",
       "archives": "Arşiv oluşturma, açma ve sınırlar",
@@ -239,8 +224,35 @@
     "aiAssistant": "AI asistanı",
     "aiSearch": "AI arama",
     "botProtection": "Bot koruması",
-    "templates": "Şablonlar",
-    "doctor": "Sistem tanılama"
+    "templates": "Sayfa ve e-posta şablonları",
+    "doctor": "Sistem tanılama",
+    "openFiles": "Dosyaları aç",
+    "wasCalled": "Eski adı: {name}",
+    "was": {
+      "external": "Dış servisler",
+      "authProviders": "Kimlik sağlayıcılar",
+      "apiMcp": "API / MCP",
+      "sync": "Senkron çalışmaları",
+      "replica": "Replikasyon",
+      "queue": "Kuyruk",
+      "tools": "Araçlar",
+      "adminFiles": "Dosya geçmişi",
+      "protection": "Koruma",
+      "plugins": "Eklentiler",
+      "appearance": "Görünüm",
+      "loginSecurity": "Giriş güvenliği",
+      "templates": "Şablonlar"
+    },
+    "group": {
+      "files": "Dosyalar",
+      "storage": "Depolama",
+      "people": "Kişiler",
+      "security": "Güvenlik",
+      "connections": "Uygulamalar ve bağlantılar",
+      "look": "Görünüm ve mesajlar",
+      "system": "Sistem",
+      "activity": "Etkinlik ve sağlık"
+    }
   },
   "login": {
     "title": "Oturum aç",
@@ -803,7 +815,7 @@
     },
     "account": {
       "pendingAbout": "Bu hesap bir SSO oturum açışıyla devre dışı olarak açıldı: kimlik sağlayıcısı e-posta adresinin doğrulandığını bildirmedi. Hesabı açmak onu onaylar.",
-      "pendingSignUpAbout": "Bu hesap oturum açma sayfasında oluşturuldu ve bir yöneticinin onayını bekliyor (Ayarlar → Yeni hesaplar). Hesabı açmak onu onaylar.",
+      "pendingSignUpAbout": "Bu hesap oturum açma sayfasında oluşturuldu ve bir yöneticinin onayını bekliyor (Genel → Yeni hesaplar). Hesabı açmak onu onaylar.",
       "unconfirmedAbout": "Bu hesap oturum açma sayfasında oluşturuldu ve adresine gönderilen doğrulama bağlantısı henüz açılmadı. Hesabı açmak, doğrulama olmadan onaylar.",
       "disabledAbout": "Bu hesap devre dışı: oturum açamaz.",
       "approve": "Onayla ve aç",
@@ -884,7 +896,7 @@
       "inviteHint": "filex ilk parolayı oluşturur ve oturum açılacak adresle birlikte e-postayla gönderir. E-posta gönderilemezse parolayı iletmeniz için burada görürsünüz.",
       "groups": "Gruplara ekle",
       "quota": "Depolama kotası",
-      "quotaHint": "Seçilen rol için Ayarlar → Yeni hesaplar'dan doldurulur.",
+      "quotaHint": "Seçilen rol için Genel → Yeni hesaplar'dan doldurulur.",
       "groupNotSet": "Hesap oluşturuldu ama {group} grubuna eklenmedi: {error}",
       "invitedOk": "Davet {email} adresine gönderildi",
       "notEmailed": "{email} hesabı oluşturuldu ama e-posta gönderilemedi. Bu ilk parolayı ona iletin:",
@@ -1207,7 +1219,7 @@
     }
   },
   "external": {
-    "title": "Dış servisler",
+    "title": "Ofis ve önizleme",
     "subtitle": "Opsiyonel editör ve render servisleri - sadece erişilebilirse mount edilir",
     "fields": {
       "url": "Servis URL",
@@ -1292,11 +1304,11 @@
     "noSecret": {
       "title": "ONLYOFFICE için JWT secret tanımlı değil",
       "body": "Secret olmadan filex gerçek bir kaydı sahtesinden ayıramaz: kaydetme adresine ulaşabilen herkes dosyalarınızın üzerine yazabilir. Bu yüzden secret tanımlanana kadar filex ONLYOFFICE ile belge açmaz ve kaydetmez. Doküman sunucusunun {env} değeriyle aynı secret'ı girin.",
-      "action": "“Dış servisler” sayfasında ayarlayın"
+      "action": "“Ofis ve önizleme” sayfasında ayarlayın"
     }
   },
   "authProviders": {
-    "title": "Kimlik sağlayıcılar",
+    "title": "Oturum açma yöntemleri",
     "subtitle": "Bu sunucuda kimin, nasıl oturum açabileceği. Buradaki değişiklikler kaydedildiği anda geçerli olur.",
     "providers": {
       "local": "Yerel (e-posta + parola)",
@@ -1534,7 +1546,7 @@
   },
   "apiMcp": {
     "watchKey": "filex-watch, {id} numaralı depo",
-    "title": "API / MCP",
+    "title": "API anahtarları ve MCP",
     "subtitle": "Yapay zekâ ajanları için API anahtarları ve MCP bağlantısı",
     "newToken": "Yeni API anahtarı",
     "connectTitle": "MCP bağlantısı",
@@ -1859,7 +1871,7 @@
     }
   },
   "sync": {
-    "title": "Senkron çalışmaları",
+    "title": "Depo taramaları",
     "subtitle": "Her depo için ETag-diff bazlı periyodik tarama",
     "fields": {
       "storage": "Depo",
@@ -2020,7 +2032,7 @@
       "desc": "İndeksin dosyalarınızı nasıl aldığı. Ortam değişkenlerinde değil, burada tutulur: FILEX_SEARCH_* değişkenleri yalnızca ilk değerlerini verdi.",
       "savedOk": "Kaydedildi",
       "savedNextStart": "Kaydedildi - bir sonraki açılışta geçerli olur",
-      "elsewhere": "İndeksin neyi okuduğu ve ne kadar bellek kullanabileceği Ayarlar → Genel sayfasında ayarlanır.",
+      "elsewhere": "İndeksin neyi okuduğu ve ne kadar bellek kullanabileceği Sistem → Genel sayfasında ayarlanır.",
       "change": "Arama ayarlarını değiştir →",
       "indexOff": "Bu sunucuda indeks kapalı (FILEX_SEARCH_ENABLED). Bu ayarlar saklanır ve indeks açıldığında uygulanır.",
       "content": {
@@ -2154,7 +2166,7 @@
     "toolMissing": "Bulunamadı",
     "heic": "HEIC fotoğrafları",
     "office": "Ofis belgeleri",
-    "officeHint": "Ofis belgelerinin küçük resimlerini bir ofis motoru çizer: Ofis düzenleyici uygulaması (Uygulamalar) ya da ONLYOFFICE (Ayarlar → Dış servisler). Biri çalışana kadar tür simgeleriyle görünürler.",
+    "officeHint": "Ofis belgelerinin küçük resimlerini bir ofis motoru çizer: Ofis düzenleyici uygulaması (Uygulamalar) ya da ONLYOFFICE (Yönetim → Ofis ve önizleme). Biri çalışana kadar tür simgeleriyle görünürler.",
     "heicHint": "ImageMagick kurulu ama HEIC fotoğraflarını çözemiyor: libheif'in HEVC çözücüsü eksik. libheif-plugin-libde265 (Debian, Ubuntu) ya da libheif-libde265 (Alpine) paketini kurun, ardından filex'i yeniden başlatın.",
     "licenseIs": "Lisans: {license}"
   },
@@ -2264,7 +2276,7 @@
     "include": "Koruma süresinin hâlâ tuttuklarını da sil"
   },
   "tools": {
-    "title": "Araçlar",
+    "title": "Bakım araçları",
     "subtitle": "Bilerek başlattığınız bakım işleri. Hiçbiri kimsenin dosyasını değiştirmez.",
     "tabs": {
       "thumbnails": "Küçük resim onarımı"
@@ -2326,7 +2338,7 @@
           "video": "FFmpeg kurulu değil",
           "audio": "FFmpeg kurulu değil",
           "pdf": "Ghostscript de poppler de kurulu değil",
-          "office": "Çalışan bir ofis motoru yok: Ofis düzenleyici uygulamasını kurun (Uygulamalar) ya da ONLYOFFICE bağlayın (Ayarlar → Dış servisler); bir uygulamanın motoru kurulduktan sonra birkaç dakika hazırlanır",
+          "office": "Çalışan bir ofis motoru yok: Ofis düzenleyici uygulamasını kurun (Uygulamalar) ya da ONLYOFFICE bağlayın (Yönetim → Ofis ve önizleme); bir uygulamanın motoru kurulduktan sonra birkaç dakika hazırlanır",
           "heif": "HEIC destekli ImageMagick kurulu değil",
           "heic_codec": "libheif'in HEVC çözücüsü kurulu değil (libheif-plugin-libde265)",
           "other": "Bu tür dosyanın gerektirdiği program kurulu değil"
@@ -2349,9 +2361,9 @@
       "retry": "Yeniden dene",
       "limits": {
         "title": "Küçük resim ayarları",
-        "elsewhere": "Klasör önizlemeleri ile SVG ve Office sınırları Ayarlar → Genel sayfasında ayarlanır.",
+        "elsewhere": "Klasör önizlemeleri ile SVG ve Office sınırları Sistem → Genel sayfasında ayarlanır.",
         "changeLimits": "Sınırları değiştir →",
-        "desc": "Sınırlardan birini aşan SVG'nin küçük resmi çizilmez: simgesiyle görünür ve nedeniyle birlikte Araçlar → Küçük resim onarımı altında listelenir. Atladığı dosyaları çizmek için sınırı yükseltin.",
+        "desc": "Sınırlardan birini aşan SVG'nin küçük resmi çizilmez: simgesiyle görünür ve nedeniyle birlikte Bakım araçları → Küçük resim onarımı altında listelenir. Atladığı dosyaları çizmek için sınırı yükseltin.",
         "size": "En büyük SVG (MB)",
         "size_hint": "{min} ile {max} MB arası. Varsayılan 5.",
         "time": "En uzun çizim süresi (saniye)",
@@ -2361,7 +2373,7 @@
         "saved": "Küçük resim ayarları kaydedildi.",
         "svg_title": "SVG sınırları",
         "office_title": "Ofis belgeleri",
-        "office_desc": "Ofis belgesinin ilk sayfasını ofis motoru çizer: Ofis düzenleyici uygulamasının motoru ya da bağlı bir ONLYOFFICE, Eklentiler → Varsayılan uygulamalar'da hangisi önce çalışıyorsa. filex ona varsayılan olarak her seferinde tek belge gönderir (ONLYOFFICE dönüştürücüsünü düzenleyicileriyle paylaşır). Boyut sınırını aşan belgenin küçük resmi çizilmez ve çok büyük diye işaretlenir.",
+        "office_desc": "Ofis belgesinin ilk sayfasını ofis motoru çizer: Ofis düzenleyici uygulamasının motoru ya da bağlı bir ONLYOFFICE, Uygulamalar ve eklentiler → Varsayılan uygulamalar'da hangisi önce çalışıyorsa. filex ona varsayılan olarak her seferinde tek belge gönderir (ONLYOFFICE dönüştürücüsünü düzenleyicileriyle paylaşır). Boyut sınırını aşan belgenin küçük resmi çizilmez ve çok büyük diye işaretlenir.",
         "office_size": "En büyük ofis belgesi (MB)",
         "office_size_hint": "{min} ile {max} MB arası. Varsayılan 25.",
         "office_slots": "Aynı anda belge",
@@ -2422,7 +2434,7 @@
     "creds": "Demo hesabı: {email} · parola: {password}",
     "sandbox": "Ortak deneme alanı - her gece sıfırlanır; burada depolama, eklenti ve uygulamalar kapalıdır.",
     "adminHint": "Burada yönetim paneli her hesap için salt okunur - gösterdiklerini değiştirmek için kendi filex'inizi çalıştırın.",
-    "alsoIncluded": "Ayrıca: uygulamalar - izin incelemesinden geçerek kurulan WebAssembly eklentileri, e-İmza, Dönüştür, ofis düzenleyici, filextext, draw.io, video oynatıcı ve klasör renkleri ile birlikte · birkaç kişinin aynı metni aynı anda yazması, şifreli klasörde de · izin verdiğiniz bir uygulamayla bir dosyayı birlikte düzenleme ya da şifreli bir klasördeki dosyayı tarayıcınızda çözülmüş olarak açma · dosyaları geldikçe ya da belirli zamanlarda etiketleyen, kopyalayan, taşıyan ya da silen kurallar · dil paketleri ve sağdan sola yerleşim · Görünüm ekranından kurum temaları · oluşturduğunuz bağlantılar, Paylaştıklarım'da · yükleyiciler - ShareX, curl ya da bir betik için, her yüklemeye bir bağlantıyla yanıt veren bir anahtar · düzenlenebilir bir şablon olarak her e-posta ve herkese açık sayfa · kişisel ve takım etiketleri · birçok öğeyi tek kuralla yeniden adlandırma · seçtiğiniz bir modelle anlama göre arama ve etiket önerileri · Nextcloud'dan dosya getirme; bir bulut hizmetinden gelenler için rehberler · sembolik bağlantılı klasörler · klasör başına hatırlanan görünüm ve sıralama · roller, gruplar ve kişiye özel istisnalar, dosya ve klasör bazında erişim ve uygulamaların kendi izinleri · her kiracının kendi realm'iyle (oturum açma adıyla) çok kiracılık; kiracı kendi oturum açma sağlayıcılarını, alan adını ve sertifikasını kendisi yönetir · OIDC SSO, LDAP / Active Directory ve Windows ya da Linux hesabıyla oturum açma · IP izin listesiyle giriş denemesi sınırı · yerinde görüntüleyiciler ve düzenleyiciler, ofis düzenleyici uygulamasında ya da ONLYOFFICE ile Office belgeleri · ofis belgesi, SVG, HEIC, metin ve arşiv küçük resimleri, içine en son gelen dosyalarla çizilen klasörler · Varsayılan uygulamalar: bir dosya türünü hangi uygulamanın açacağı · + Yeni menüsünden belge oluşturma - Markdown, metin, CSV ve kod her yerde; Word, Excel, PowerPoint ve OpenDocument ise ONLYOFFICE bağlıyken ya da ofis düzenleyici uygulaması kuruluyken · tüm seçimi tek akışlı arşiv olarak indirme · çöp kutusu ve sürümleme, hiçbir şeyin kalıcı olarak silinmediği 30 gün ve bir depoyu önceki bir âna döndüren Geçmişe dön · replikasyon · kotalar · denetim kaydı · webhook ve uygulama içi bildirimler · depolama eklentileri · canlı izlenen yerel depolar ve başka bir makinedeki disk için filex-watch · kalıcı işlem kuyruğu · depolama sağlayıcınızın kendi günlük raporundan üretilen kullanım ve maliyet görünümü.",
+    "alsoIncluded": "Ayrıca: uygulamalar - izin incelemesinden geçerek kurulan WebAssembly eklentileri, e-İmza, Dönüştür, ofis düzenleyici, filextext, draw.io, video oynatıcı ve klasör renkleri ile birlikte · birkaç kişinin aynı metni aynı anda yazması, şifreli klasörde de · izin verdiğiniz bir uygulamayla bir dosyayı birlikte düzenleme ya da şifreli bir klasördeki dosyayı tarayıcınızda çözülmüş olarak açma · dosyaları geldikçe ya da belirli zamanlarda etiketleyen, kopyalayan, taşıyan ya da silen kurallar · dil paketleri ve sağdan sola yerleşim · Temalar ekranından kurum temaları · oluşturduğunuz bağlantılar, Paylaştıklarım'da · yükleyiciler - ShareX, curl ya da bir betik için, her yüklemeye bir bağlantıyla yanıt veren bir anahtar · düzenlenebilir bir şablon olarak her e-posta ve herkese açık sayfa · kişisel ve takım etiketleri · birçok öğeyi tek kuralla yeniden adlandırma · seçtiğiniz bir modelle anlama göre arama ve etiket önerileri · Nextcloud'dan dosya getirme; bir bulut hizmetinden gelenler için rehberler · sembolik bağlantılı klasörler · klasör başına hatırlanan görünüm ve sıralama · roller, gruplar ve kişiye özel istisnalar, dosya ve klasör bazında erişim ve uygulamaların kendi izinleri · her kiracının kendi realm'iyle (oturum açma adıyla) çok kiracılık; kiracı kendi oturum açma sağlayıcılarını, alan adını ve sertifikasını kendisi yönetir · OIDC SSO, LDAP / Active Directory ve Windows ya da Linux hesabıyla oturum açma · IP izin listesiyle giriş denemesi sınırı · yerinde görüntüleyiciler ve düzenleyiciler, ofis düzenleyici uygulamasında ya da ONLYOFFICE ile Office belgeleri · ofis belgesi, SVG, HEIC, metin ve arşiv küçük resimleri, içine en son gelen dosyalarla çizilen klasörler · Varsayılan uygulamalar: bir dosya türünü hangi uygulamanın açacağı · + Yeni menüsünden belge oluşturma - Markdown, metin, CSV ve kod her yerde; Word, Excel, PowerPoint ve OpenDocument ise ONLYOFFICE bağlıyken ya da ofis düzenleyici uygulaması kuruluyken · tüm seçimi tek akışlı arşiv olarak indirme · çöp kutusu ve sürümleme, hiçbir şeyin kalıcı olarak silinmediği 30 gün ve bir depoyu önceki bir âna döndüren Geçmişe dön · replikasyon · kotalar · denetim kaydı · webhook ve uygulama içi bildirimler · depolama eklentileri · canlı izlenen yerel depolar ve başka bir makinedeki disk için filex-watch · kalıcı işlem kuyruğu · depolama sağlayıcınızın kendi günlük raporundan üretilen kullanım ve maliyet görünümü.",
     "features": {
       "storageTitle": "6 depolama sürücüsü, iki yönde",
       "storageBody": "Yerel diskleri, S3'ü, SFTP'yi, WebDAV'ı, FTP/FTPS'i ve SMB/NAS paylaşımlarını tek bir ağaçta yan yana bağlayın - sonra aynı ağaca S3, SFTP, FTPS, NFSv3 ya da WebDAV olarak geri erişin.",
@@ -2439,7 +2451,7 @@
     }
   },
   "queue": {
-    "title": "Kuyruk",
+    "title": "Arka plan işleri",
     "filter": {
       "status": "Durum"
     },
@@ -2794,7 +2806,7 @@
     "sizeNeeded": "0'dan büyük bir boyut girin ya da Sınırsız'ı seçin."
   },
   "adminFiles": {
-    "title": "Dosya geçmişi",
+    "title": "Dosya sürümleri",
     "subtitle": "Sürüm geçmişini açmak için bir dosyayı adıyla bulun.",
     "hint": "Sürümlerini görmek, birini geri yüklemek ya da silmek için sonuçlardan bir dosya seçin.",
     "searchLabel": "Dosya adı",
@@ -2964,10 +2976,10 @@
     }
   },
   "protection": {
-    "title": "Koruma",
+    "title": "Veri koruma",
     "subtitle": "Çöp kutusu saklama süresi, sürüm politikası, paylaşım bağlantısı süresi, taslaklar ve antivirüs",
     "unsupported": "Sunucu bu sürümü desteklemiyor - koruma ayarları API'si bulunamadı. Backend güncellemesinden sonra bu sayfa etkinleşir.",
-    "savedOk": "Koruma ayarları kaydedildi",
+    "savedOk": "Veri koruma ayarları kaydedildi",
     "recovery": {
       "title": "Koruma süresi",
       "desc": "Süre dolana kadar silinen ya da değiştirilen hiçbir şey, kim isterse istesin, kalıcı olarak gitmez: ne çöp kutusundan ne de sürümlerden. Platform işletmecisi bir şeyi gerekçe yazarak daha önce silebilir; gerekçe denetim kaydına geçer. Doğrudan depoda silinen ya da adı değişen dosyaların sürümleri de tutulur ve dosyayla birlikte geri gelir.",
@@ -3077,7 +3089,7 @@
     }
   },
   "loginSecurity": {
-    "title": "Giriş güvenliği",
+    "title": "Oturum açma sınırları",
     "subtitle": "Her kapıdaki hatalı parola denemelerini sınırlar - web formu, WebDAV, FTP ve SFTP - ve kimin kilitlendiğini gösterir.",
     "limit": {
       "title": "Giriş denemesi sınırı",
@@ -3430,13 +3442,13 @@
   },
   "plugins": {
     "logsTitle": "{name} günlüğü",
-    "title": "Eklentiler",
+    "title": "Uygulamalar ve eklentiler",
     "subtitle": "filex'in dışında yaşayan depolama sürücüleri. Eklenti, filex'in çalıştırdığı (ya da bağlandığı) bir programdır; çalışmaya başladığı anda sürücüsü, kendi tarif ettiği ayar formuyla birlikte sıradan depo seçicisinde görünür.",
     "add": "Eklenti kur",
     "install": "Kur",
     "restart": "Yeniden başlat",
     "empty": "Kurulu eklenti yok. İkili (binary) eklentiler burada durur:",
-    "whereNext": "Çalışan bir eklentinin sürücüsü Bağlantılar → Depo ekle altında plugin:<sürücü> adıyla listelenir.",
+    "whereNext": "Çalışan bir eklentinin sürücüsü Depolar → Depo ekle altında plugin:<sürücü> adıyla listelenir.",
     "installed": "{name} kuruldu",
     "deleted": "{name} kaldırıldı",
     "deleteConfirm": "“{name}” eklentisi kaldırılsın mı? Dosyaları sunucudan silinir.",
@@ -3707,7 +3719,7 @@
       "fromManifest": "Uygulamanın manifestinden okundu. Dosyaları manifestin sabitlediği SHA-256 ile anılır; onayladığınızda filex onları indirir ve eşleşmeyen hiçbir şeyi kurmaz.",
       "newPermission": "Yeni",
       "enginesMissing": "Bu sunucuda {engines} yok. Uygulama kurulur, ama bunlarla yaptığı işler bu motorlar kurulup filex yeniden başlatılana kadar çalışmaz.",
-      "officeMissing": "Ofis belgelerini bir ofis motoru dönüştürür ve bu sunucuda çalışan yok. Uygulama kurulur; ofis belgeleriyle yaptığı işler, bir yönetici Ofis düzenleyici uygulamasını kurduğunda (Uygulamalar) ya da Dış servisler sayfasından {name} bağladığında çalışır. Yeniden başlatma gerekmez.",
+      "officeMissing": "Ofis belgelerini bir ofis motoru dönüştürür ve bu sunucuda çalışan yok. Uygulama kurulur; ofis belgeleriyle yaptığı işler, bir yönetici Ofis düzenleyici uygulamasını kurduğunda (Uygulamalar) ya da Ofis ve önizleme sayfasından {name} bağladığında çalışır. Yeniden başlatma gerekmez.",
       "ui": "Arayüz (ui.zip) - kendi arayüzü olan bir uygulama için",
       "engine": "Ofis motoru (engine.zip) - Ofis düzenleyici gibi motor getiren bir uygulama için (engines.office)",
       "uiGroup": {
@@ -3752,8 +3764,8 @@
       },
       "fileTypes": {
         "title": "Dosya türleri",
-        "desc": "Bu uygulamanın açtığı ya da küçük resmini çizdiği her türde nereye gireceği. Değiştirmediğiniz türler varsayılan sırada kalır; sonradan Eklentiler → Varsayılan uygulamalar'dan değiştirebilirsiniz.",
-        "descUpgrade": "Yalnız bu sürümün eklediği türler: önceki sürümün ele aldığı türlerin sırası olduğu gibi kalır. Hiçbir şeyi değiştirmezseniz varsayılan sıra kullanılır; bunu sonra Eklentiler → Varsayılan uygulamalar'dan değiştirebilirsiniz.",
+        "desc": "Bu uygulamanın açtığı ya da küçük resmini çizdiği her türde nereye gireceği. Değiştirmediğiniz türler varsayılan sırada kalır; sonradan Uygulamalar ve eklentiler → Varsayılan uygulamalar'dan değiştirebilirsiniz.",
+        "descUpgrade": "Yalnız bu sürümün eklediği türler: önceki sürümün ele aldığı türlerin sırası olduğu gibi kalır. Hiçbir şeyi değiştirmezseniz varsayılan sıra kullanılır; bunu sonra Uygulamalar ve eklentiler → Varsayılan uygulamalar'dan değiştirebilirsiniz.",
         "col": {
           "kind": "Tür",
           "capability": "Ne için",
@@ -3861,7 +3873,7 @@
         "hint": "Varsayılan {def}; {min} ile {max} arası. Boş ya da 0 varsayılandır.",
         "outOfRange": "{min} ile {max} arasında bir tam sayı (0 varsayılandır).",
         "saved": "Küçük resim sınırları kaydedildi.",
-        "order": "Hangi türde önce bunun sorulacağı Eklentiler → Varsayılan uygulamalar'da belirlenir."
+        "order": "Hangi türde önce bunun sorulacağı Uygulamalar ve eklentiler → Varsayılan uygulamalar'da belirlenir."
       },
       "tenants": {
         "title": "Kiracılar",
@@ -4105,10 +4117,10 @@
     "engine": {
       "title": "Ofis motoru",
       "desc": "Uygulamaların istediği ofis dönüşümlerini (Convert, file_convert) ve ofis belgelerinin küçük resimlerini, bir uygulamanın getirdiği ve bu sunucuda çalışan ofis motoru ya da bir ONLYOFFICE Document Server yapar. İşi bu listede çalışan ilk motor üstlenir.",
-      "none": "Burada ofis belgelerini dönüştüren bir şey yok: Uygulamalar'dan Ofis düzenleyici uygulamasını kurun ya da Dış servisler'den bir ONLYOFFICE Document Server bağlayın.",
+      "none": "Burada ofis belgelerini dönüştüren bir şey yok: Uygulamalar'dan Ofis düzenleyici uygulamasını kurun ya da Ofis ve önizleme sayfasından bir ONLYOFFICE Document Server bağlayın.",
       "documentServer": "ONLYOFFICE Document Server",
       "kindApp": "Bu uygulamanın getirdiği ofis motoru",
-      "kindServer": "Dış servisler'den bağlı",
+      "kindServer": "Ofis ve önizleme sayfasından bağlı",
       "switchedOff": "Kapalı",
       "first": "İlk çalışan",
       "firstHint": "İlki çalışmıyorsa (örneğin bir uygulamanın motoru hâlâ hazırlanıyorsa) işi sıradaki üstlenir.",
@@ -4361,7 +4373,7 @@
     "adminBadge": "Yönetici"
   },
   "appearance": {
-    "title": "Görünüm",
+    "title": "Temalar",
     "subtitle": "Kendi renklerinizle bir tema oluşturun, herkes için varsayılan yapın ve gerçekten gerekiyorsa kendi CSS’inizi yapıştırın.",
     "saved": "Kurulum temaları",
     "noThemes": "Henüz tema yok. Aşağıda bir tane oluşturun; hazır paletlerin yanında herkese görünür.",
@@ -5177,7 +5189,7 @@
     "on": "Açık",
     "off": "Kapalı",
     "tenantsLabel": "Platformun kendi kiracısı dışındaki kiracılar",
-    "whatOn": "Açınca Kişiler ve erişim altına Kiracılar sayfası, oturum açma sayfasına Realm alanı, Kimlik sağlayıcılar ve Şifreleme sayfalarına kiracı ayarları eklenir. Çok kiracılı moddaki ilk açılış, bu kurulumun şifreleme politikasını platformun kendi kiracısına taşır.",
+    "whatOn": "Açınca Kişiler altına Kiracılar sayfası, oturum açma sayfasına Realm alanı, Oturum açma yöntemleri ve Şifreleme sayfalarına kiracı ayarları eklenir. Çok kiracılı moddaki ilk açılış, bu kurulumun şifreleme politikasını platformun kendi kiracısına taşır.",
     "whatOff": "Kapatınca kiracılarla ilgili her şey gizlenir. Var olan kiracılar korunur ve bakım moduna geçer: mod yeniden açılana kadar yalnızca platformun kendi kiracısı oturum açabilir.",
     "openTenants": "Kiracıları yönet",
     "lockedEnv": "{variable} ortam değişkeniyle ayarlanmış: orada değiştirip filex'i yeniden başlatın. Bu anahtar yalnızca durumu gösterir.",
@@ -5414,7 +5426,7 @@
     "enabledHint": "Varsayılan olarak kapalıdır. Açıkken kişilerin sordukları ve asistanın onlar için okuduğu dosyalar aşağıdaki sağlayıcıya gönderilir; okunan her dosya denetim kaydında yer alır. Şifreli klasörler ve kasa hiçbir zaman gönderilmez.",
     "hideButton": "Düğmeyi gizle",
     "hideButtonHint": "Gezginde kimse asistanın düğmesini görmez ve kimse kullanamaz; buradaki ayarlar korunur (aşağıdaki test çalışmaya devam eder).",
-    "whoMay": "Kimin kullanabileceğini her rolün AI asistanı izni belirler. Bir yönetici Roller sayfasından kaldırmadıkça her rol bu izne sahiptir.",
+    "whoMay": "Kimin kullanabileceğini her rolün AI asistanı izni belirler. Bir yönetici kaldırmadıkça her rol bu izne sahiptir.",
     "whoMayLink": "Roller",
     "provider": "Sağlayıcı",
     "providerHelp": {
@@ -5542,7 +5554,7 @@
       "demo_login": "Demo oturumu",
       "demo_loginHint": "Bir demonun tek tıkla oturum açan düğmesi (yalnız demoda).",
       "register": "Kayıt",
-      "registerHint": "Oturum açma sayfasında hesap oluşturan form (yalnız kayıt açıkken, Ayarlar → Yeni hesaplar).",
+      "registerHint": "Oturum açma sayfasında hesap oluşturan form (yalnız kayıt açıkken, Genel → Yeni hesaplar).",
       "share_password": "Bağlantı PIN'i",
       "share_passwordHint": "Korumalı bir paylaşımın, uygulama sayfasının ya da dosya isteğinin sorduğu PIN.",
       "file_request": "Dosya isteği yüklemesi",
@@ -5571,7 +5583,7 @@
     "note": "Bu ayar güvenli değildir ve önerilmez. Ne yaptığınızı biliyorsanız uygulayın."
   },
   "templates": {
-    "title": "Şablonlar",
+    "title": "Sayfa ve e-posta şablonları",
     "subtitle": "filex'in gönderdiği e-postalar ve bir bağlantıyı açan kişilere gösterdiği sayfalar, değiştirebileceğiniz şablonlar olarak.",
     "themeNote": "Renkler, logo ve alt bilgi metni şuradan gelir:",
     "group": {

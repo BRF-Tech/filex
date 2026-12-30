@@ -45,7 +45,7 @@ for spec in "$@"; do
     log "$I_NAME: gateway $missing is NOT in FILEX_TRUSTED_PROXIES \"$P_LIST\" - add it in $I_COMPOSE (and in the repository copy of that file)"
     bad=1
   else
-    log "$I_NAME: gateway $missing is NOT in $P_SOURCE \"$P_LIST\" - FILEX_TRUSTED_PROXIES only seeds that list: add the gateway on Admin > Settings > Sign-in security, or add it in $I_COMPOSE and run: docker compose exec $I_SVC filex settings reseed login.trusted_proxies"
+    log "$I_NAME: gateway $missing is NOT in $P_SOURCE \"$P_LIST\" - FILEX_TRUSTED_PROXIES only seeds that list: add the gateway on Admin > Sign-in limits, or add it in $I_COMPOSE and run: docker compose exec $I_SVC filex settings reseed login.trusted_proxies"
     bad=1
   fi
 done

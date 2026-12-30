@@ -57,7 +57,7 @@ services:
       # hop: list its ranges (a list REPLACES the default, so keep auto), or
       # every tenant's visitors share the edge's sign-in counter.
       # ⚠ A SEED since 0.57: the first start writes this list into the setting,
-      # and from then on it is kept on Admin -> Settings -> Sign-in security; a
+      # and from then on it is kept on Admin -> Sign-in limits; a
       # changed value here is not read again (a start says so in its log) until
       # `filex settings reseed login.trusted_proxies` writes it over the saved one.
       # docs/CONFIGURATION.md -> "Trusted proxies".

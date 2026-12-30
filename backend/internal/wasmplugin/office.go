@@ -218,7 +218,7 @@ func officeFailure(in, from, to string, err error) string {
 		case -5:
 			why = "it is password-protected"
 		case -4:
-			why = "the document server could not download it from filex (check the callback address under External services)"
+			why = "the document server could not download it from filex (check the callback address under Office and previews)"
 		case -8:
 			why = "the document server refused filex's token (the JWT secrets differ)"
 		case -9:

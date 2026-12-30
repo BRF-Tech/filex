@@ -12,8 +12,8 @@ It is **off** until an administrator turns it on.
 
 ## Set it up
 
-1. **Admin → Settings → AI assistant** (under *File processing &
-   integrations*).
+1. **Admin → AI assistant** (under *Apps and
+   connections*).
 2. Pick the **provider**, give its **address** if it is not the provider's
    own, paste the **API key** if it needs one, and name the **model**.
 3. **Test the connection.** The test lists the models the address offers and
@@ -22,7 +22,7 @@ It is **off** until an administrator turns it on.
 4. **Turn the assistant on** and save. The explorer's toolbar now shows the
    spark button to everybody whose role allows it ([Who may use it](#who-may-use-it)).
 
-![Admin → Settings → AI assistant: the provider, the address, the model, the test's answer and the limits](https://filex.sh/shots/assistant/settings-1440.f576a46f8318.png)
+![Admin → AI assistant: the provider, the address, the model, the test's answer and the limits](https://filex.sh/shots/assistant/settings-1440.042844e38302.png)
 
 The API key is stored encrypted with the installation's `FILEX_SECRET_KEY`
 and is never shown again - the page says only whether one is stored. A server

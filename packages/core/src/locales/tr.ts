@@ -371,7 +371,7 @@ export const tr: Record<string, string> = {
      kişiye ne yapabileceği; `_admin` - düzeltebilecek kişiye - nereden
      düzelteceği söylenir. */
   'viewer.drawio.disabled': 'Diyagramlar burada açılamıyor: bu sunucuda draw.io yok. Başka bir yerde açmak için dosyayı indirin.',
-  'viewer.drawio.disabled_admin': 'Bu sunucuda draw.io kurulu değil. Yönetim panelinde Dış servisler altından kurabilirsiniz.',
+  'viewer.drawio.disabled_admin': 'Bu sunucuda draw.io kurulu değil. Yönetim panelinde Ofis ve önizleme altından kurabilirsiniz.',
   'viewer.drawio.load_failed': 'Bu diyagram okunamadı. Başka bir yerde açmak için indirin.',
   'viewer.drawio.save_failed': 'Diyagram kaydedilemedi. Değişiklikleriniz hâlâ düzenleyicide - yeniden deneyin.',
   'viewer.archive.entries': '{n} dosya',
@@ -499,10 +499,10 @@ export const tr: Record<string, string> = {
   'viewer.office_unconfigured':
     'Ofis belgeleri burada açılamıyor: bu sunucuda ONLYOFFICE belge sunucusu yok. Dosyayı bilgisayarınızda açmak için indirin.',
   'viewer.office_unconfigured_admin':
-    'Bu sunucuda ONLYOFFICE kurulu değil, bu yüzden ofis belgeleri burada açılamıyor. Yönetim panelinde Dış servisler altından kurabilirsiniz.',
+    'Bu sunucuda ONLYOFFICE kurulu değil, bu yüzden ofis belgeleri burada açılamıyor. Yönetim panelinde Ofis ve önizleme altından kurabilirsiniz.',
   'viewer.office_unreachable': 'Belge sunucusu şu anda yanıt vermiyor. Daha sonra yeniden deneyin ya da dosyayı indirin.',
   'viewer.office_unreachable_admin':
-    'ONLYOFFICE belge sunucusu yanıt vermiyor. Yönetim panelinde Dış servisler altından kontrol edin.',
+    'ONLYOFFICE belge sunucusu yanıt vermiyor. Yönetim panelinde Ofis ve önizleme altından kontrol edin.',
   /* Görev #92: düzenleyici başka bir kökendeki (belge sunucusunun kendi
      kökeni ya da arayüz kökeni) bir çerçevede çalışır ve o sayfa hiç yanıt
      vermedi - adres bu filex'e ulaşmıyor. */
@@ -529,8 +529,8 @@ export const tr: Record<string, string> = {
   'viewer.office_fetch_reason.read_failed': 'dosya depodan okunamadı',
   /* Gezginin "Aç" girdisi, belge sunucusu yokken - yalnızca yöneticiye
      gösterilir (diğer herkese girdi hiç sunulmaz; lib/serviceGate). */
-  'ctx.needs_onlyoffice': 'ONLYOFFICE kurulu değil - yönetim panelinde Dış servisler altından kurun.',
-  'ctx.needs_drawio': 'draw.io kurulu değil - yönetim panelinde Dış servisler altından kurun.',
+  'ctx.needs_onlyoffice': 'ONLYOFFICE kurulu değil - yönetim panelinde Ofis ve önizleme altından kurun.',
+  'ctx.needs_drawio': 'draw.io kurulu değil - yönetim panelinde Ofis ve önizleme altından kurun.',
   'viewer.pdf_inline_failed': 'Tarayıcı PDF\'i inline açamadı.',
   'viewer.too_large': 'Dosya çok büyük (>1 MB).',
   'viewer.csv_rows': '{n} satır',
@@ -841,7 +841,7 @@ export const tr: Record<string, string> = {
   'plugin.not_applicable': 'Bu işlem seçime uygulanamaz',
   'plugin.needs_engine': '{name} bu sunucuda kurulu değil - sunucuya kurup filex\'i yeniden başlatın.',
   'plugin.needs_other': '{name} bu sunucuda kullanılamıyor.',
-  'plugin.needs_office': 'Ofis belgeleri için bir ofis motoru gerekiyor ve bu sunucuda çalışan yok - Ofis düzenleyici uygulamasını kurun (Uygulamalar) ya da Dış servisler sayfasından {name} bağlayın.',
+  'plugin.needs_office': 'Ofis belgeleri için bir ofis motoru gerekiyor ve bu sunucuda çalışan yok - Ofis düzenleyici uygulamasını kurun (Uygulamalar) ya da Ofis ve önizleme sayfasından {name} bağlayın.',
   'plugin.confirm.title': 'Onayla',
   'plugin.confirm.cancel': 'Vazgeç',
   'plugin.confirm.run': 'Çalıştır',

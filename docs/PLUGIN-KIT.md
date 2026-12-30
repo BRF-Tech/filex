@@ -384,7 +384,7 @@ holds: [User permissions](#user-permissions-what-an-administrator-hands-out)), `
 
 `share_max_ttl_days` - on `ActionRunInput` and on every view and page call's
 `context` - is the longest life, in days, this installation gives ANY new
-share link (Admin → Protection, `share.max_ttl_days`; 7 unless changed; `0` =
+share link (Admin → Data protection, `share.max_ttl_days`; 7 unless changed; `0` =
 no ceiling; absent for an app without `public_pages`). ⚠ `share_create`
 clamps a link to the lowest of that, the page's own `max_ttl_days` and 365,
 **silently**. A screen that offers a longer life promises something the link
@@ -564,7 +564,7 @@ export.
 cd backend
 go test ./examples/app-pkglist/
 GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o pkglist.wasm ./examples/app-pkglist
-# Admin → Plugins → Apps → Install an app → Upload files: pkglist.wasm + examples/app-pkglist/filex-app.json
+# Admin → Apps and plugins → Apps → Install an app → Upload files: pkglist.wasm + examples/app-pkglist/filex-app.json
 ```
 
 ## A scheduled wake-up
@@ -1043,7 +1043,7 @@ which carries the catalogue, the validator and a step-by-step README.
 A manifest that has `ui_locales` and **none** of `actions`, `views`,
 `public_pages`, `settings`, `permissions` or `wasm` is a language pack
 (`wire.Manifest.IsLanguagePack`). filex installs it from the manifest alone,
-never starts a runtime for it, lists it in **Plugins → Apps** as a *Language
+never starts a runtime for it, lists it in **Apps and plugins → Apps** as a *Language
 pack*, and refuses a module uploaded with it. Anything more - one permission,
 one action - and it is an ordinary app that needs its module.
 
@@ -1221,7 +1221,7 @@ Everything under `server.` is written by the server, not drawn by a screen:
 | `server.mail.app_footer` | the line under every mail an installed app sends | the language the app wrote the mail in (`MailSendIn`) when the server speaks it, else the language its call runs in |
 | `server.notify.*` | every notification - the bell, the browser pop-up, the desktop app's toast, a push to a phone, its email; the server says them all ([NOTIFICATIONS.md](NOTIFICATIONS.md#what-a-notification-says)) | the **reader's**: the language their screen names, else their account's (each reader's own: two people read one notification); a webhook's, the instance's |
 | `server.public.*` | the pages a share or file-request link opens without JavaScript, the PIN gate, the error pages, the sign-in hop | the visitor's browser language (`?lang=` wins) |
-| `server.perm.*` | Plugins → Apps → the install review: what a permission lets an app do | the administrator's |
+| `server.perm.*` | Apps and plugins → Apps → the install review: what a permission lets an app do | the administrator's |
 
 In every case the language is one the server *speaks* - English, Turkish, or
 one an installed pack adds - else the instance default
@@ -1309,7 +1309,7 @@ Every key a pack lacks shows in **English** - never as a raw key. An empty
 value is *untranslated*, not "translate as nothing". A key filex does not have
 (a typo, or a string a newer filex removed) is ignored; a plural form of a key
 filex has (`toast.restored_few`) is not a typo, and counts neither way.
-**Plugins → Apps** shows each language's coverage of the catalogue of the
+**Apps and plugins → Apps** shows each language's coverage of the catalogue of the
 filex that is running - the server's `server.*` keys included -
 *Español - 97% translated · the rest shows in English* - floor-rounded, so
 only a complete language reads 100%. Coverage is measured against the running
@@ -1707,7 +1707,7 @@ and the host taken as a parameter so `plugintest.NewFor` can test it:
 cd backend
 go test ./examples/app-shortlinks/
 GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o shortlinks.wasm ./examples/app-shortlinks
-# Admin → Plugins → Apps → Install an app → Upload files: shortlinks.wasm + examples/app-shortlinks/filex-app.json
+# Admin → Apps and plugins → Apps → Install an app → Upload files: shortlinks.wasm + examples/app-shortlinks/filex-app.json
 ```
 
 ## Testing with plugintest

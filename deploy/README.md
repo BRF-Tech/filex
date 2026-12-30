@@ -20,7 +20,7 @@ required settings. Common to all of them:
 - **`FILEX_PUBLIC_URL`** - the only setting that must match your environment
   (the URL users open; share links, emailed links + SSO redirects are built
   from it). Left at its default, set it after the first sign-in under
-  *Admin → Settings → General → Public address* instead.
+  *Admin → General → Public address* instead.
 - **First run** - with an empty user table filex creates `admin@local` with a
   random password printed **once** in the logs (and saved to
   `/data/.first-run.txt`), unless `FILEX_ADMIN_EMAIL`/`FILEX_ADMIN_PASSWORD`

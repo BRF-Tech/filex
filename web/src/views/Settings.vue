@@ -174,15 +174,15 @@ onMounted(() => settings.fetch());
     <InstanceSettingsCard v-if="!settings.loading" group="general" />
 
     <!-- The thumbnail settings live here and only here (task #258); Admin →
-         Maintenance → Tools → Thumbnail repair links to this card. -->
+         Maintenance → Maintenance tools → Thumbnail repair links to this card. -->
     <ThumbLimitsCard v-if="!settings.loading" id="thumb-limits" />
 
     <!-- The search settings (task #261), placed by the settings hub (#258):
-         Files & storage → Search index links to this card. -->
+         Storage → Search index links to this card. -->
     <SearchSettingsCard v-if="!settings.loading" id="search-settings" />
 
     <!-- Task #400: what an account filex opens by itself starts with, and
-         sign-up on the sign-in page. Admin → Identity providers links here. -->
+         sign-up on the sign-in page. Admin → Sign-in methods links here. -->
     <NewAccountsCard v-if="!settings.loading" />
 
     <!-- SMTP / e-posta. `#smtp`: the New accounts card links here when a

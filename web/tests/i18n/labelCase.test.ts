@@ -79,7 +79,7 @@ const NAMES = new Set([
  *  its title. */
 const NAME_PHRASES = [
   /\bDocument Server\b/g, // "ONLYOFFICE Document Server" (defaultApps.engine.documentServer)
-  /\bExternal services\b/g, // the page, by its title (defaultApps.engine.kindServer)
+  /\bOffice and previews\b/g, // the page, by its title (defaultApps.engine.kindServer)
 ];
 
 function titleCased(value: string, tag: string): string[] | null {

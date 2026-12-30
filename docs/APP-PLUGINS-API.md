@@ -141,7 +141,7 @@ filex."); everybody else gets no `gated` and sees no row. `needs.kind` is
 engine - since 0.57 the Office editor app to install or a document server to
 connect, no restart either way (`{"kind": "office", "id":
 "office", "name": "ONLYOFFICE"}`, "Office documents need ONLYOFFICE, which is
-not connected to this server - connect it under External services."); a
+not connected to this server - connect it under Office and previews."); a
 client shows a generic sentence for a kind it does not know.
 The run check never accepts a gated extension.
 
@@ -2845,7 +2845,7 @@ empty refuses the job. A field that is `show_when`-hidden and unconditionally
 
 ⚠ These rules hold on **every** screen that draws a plugin's fields - the
 surface a plugin opens AND the admin's own settings screen for the installed
-app (Plugins → Apps → the app's **Actions** menu → Details → Settings), which maps the manifest's
+app (Apps and plugins → Apps → the app's **Actions** menu → Details → Settings), which maps the manifest's
 `settings` through the same one mapper. A `multi` setting is stored
 comma-separated, because `GET/PUT …/settings` carries `map[string]string`.
 
@@ -2864,7 +2864,7 @@ comma-separated, because `GET/PUT …/settings` carries `map[string]string`.
 - `home` - a row under "Apps" in the side navigation; opens the view with no
   path (`GET …/views/{p}/{v}`), drawn full-size. That is the explorer's side
   bar for everybody the view is offered to, and - for an administrator - also
-  an **Apps** section in the admin panel's menu (*Files & storage*), one row per
+  an **Apps** heading in the admin panel's menu (*Apps and connections*), one row per
   running app's home view (`/admin/apps/{plugin}/home/{view}`), read from the
   same `views[]` answer; with no such view the section is not drawn at all.
   **v3.1: a page of its own, in the same tab.** The explorer's row opens
@@ -3158,7 +3158,7 @@ a draft until its first save (issue #71), like any other new document.
   server, an app offering `.docx` rows means the dialog does not say "Office
   documents need an office engine" (`capabilities.newdoc_withheld`, #217).
 
-![New document with an office app installed: its .docx, .xlsx and .pptx rows, and no line asking for a document server](https://filex.sh/shots/officeapp/newdoc-office-app-1280.5346ee2d09b2.png)
+![New document with an office app installed: its .docx, .xlsx and .pptx rows, and no line asking for a document server](https://filex.sh/shots/officeapp/newdoc-office-app-1280.d93599ae636c.png)
 
 ### Permissions an interface adds
 
@@ -4272,7 +4272,7 @@ comments and tracked changes; '' (nobody signed in) leaves the app's own word.
 
 `session.locale` is the reader's language, for the app's own words.
 `session.editor_lang` (0.57) is the language the administrator fixed for
-document editors (*Admin → External services → ONLYOFFICE → Editor
+document editors (*Admin → Office and previews → ONLYOFFICE → Editor
 language*, `FILEX_ONLYOFFICE_LANG`; a code such as `de`, `pt-PT`, `zh-TW`):
 an app that draws a document editor draws it in that language, as the
 Document Server does, and keeps its own words in `locale`. Absent while each
@@ -4664,7 +4664,7 @@ case a file is.
 
 Kept in memory: a restart of filex ends every session.
 
-| Setting (Admin → Settings → Plugins) | Variable | Default | Meaning |
+| Setting (Admin → Apps and plugins) | Variable | Default | Meaning |
 |---|---|---|---|
 | `media.max_transcodes` | `FILEX_MEDIA_MAX_TRANSCODES` | 2 | transcode sessions open at once on the server; 0 switches transcoding off |
 | `media.max_transcodes_per_user` | `FILEX_MEDIA_MAX_TRANSCODES_PER_USER` | 1 | of those, one person's |

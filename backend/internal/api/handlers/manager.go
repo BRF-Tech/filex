@@ -662,6 +662,22 @@ const transferHeader = "X-Filex-Transfer"
 // dates a renamed file anew, in whole seconds.
 const contentHeader = "X-Filex-Content"
 
+// versionOnlyHeader asks a read for the three headers that say which version
+// the file is, and none of its bytes: 204 (GitHub #216, `filex mount` asks at
+// every open and save).
+const versionOnlyHeader = "X-Filex-Version-Only"
+
+func sayVersion(h http.Header, drv storage.Driver, src *filebody.Source, stat storage.Object) {
+	if !stat.Mtime.IsZero() {
+		h.Set(uiVersionHeader, expectOf(stat.Size, stat.Mtime))
+	}
+	if src.Staged {
+		h.Set(transferHeader, transferMark(src.UploadID))
+	} else if tag := storage.ContentTag(drv, stat); tag != "" {
+		h.Set(contentHeader, tag)
+	}
+}
+
 // transferMark names an upload to a reader without handing out its id.
 func transferMark(uploadID string) string {
 	sum := sha256.Sum256([]byte(uploadID))
@@ -755,6 +771,15 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 			return
 		}
 	}
+	// GitHub #216: only which version this is. Nothing of the file is read, so
+	// a storage that answers slowly is asked once and not twice. A version
+	// that cannot be named goes the way of every other read.
+	if r.Header.Get(versionOnlyHeader) != "" && !mode.linked && !stat.Mtime.IsZero() {
+		sayVersion(w.Header(), drv, src, stat)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	// A download is a row of the file activity log; a preview is not.
 	if asAttachment {
 		var done func()
@@ -805,14 +830,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 		if mode.linked {
 			return
 		}
-		if !stat.Mtime.IsZero() {
-			w.Header().Set(uiVersionHeader, expectOf(stat.Size, stat.Mtime))
-		}
-		if src.Staged {
-			w.Header().Set(transferHeader, transferMark(src.UploadID))
-		} else if tag := storage.ContentTag(drv, stat); tag != "" {
-			w.Header().Set(contentHeader, tag)
-		}
+		sayVersion(w.Header(), drv, src, stat)
 	}
 
 	// Ranged path — the driver can start a transfer at an offset, so

@@ -356,7 +356,7 @@ describe('Add user: the storage quota (GitHub #152)', () => {
   const quotaBox = (w: VueWrapper) => w.find('input[name="new-user-quota-gb"]');
   const roleSelect = (w: VueWrapper) => w.get('[data-testid="user-create-form"]');
 
-  it('is filled in with what Settings → New accounts gives the role picked, and sent', async () => {
+  it('is filled in with what General → New accounts gives the role picked, and sent', async () => {
     usersApi.create.mockResolvedValue({ id: 9, email: 'new@corp.example' });
     const w = await openAdd();
     expect(usersApi.startingQuota).toHaveBeenLastCalledWith('viewer');

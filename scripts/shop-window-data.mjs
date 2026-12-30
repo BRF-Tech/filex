@@ -438,18 +438,11 @@ export const SCREENSHOTS = [
     depicts: ['packages/core/src/components/FolderMosaic.vue', 'packages/core/src/components/ThumbTile.vue'],
   },
   // ── v0.51.0: the admin menu, who may encrypt, a .csv in ONLYOFFICE
-  //    (e2e/shots/megamenu.mjs, encryption.mjs, csvoffice.mjs) ──
+  //    (e2e/shots/adminmenu.mjs, encryption.mjs, csvoffice.mjs) ──
   {
-    // The People & security panel open over Admin → Users: sections, a line
-    // under every page, the page you are on.
-    name: 'megamenu/people-panel-1440.png',
-    depicts: ['packages/core/src/components/MegaMenu.vue', 'web/src/lib/adminNav.ts', 'web/src/components/TopNav.vue'],
-  },
-  {
-    // The Settings panel (0.57, #258) open over Admin → Settings → General:
-    // General, Security & data, File processing & integrations.
-    name: 'megamenu/settings-panel-1440.png',
-    depicts: ['packages/core/src/components/MegaMenu.vue', 'web/src/lib/adminNav.ts', 'web/src/components/TopNav.vue', 'web/src/views/Settings.vue'],
+    // Admin → Users with the side menu beside it: People open, Users marked.
+    name: 'adminmenu/people-1440.png',
+    depicts: ['packages/core/src/components/SideMenu.vue', 'web/src/lib/adminNav.ts', 'web/src/components/AdminNav.vue', 'web/src/components/AdminLayout.vue'],
   },
   {
     // Admin → Encryption: the policy card and the requests waiting.
@@ -512,7 +505,7 @@ export const SCREENSHOTS = [
     depicts: ['web/src/views/Templates.vue', 'packages/core/src/components/CodeEditor.vue'],
   },
   {
-    // Admin → Maintenance & records → File activity (0.72): the log and its filters.
+    // Admin → File activity (0.72): the log and its filters.
     name: 'fileactivity/file-activity-1440.png',
     depicts: ['web/src/views/FileActivity.vue', 'web/src/api/fileActivity.ts'],
   },

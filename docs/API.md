@@ -1333,7 +1333,7 @@ told who has it, and opens the file for reading. WebDAV clients take the same lo
   computer is switched off.
 - ⚠ A lock **warns**. Uploading, renaming or deleting a locked file through the API is not
   refused; the file's versions keep what was there.
-- `501 file_locks_off`: the server has them switched off (**Admin → Settings → General**;
+- `501 file_locks_off`: the server has them switched off (**Admin → General**;
   `capabilities.file_locks` says so beforehand). `404`: an older server. `503
   file_locks_unavailable`: the locks cannot be read right now. In all three a client opens the
   file without a lock.

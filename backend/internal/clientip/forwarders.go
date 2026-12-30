@@ -68,7 +68,7 @@ var logForwarder = func(peer netip.Addr, header string, muted int) {
 	if muted > 0 {
 		attrs = append(attrs, slog.Int("not_named_before", muted))
 	}
-	slog.Warn("clientip: a peer that is not a trusted proxy sent a forwarded client address; it is ignored and every request from it counts as the peer's own - if it is your reverse proxy, trust it on the Sign-in security page or in FILEX_TRUSTED_PROXIES", attrs...)
+	slog.Warn("clientip: a peer that is not a trusted proxy sent a forwarded client address; it is ignored and every request from it counts as the peer's own - if it is your reverse proxy, trust it on the Sign-in limits page or in FILEX_TRUSTED_PROXIES", attrs...)
 }
 
 // Observe notes a request whose peer sent X-Forwarded-For or X-Real-IP

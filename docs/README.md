@@ -40,7 +40,7 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Features](FEATURES.md) - every feature as its own entry: how it behaves, its
   limits and the guide that documents it
 - [Admin panel](ADMIN-PANEL.md) - the administrator's menu: where every page
-  lives (Files & storage, People, Settings, Maintenance & records), who is offered which
+  lives (eight groups down the side of the page), what each was called before, who is offered which
   page, the keyboard, screen readers and the phone's drawer; and the panel's
   [search](ADMIN-PANEL.md#search) (pages, settings, people, API keys, apps, storages, shares, files,
   the `file:` / `user:` … prefixes, recent searches), the warning under
@@ -57,7 +57,7 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   `npm run releases`)
 - [Updates](UPDATES.md) - how filex checks for, and installs, a new release
 - [Diagnostics](CLI.md#filex-doctor---check-a-local-installation) - `filex doctor` on
-  the server, or **Admin → Maintenance & records → Diagnostics** for a platform
+  the server, or **Admin → Diagnostics** for a platform
   administrator: the staging disk, pending migrations, settings that override the
   configuration, app errors, the update feed and every writable storage, probed with
   a tiny object that is removed again, so a run leaves nothing behind (0.69)
@@ -98,7 +98,7 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   once, catalogue it first, fill in the rest in the background or only on open;
   the deletion-safety invariant, the watch budget, network filesystems (no
   watch, every open from disk) and what search, sizes and usage say meanwhile
-- [Usage & cost](USAGE.md) - reading the provider's own daily report, pricing it
+- [Usage and cost](USAGE.md) - reading the provider's own daily report, pricing it
   with a table you can edit, and the two rows that must never be added together
 - [filex-watch](FILEX-WATCH.md) - when a storage's disk is on another machine (a
   NAS share, an SFTP server): the small agent that runs there and reports the
@@ -268,7 +268,7 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits) - wrong
   passwords counted per account and per address on the web form, WebDAV, FTPS
   and SFTP, the lock that doubles up to 15 minutes, the IP allow-list, the
-  **Sign-in security** page and its API, and
+  **Sign-in limits** page and its API, and
   [`FILEX_TRUSTED_PROXIES`](CONFIGURATION.md#server--networking): the proxies
   whose `X-Forwarded-For` filex believes - by default
   [`auto`](CONFIGURATION.md#trusted-proxies), worked out from where filex runs
@@ -354,7 +354,7 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   the editor's layout in WebAssembly) that draws office thumbnails and runs
   the apps' office conversions; installing and updating it, which release for
   which filex, running without a Document Server, moving from one (the
-  External services row the environment leaves behind), known limits
+  Office and previews row the environment leaves behind), known limits
 
 ## Features
 
@@ -456,7 +456,7 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
   and drawn the same in every listing and, since 0.67, in the folder chooser);
   a text or an archive in a script the server has no font for keeps its
   type icon (0.73.2, `no_glyphs`, [Generators & required tools](thumbnails.md#generators--required-tools));
-  and [Admin → Tools → Thumbnail repair](thumbnails.md#repair-catching-up-existing-files)
+  and [Admin → Maintenance tools → Thumbnail repair](thumbnails.md#repair-catching-up-existing-files)
 - [Search](SEARCH.md) - an embedded full-text index with forgiving filename
   matching (separators, several words in any order, folders, typos), VS
   Code-style subsequence scoring, ranked results, `tag:` filters, an index

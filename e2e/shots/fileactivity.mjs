@@ -1,4 +1,4 @@
-// Admin → Maintenance & records → File activity (0.72, GitHub #191;
+// Admin → File activity (0.72, GitHub #191;
 // docs/ADMIN-PANEL.md → File activity):
 //
 //   node e2e/shots/fileactivity.mjs     (from the repo root; `pnpm shots` runs it)

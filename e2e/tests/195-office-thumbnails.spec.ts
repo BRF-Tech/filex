@@ -234,6 +234,6 @@ test.describe('Office thumbnails through OnlyOffice', () => {
     await loginAs(page);
     await page.goto('/admin/about');
     await expect(page.getByTestId('about-tool-Office')).toHaveText('Not found');
-    await expect(page.getByTestId('about-office-hint')).toContainText('External services');
+    await expect(page.getByTestId('about-office-hint')).toContainText('Office and previews');
   });
 });

@@ -226,7 +226,7 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 </td>
 <td width="50%" valign="top">
 
-![Bir klasörde arama](https://filex.sh/shots/driveshell/driveshell-search-1440.46d7ebc14cf7.png)
+![Bir klasörde arama](https://filex.sh/shots/driveshell/driveshell-search-1440.8ff931d424d8.png)
 
 <sub>Bu klasörde arama; `⌘K` / `Ctrl K` sorguyu palete devreder</sub>
 
@@ -299,7 +299,7 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 <tr>
 <td width="50%" valign="top">
 
-![Tema düzenleyicisi](https://filex.sh/shots/appearance/theme-editor-1440.419f2214b784.png)
+![Tema düzenleyicisi](https://filex.sh/shots/appearance/theme-editor-1440.17a6141efb1e.png)
 
 <sub>Görünüm - kendi renklerinizle bir tema oluşturun, siz yazdıkça önizlenir</sub>
 
@@ -331,14 +331,14 @@ Gezginin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md → The explorer](
 <tr>
 <td width="50%" valign="top">
 
-![Noktalı virgülle ayrılmış bir CSV, ONLYOFFICE'in hesap tablosunda açık](https://filex.sh/shots/csvoffice/csv-view-1440.0c715f301d3f.png)
+![Noktalı virgülle ayrılmış bir CSV, ONLYOFFICE'in hesap tablosunda açık](https://filex.sh/shots/csvoffice/csv-view-1440.83237ba55d3d.png)
 
 <sub>Bir `.csv` dosyası, ONLYOFFICE bağlıysa onun hesap tablosunda açılır - önce görüntülenir, ayırıcı soran iletişim kutusu da çıkmaz: dosyanın kendi ayırıcısı iletilir ([CSV dosyaları](docs/ONLYOFFICE.md#csv-files))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![CSV, ONLYOFFICE'in düzenleyicisinde, kaydedilince nelerin kaldığını söyleyen notla birlikte](https://filex.sh/shots/csvoffice/csv-edit-1440.f21057ebf5e3.png)
+![CSV, ONLYOFFICE'in düzenleyicisinde, kaydedilince nelerin kaldığını söyleyen notla birlikte](https://filex.sh/shots/csvoffice/csv-edit-1440.4efc379a293d.png)
 
 <sub>…ve CSV olarak kaydedilince nelerin kaldığını söyleyen düzenleyicisi; dosya aynı türden bir CSV olarak geri döner, kimsenin değiştirmediği hücreler de metnini korur - `007`, `007` kalır ([kimsenin değiştirmediği hücreler](docs/ONLYOFFICE.md#cells-nobody-changed-keep-their-text))</sub>
 
@@ -398,7 +398,7 @@ Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 </td>
 <td width="50%" valign="top">
 
-![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.5289785272ff.png)
+![API anahtarları](https://filex.sh/shots/sidenav/apikeys-minted-1440.fbc7e5d2cb3d.png)
 
 <sub>API anahtarları - kendinizinkini oluşturun, gezginde ya da gömülü bir gezginde (bir kişinin oturumuyla ya da API anahtarıyla; tek bir ortak *uygulama* API anahtarıyla vekil sunucu üzerinden çalışan gömülü bir gezginde bu öğe yer almaz)</sub>
 
@@ -407,14 +407,14 @@ Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Bağlantı kılavuzu](https://filex.sh/shots/connections-guide.c1e1ebac0b3f.png)
+![Bağlantı kılavuzu](https://filex.sh/shots/connections-guide.d71cdf7bf5a3.png)
 
 <sub>filex'e her şeyden erişmek - S3, SFTP, FTPS, NFS, WebDAV. Her komut *sizin* kurulumunuzdan üretilir</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Eklentiler](https://filex.sh/shots/admin-plugins.5cbcbc39bd8c.png)
+![Eklentiler](https://filex.sh/shots/admin-plugins.af62d02c5c93.png)
 
 <sub>filex'le birlikte gelmeyen bir depo - **Eklentiler → Depolama eklentileri** sayfasında eklenti olarak kurulur, yapılandırma formunu kendisi tanımlar</sub>
 
@@ -423,14 +423,14 @@ Depolama ve protokollerin tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Bir deponun sayfasındaki filex-watch kartı: yalnız bir kez gösterilen anahtar ve ajanı kuran komutlar](https://filex.sh/shots/filexwatch/filex-watch-key-1440.64f0c29c10da.png)
+![Bir deponun sayfasındaki filex-watch kartı: yalnız bir kez gösterilen anahtar ve ajanı kuran komutlar](https://filex.sh/shots/filexwatch/filex-watch-key-1440.7fd8502b6fb0.png)
 
 <sub>filex-watch - bir deponun diskinin sahibi olan makine için bir anahtar, yalnız bir kez gösterilir; ajanı Linux, Docker, Windows ya da macOS'a kuran komutlarla birlikte</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Ajanı duyulmuş filex-watch kartı: sürümü, makinesi, klasörü ve son bildirimi](https://filex.sh/shots/filexwatch/filex-watch-1440.7e366ab5405b.png)
+![Ajanı duyulmuş filex-watch kartı: sürümü, makinesi, klasörü ve son bildirimi](https://filex.sh/shots/filexwatch/filex-watch-1440.f9ca423e395c.png)
 
 <sub>Ajan bildirmeye başlayınca aynı kart: her makinenin ajanının en son ne dediği ve ne zaman</sub>
 
@@ -481,7 +481,7 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Paylaşım iletişim kutusu](https://filex.sh/shots/share-modal.9ef8dfe4f3f5.png)
+![Paylaşım iletişim kutusu](https://filex.sh/shots/share-modal.349e1a30a245.png)
 
 <sub>Paylaşım - PIN, son kullanma tarihi, indirme limiti, tek satırlık `curl`</sub>
 
@@ -513,14 +513,14 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Yönetim → Paylaşımlar, bir satırın İşlemler menüsü açık](https://filex.sh/shots/signing/admin-table-actions-1440.a22ecff8e208.png)
+![Yönetim → Paylaşımlar, bir satırın İşlemler menüsü açık](https://filex.sh/shots/signing/admin-table-actions-1440.cec1aac285aa.png)
 
 <sub>Her yönetim tablosu - satır başına sabitlenmiş tek bir **İşlemler** menüsü, gezgindeki ⋮ ile açılan menünün aynısı</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Yönetim → Şifreleme: onay politikası ve bekleyen üç istek](https://filex.sh/shots/encryption/admin-encryption-1440.05d9aab27f49.png)
+![Yönetim → Şifreleme: onay politikası ve bekleyen üç istek](https://filex.sh/shots/encryption/admin-encryption-1440.a43c1d87cf87.png)
 
 <sub>Kim şifreleyebilir - kapalı, yalnız yöneticiler, rolü izin veren herkes ya da yönetici onayıyla; bekleyen istekler, kimin neden istediğiyle birlikte ([kim şifreleyebilir](docs/E2E-ENCRYPTION.md#who-may-encrypt))</sub>
 
@@ -545,14 +545,14 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 <tr>
 <td width="50%" valign="top">
 
-![Yönetim, Ayarlar, Şablonlar: paylaşım e-postasının kod düzenleyicideki kaynağı ve sunucunun oluşturduğu önizleme](https://filex.sh/shots/templates/templates-editor-dark-1440.2406b310bff8.png)
+![Yönetim, Ayarlar, Şablonlar: paylaşım e-postasının kod düzenleyicideki kaynağı ve sunucunun oluşturduğu önizleme](https://filex.sh/shots/templates/templates-editor-dark-1440.a99401e09de2.png)
 
 <sub>Şablonlar - filex'in gönderdiği her e-posta ve bir bağlantının açtığı her sayfa, canlı önizleme ve deneme e-postasıyla yeniden yazabileceğiniz HTML ve CSS'tir; bir kiracının yöneticisi kendi kiracısınınkileri yeniden yazar, düzenlenmiş bir şablon yalıtım alanında çalışır ve betik taşımaz ([docs/TEMPLATES.md](docs/TEMPLATES.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Yönetim → Dosya etkinliği: oluşturulan bir klasör; oluşturulan, yeniden adlandırılan, bir API anahtarıyla indirilen, WebDAV üzerinden yazılan ve çöp kutusuna taşınan dosyalar](https://filex.sh/shots/fileactivity/file-activity-1440.4f616063df39.png)
+![Yönetim → Dosya etkinliği: oluşturulan bir klasör; oluşturulan, yeniden adlandırılan, bir API anahtarıyla indirilen, WebDAV üzerinden yazılan ve çöp kutusuna taşınan dosyalar](https://filex.sh/shots/fileactivity/file-activity-1440.33abbcf7589c.png)
 
 <sub>Dosya etkinliği - her protokolde oluşturulan, değiştirilen, taşınan, silinen ya da indirilen her dosya ve verilen ya da geri alınan her erişim için bir satır: kim, hangi anahtar ya da bağlantıyla ve nereden; süzülür, CSV olarak dışa aktarılır, bir kiracının yöneticisi de kendi kiracısının satırlarını okur ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md#file-activity))</sub>
 
@@ -594,7 +594,7 @@ Paylaşım ve korumanın tüm özellikleri ayrıntısıyla: [docs/FEATURES.md �
 
 Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
 
-<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png" alt="Yönetim → Roller: yerleşik roller ve iki özel rol" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png" alt="Yönetim → Roller: yerleşik roller ve iki özel rol" width="860"></p>
 
 <details>
 <summary><b>Kişiler ve erişimin ekran görüntüleri</b> - roller, gruplar, giriş güvenliği, kilitli bir hesap, bot koruması, yönetim paneli ve menüsü</summary>
@@ -603,14 +603,14 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Yönetim → Roller: yerleşik roller ve iki özel rol](https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png)
+![Yönetim → Roller: yerleşik roller ve iki özel rol](https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png)
 
 <sub>Roller - Yönetici, Kullanıcı, İzleyici ve kendi rolleriniz: her birinin kimde olduğu, neye izin verdiği, klasöre göre nerede farklılaştığı, sınırları ([docs/PERMISSIONS.md](docs/PERMISSIONS.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Yönetim → Gruplar](https://filex.sh/shots/groups/groups-list-1440.8e0f1942b237.png)
+![Yönetim → Gruplar](https://filex.sh/shots/groups/groups-list-1440.c04ca9df0dbf.png)
 
 <sub>Gruplar - klasör erişimi ve bir rolü olan adlandırılmış kişi kümeleri; üyeler elle eklenir ya da oturum açmanın taşıdığı gruplarla eşitlenir ([docs/GROUPS.md](docs/GROUPS.md))</sub>
 
@@ -626,7 +626,7 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 </td>
 <td width="50%" valign="top">
 
-![Yönetim → Giriş güvenliği](https://filex.sh/shots/loginsecurity/login-security-1440.41a6ca41ee53.png)
+![Yönetim → Giriş güvenliği](https://filex.sh/shots/loginsecurity/login-security-1440.8e9d41e73c2d.png)
 
 <sub>Giriş güvenliği - giriş denemesi sınırı ve hiç sayılmayan izinli adresler; güvenilir vekil sunucular, kilitler ve oturum açma olayları aynı sayfada devam eder ([giriş denemesi sınırları](docs/CONFIGURATION.md#sign-in-attempt-limits))</sub>
 
@@ -635,14 +635,14 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Kilitli bir hesapta oturum açma formu](https://filex.sh/shots/loginsecurity/login-locked-1440.48bebf57190f.png)
+![Kilitli bir hesapta oturum açma formu](https://filex.sh/shots/loginsecurity/login-locked-1440.ad22a15dc9ad.png)
 
 <sub>…ve kilitli bir hesabın oturum açma formunun söylediği; düğmesinde kilidin kalan süresi geri sayar</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Yönetim paneli](https://filex.sh/shots/admin-dashboard.931353a02c7c.png)
+![Yönetim paneli](https://filex.sh/shots/admin-dashboard.6caabe593b68.png)
 
 <sub>Yönetim paneli</sub>
 
@@ -651,7 +651,7 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Yönetim → Bot koruması, karanlık temada](https://filex.sh/shots/botprotection/bot-protection-dark-1440.6c9826826cee.png)
+![Yönetim → Bot koruması, karanlık temada](https://filex.sh/shots/botprotection/bot-protection-dark-1440.5db1e6c22926.png)
 
 <sub>Bot koruması - Cloudflare Turnstile ya da Google reCAPTCHA, anahtarları ve koruduğu formlar; sağlayıcıya ulaşılamazsa tarayıcı onun yerine kısa bir iş ispatı yapar ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
@@ -667,16 +667,16 @@ Kişiler ve erişimle ilgili tüm özellikler ayrıntısıyla: [docs/FEATURES.md
 <tr>
 <td width="50%" valign="top">
 
-![Demo açılış sayfası](https://filex.sh/shots/demo-landing.43f697a7238b.png)
+![Demo açılış sayfası](https://filex.sh/shots/demo-landing.f89a323f6452.png)
 
 <sub>Demo açılış sayfası</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Yönetim menüsünün Ayarlar paneli, Yönetim → Ayarlar → Genel sayfasının üzerinde açık](https://filex.sh/shots/megamenu/settings-panel-1440.e2ff1c07905c.png)
+![Yanında yönetim menüsüyle Yönetim → Kullanıcılar: sekiz grup, Kişiler açık](https://filex.sh/shots/adminmenu/people-1440.57a34d0a1f25.png)
 
-<sub>Yönetim menüsü - bütün sayfalar dört panelde, **Dosyalar ve depolama**, **Kişiler**, **Ayarlar** (Genel, Güvenlik ve veri, Dosya işleme ve entegrasyonlar) ve **Bakım ve kayıtlar**, her sayfanın altında kısa bir satırla; telefonda aynı sayfalar bir çekmecede yer alır ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
+<sub>Yönetim menüsü - bütün sayfalar yan tarafta sekiz grupta, **Dosyalar**, **Depolama**, **Kişiler**, **Güvenlik**, **Uygulamalar ve bağlantılar**, **Görünüm ve mesajlar**, **Sistem** ve **Etkinlik ve sağlık**, başında bir aramayla; telefonda aynı menü bir çekmecede yer alır ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
 </td>
 </tr>
@@ -944,14 +944,14 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Belge kilitli, İmzalar paneli açık](https://filex.sh/shots/signing/sign-status-1440.311048b75a03.png)
+![Belge kilitli, İmzalar paneli açık](https://filex.sh/shots/signing/sign-status-1440.d9730ca390a2.png)
 
 <sub>Belge imzadayken - herkes için dondurulmuş, kimin imzaladığı ayrıntılarında</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Kurulum sihirbazının izin incelemesi](https://filex.sh/shots/apps/apps-install-review-1440.ede02e8b845f.png)
+![Kurulum sihirbazının izin incelemesi](https://filex.sh/shots/apps/apps-install-review-1440.155cab72f272.png)
 
 <sub>Uygulama kurulurken - istediği her izin, sade bir dille, hiçbir şey çalışmadan önce</sub>
 
@@ -960,7 +960,7 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Kurulu bir uygulamanın ayrıntıları](https://filex.sh/shots/apps/apps-detail-1440.a774b7cc60dd.png)
+![Kurulu bir uygulamanın ayrıntıları](https://filex.sh/shots/apps/apps-detail-1440.ed4181329b8f.png)
 
 <sub>Kurulu bir uygulama - nereden geldiği, parmak izi ve sahip olduğu her izin, sade bir dille (ayarları ve işlemleri sayfanın daha aşağısında gelir)</sub>
 
@@ -976,7 +976,7 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Kendi arayüzü olan bir uygulamanın kurulum incelemesi](https://filex.sh/shots/apps/app-interface-review-1440.970f87ce958a.png)
+![Kendi arayüzü olan bir uygulamanın kurulum incelemesi](https://filex.sh/shots/apps/app-interface-review-1440.43aa7939f4f9.png)
 
 <sub>Kendi arayüzünü getiren bir uygulama - inceleme, paketin parmak izini, paketin dışındaki her adresi (canlı olanı bir izindir, sarı renkte) ve bir tarayıcının söz veremeyeceği şeyi gösterir</sub>
 
@@ -1008,14 +1008,14 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Uygulamalar listesi, uygulamaların arasında bir dil paketi](https://filex.sh/shots/langpack/apps-list-1440.f0f81d66c181.png)
+![Uygulamalar listesi, uygulamaların arasında bir dil paketi](https://filex.sh/shots/langpack/apps-list-1440.e18ad699f54e.png)
 
 <sub>Kurulumdaki her uygulama ve aralarında bir **dil paketi** - çalışan hiçbir şeyi olmayan bir manifest; bu filex kurulumunun ne kadarını çevirdiğini söyler, paket gidince dili de gider</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Eklentiler → Varsayılan uygulamalar](https://filex.sh/shots/defaultapps/default-apps-1440.e2d12479bc23.png)
+![Eklentiler → Varsayılan uygulamalar](https://filex.sh/shots/defaultapps/default-apps-1440.5d7786efdb42.png)
 
 <sub>Varsayılan uygulamalar - filex dışında bir şeyin işlediği her dosya türü: onu kimin açtığı ve küçük resmini kimin çizdiği, sizin belirlediğiniz sırayla ([Varsayılan uygulamalar](docs/APP-PLUGINS.md#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail))</sub>
 
@@ -1031,7 +1031,7 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 </td>
 <td width="50%" valign="top">
 
-![Bir mağazanın bağlantısıyla açılan kurulum incelemesi](https://filex.sh/shots/store/store-review-1440.711d77a0ed6c.png)
+![Bir mağazanın bağlantısıyla açılan kurulum incelemesi](https://filex.sh/shots/store/store-review-1440.b66c7b1b239e.png)
 
 <sub>Mağazadan kurmak - aynı inceleme, *… mağazasından* diye işaretli; ücretli uygulamanın lisans anahtarı yalnızca ilk karakterleriyle görünür ([Mağazadan kurmak](docs/APP-PLUGINS.md#installing-from-a-store))</sub>
 
@@ -1040,14 +1040,14 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 <tr>
 <td width="50%" valign="top">
 
-![Bir mağazadan gelen ilk bağlantı: güvenilsin mi?](https://filex.sh/shots/store/store-trust-1440.ab4b9e896eff.png)
+![Bir mağazadan gelen ilk bağlantı: güvenilsin mi?](https://filex.sh/shots/store/store-trust-1440.abafa28aa1a9.png)
 
 <sub>Bir mağazadan gelen ilk bağlantı - adresi ve anahtarlarının parmak izleri, güvenmeden önce karşılaştırmanız için ([Güvenilen mağazalar](docs/APP-PLUGINS.md#trusted-stores))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Bekletilen ücretli bir uygulama, bir yönetim sayfasındaki şerit](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
+![Bekletilen ücretli bir uygulama, bir yönetim sayfasındaki şerit](https://filex.sh/shots/store/store-license-held-1440.0f83314ff8a9.png)
 
 <sub>Mağazanın iptal ettiği bir lisans - uygulama bekletilir, *Lisanssız* görünür, hiçbir şey kaldırılmaz ve her yönetim sayfasında bir şerit durur ([Ücretli uygulamalar](docs/APP-PLUGINS.md#paid-apps))</sub>
 
@@ -1063,7 +1063,7 @@ her ekranı filex çizer, iş ortağının aldığı bağlantı da sıradan bir 
 </td>
 <td width="50%" valign="top">
 
-![Kısa bağlantı al sonrasında paylaşım penceresi: kısa adres önde, tam bağlantı bir kopyalama uzakta](https://filex.sh/shots/shortlinks/share-short-dark-1440.677b087da655.png)
+![Kısa bağlantı al sonrasında paylaşım penceresi: kısa adres önde, tam bağlantı bir kopyalama uzakta](https://filex.sh/shots/shortlinks/share-short-dark-1440.716412516852.png)
 
 <sub>Kısa bağlantılar - bağlantı kısaltıcı rolünü taşıyan bir uygulama paylaşım penceresine, dosya isteklerine, Paylaştıklarım'a ve yükleyicilere **Kısa bağlantı al** düğmesini koyar ([Kısa bağlantılar](docs/APP-PLUGINS.md#short-links))</sub>
 

@@ -126,45 +126,45 @@
     "storages": "Storages",
     "storageSpace": "Storage space",
     "users": "Users",
-    "external": "External services",
-    "authProviders": "Identity providers",
-    "apiMcp": "API / MCP",
+    "external": "Office and previews",
+    "authProviders": "Sign-in methods",
+    "apiMcp": "API keys and MCP",
     "grants": "Folder access",
     "audit": "Audit log",
     "fileActivity": "File activity",
     "rewind": "Rewind",
-    "sync": "Sync runs",
+    "sync": "Storage scans",
     "shares": "Shares",
     "trash": "Trash",
     "search": "Search index",
     "duplicates": "Duplicates",
     "rules": "Rules",
     "tagged": "Tagged files",
-    "replica": "Replica",
-    "queue": "Queue",
-    "tools": "Tools",
+    "replica": "Replication",
+    "queue": "Background jobs",
+    "tools": "Maintenance tools",
     "notifications": "Notifications",
     "webhooks": "Webhooks",
     "about": "About",
-    "adminFiles": "File history",
+    "adminFiles": "File versions",
     "logout": "Sign out",
     "language": "Language",
     "theme": "Theme",
     "themeAuto": "Auto",
     "themeLight": "Light",
     "themeDark": "Dark",
-    "protection": "Protection",
+    "protection": "Data protection",
     "archives": "Archives",
     "branding": "Branding",
     "updates": "Updates",
     "connections": "Connections",
-    "plugins": "Plugins",
-    "usage": "Usage & cost",
+    "plugins": "Apps and plugins",
+    "usage": "Usage and cost",
     "apps": "Apps",
-    "appearance": "Appearance",
+    "appearance": "Themes",
     "roles": "Roles",
     "encryption": "Encryption",
-    "loginSecurity": "Sign-in security",
+    "loginSecurity": "Sign-in limits",
     "groups": "Groups",
     "tenants": "Tenants",
     "tenancy": "Multi-tenant mode",
@@ -172,21 +172,6 @@
     "menu": "Menu",
     "adminMenu": "Admin menu",
     "general": "General",
-    "top": {
-      "files": "Files & storage",
-      "people": "People",
-      "maintenance": "Maintenance & records",
-      "settings": "Settings"
-    },
-    "section": {
-      "files": "Files",
-      "storage": "Storage",
-      "people": "People & access",
-      "maintenance": "Maintenance & records",
-      "general": "General",
-      "security": "Security & data",
-      "integrations": "File processing & integrations"
-    },
     "hint": {
       "dashboard": "The instance at a glance",
       "files": "Open the file manager",
@@ -200,7 +185,7 @@
       "storages": "The storages filex serves",
       "storageSpace": "What fills the quota, and open uploads",
       "connections": "Mount it, or reach it over S3, SFTP or the app",
-      "sync": "Each storage's change scans",
+      "sync": "When each storage was last read, and what changed",
       "replica": "Copy files to a second place by rule",
       "usage": "What your provider reports, priced",
       "users": "Accounts and their roles",
@@ -210,16 +195,16 @@
       "tenants": "Every tenant of the platform",
       "tenancy": "Serve several tenants from this instance",
       "myTenant": "Your tenant's sign-in and domains",
-      "authProviders": "Who can sign in, and how",
+      "authProviders": "Who can sign in, and how: SSO, LDAP, password",
       "loginSecurity": "Wrong-password limits and lockouts",
       "encryption": "End-to-end encryption rules and approvals",
       "protection": "Trash, versions, link life, drafts, damaged files, antivirus",
       "apiMcp": "API keys for AI agents, and MCP",
-      "plugins": "Storage plugins, apps and default apps",
+      "plugins": "Install apps, storage plugins and language packs",
       "external": "Editors and preview services filex connects to",
       "webhooks": "Send file events to other systems",
       "notifications": "Notifications and their delivery",
-      "settings": "Instance-wide settings and email",
+      "settings": "Address, language, email and other instance-wide settings",
       "branding": "Name and logo on public pages, sign-in and emails",
       "appearance": "Themes and the default look",
       "archives": "Archive creation, extraction and limits",
@@ -239,8 +224,35 @@
     "aiAssistant": "AI assistant",
     "aiSearch": "AI search",
     "botProtection": "Bot protection",
-    "templates": "Templates",
-    "doctor": "Diagnostics"
+    "templates": "Page and email templates",
+    "doctor": "Diagnostics",
+    "openFiles": "Open files",
+    "wasCalled": "Was called {name}",
+    "was": {
+      "external": "External services",
+      "authProviders": "Identity providers",
+      "apiMcp": "API / MCP",
+      "sync": "Sync runs",
+      "replica": "Replica",
+      "queue": "Queue",
+      "tools": "Tools",
+      "adminFiles": "File history",
+      "protection": "Protection",
+      "plugins": "Plugins",
+      "appearance": "Appearance",
+      "loginSecurity": "Sign-in security",
+      "templates": "Templates"
+    },
+    "group": {
+      "files": "Files",
+      "storage": "Storage",
+      "people": "People",
+      "security": "Security",
+      "connections": "Apps and connections",
+      "look": "Look and messages",
+      "system": "System",
+      "activity": "Activity and health"
+    }
   },
   "login": {
     "title": "Sign in",
@@ -803,7 +815,7 @@
     },
     "account": {
       "pendingAbout": "This account was opened switched off by an SSO sign-in: the identity provider did not confirm that the email address is verified. Switching it on approves it.",
-      "pendingSignUpAbout": "This account was created on the sign-in page and waits for an administrator's approval (Settings → New accounts). Switching it on approves it.",
+      "pendingSignUpAbout": "This account was created on the sign-in page and waits for an administrator's approval (General → New accounts). Switching it on approves it.",
       "unconfirmedAbout": "This account was created on the sign-in page, and the confirmation link mailed to its address has not been opened yet. Switching it on approves it without the confirmation.",
       "disabledAbout": "This account is switched off: it cannot sign in.",
       "approve": "Approve and switch on",
@@ -884,7 +896,7 @@
       "inviteHint": "filex makes a first password and emails it with the address to sign in at. If no email can be sent, you get the password here to pass on.",
       "groups": "Add to groups",
       "quota": "Storage quota",
-      "quotaHint": "Filled in from Settings → New accounts for the role picked.",
+      "quotaHint": "Filled in from General → New accounts for the role picked.",
       "groupNotSet": "The account was made, but not added to {group}: {error}",
       "invitedOk": "Invitation sent to {email}",
       "notEmailed": "The account {email} was made, but no email could be sent. Pass this first password on to them:",
@@ -1207,7 +1219,7 @@
     }
   },
   "external": {
-    "title": "External services",
+    "title": "Office and previews",
     "subtitle": "Optional editors and renderers - mounted only when reachable",
     "fields": {
       "url": "Service URL",
@@ -1292,11 +1304,11 @@
     "noSecret": {
       "title": "ONLYOFFICE has no JWT secret",
       "body": "Without a secret, filex cannot tell a genuine save from a forged one: anyone who can reach its save address could overwrite your files. That is why filex does not open or save documents with ONLYOFFICE until a secret is set. Enter the same secret as the document server's {env}.",
-      "action": "Set it under “External services”"
+      "action": "Set it under “Office and previews”"
     }
   },
   "authProviders": {
-    "title": "Identity providers",
+    "title": "Sign-in methods",
     "subtitle": "Who can sign in to this instance, and how. Changes here take effect as soon as they are saved.",
     "providers": {
       "local": "Local (email + password)",
@@ -1534,7 +1546,7 @@
   },
   "apiMcp": {
     "watchKey": "filex-watch, storage {id}",
-    "title": "API / MCP",
+    "title": "API keys and MCP",
     "subtitle": "API keys for AI agents, and the MCP connection",
     "newToken": "New API key",
     "connectTitle": "MCP connection",
@@ -1859,7 +1871,7 @@
     }
   },
   "sync": {
-    "title": "Sync runs",
+    "title": "Storage scans",
     "subtitle": "Periodic ETag-diff polls of each storage",
     "fields": {
       "storage": "Storage",
@@ -2020,7 +2032,7 @@
       "desc": "How the index takes in your files. Kept here, not in the environment: the FILEX_SEARCH_* variables only gave these their first value.",
       "savedOk": "Saved",
       "savedNextStart": "Saved - applies at the next start",
-      "elsewhere": "What the index reads and how much memory it may take are set on Settings → General.",
+      "elsewhere": "What the index reads and how much memory it may take are set on System → General.",
       "change": "Change the search settings →",
       "indexOff": "The index is switched off on this server (FILEX_SEARCH_ENABLED). These settings are kept and apply once it is on.",
       "content": {
@@ -2154,7 +2166,7 @@
     "toolMissing": "Not found",
     "heic": "HEIC photos",
     "office": "Office documents",
-    "officeHint": "Office documents get thumbnails from an office engine: the Office editor app (Apps) or ONLYOFFICE (Settings → External services). Until one runs, they show their type icon.",
+    "officeHint": "Office documents get thumbnails from an office engine: the Office editor app (Apps) or ONLYOFFICE (Admin → Office and previews). Until one runs, they show their type icon.",
     "heicHint": "ImageMagick is installed but cannot decode HEIC photos: libheif's HEVC decoder is missing. Install libheif-plugin-libde265 (Debian, Ubuntu) or libheif-libde265 (Alpine), then restart filex.",
     "licenseIs": "License: {license}"
   },
@@ -2264,7 +2276,7 @@
     "include": "Also delete what the protection period still holds"
   },
   "tools": {
-    "title": "Tools",
+    "title": "Maintenance tools",
     "subtitle": "Maintenance you run on purpose. None of it changes anybody's files.",
     "tabs": {
       "thumbnails": "Thumbnail repair"
@@ -2326,7 +2338,7 @@
           "video": "FFmpeg is not installed",
           "audio": "FFmpeg is not installed",
           "pdf": "Neither Ghostscript nor poppler is installed",
-          "office": "No office engine runs: install the Office editor app (Apps) or connect ONLYOFFICE (Settings → External services); an app's engine is prepared for a few minutes after it is installed",
+          "office": "No office engine runs: install the Office editor app (Apps) or connect ONLYOFFICE (Admin → Office and previews); an app's engine is prepared for a few minutes after it is installed",
           "heif": "ImageMagick with HEIC support is not installed",
           "heic_codec": "libheif's HEVC decoder is not installed (libheif-plugin-libde265)",
           "other": "A program this kind of file needs is not installed"
@@ -2349,9 +2361,9 @@
       "retry": "Try again",
       "limits": {
         "title": "Thumbnail settings",
-        "elsewhere": "Folder previews and the SVG and Office limits are set on Settings → General.",
+        "elsewhere": "Folder previews and the SVG and Office limits are set on System → General.",
         "changeLimits": "Change the limits →",
-        "desc": "An SVG over either limit gets no thumbnail: it shows its icon and is listed under Tools → Thumbnail repair with the reason. Raise a limit to draw the files it skipped.",
+        "desc": "An SVG over either limit gets no thumbnail: it shows its icon and is listed under Maintenance tools → Thumbnail repair with the reason. Raise a limit to draw the files it skipped.",
         "size": "Largest SVG (MB)",
         "size_hint": "Between {min} and {max} MB. The default is 5.",
         "time": "Longest drawing time (seconds)",
@@ -2361,7 +2373,7 @@
         "saved": "Thumbnail settings saved.",
         "svg_title": "SVG limits",
         "office_title": "Office documents",
-        "office_desc": "The office engine draws the first page of an office document: the Office editor app's engine or a connected ONLYOFFICE, whichever runs first under Plugins → Default apps. filex sends it one document at a time by default (ONLYOFFICE shares its converter with its editors). A document over the size limit gets no thumbnail and is marked too large.",
+        "office_desc": "The office engine draws the first page of an office document: the Office editor app's engine or a connected ONLYOFFICE, whichever runs first under Apps and plugins → Default apps. filex sends it one document at a time by default (ONLYOFFICE shares its converter with its editors). A document over the size limit gets no thumbnail and is marked too large.",
         "office_size": "Largest office document (MB)",
         "office_size_hint": "Between {min} and {max} MB. The default is 25.",
         "office_slots": "Documents at once",
@@ -2422,7 +2434,7 @@
     "creds": "Demo account: {email} · password: {password}",
     "sandbox": "Shared sandbox - everything resets nightly; storages, plugins and apps are switched off here.",
     "adminHint": "The admin panel is read-only here for every account - run your own filex to change what it shows.",
-    "alsoIncluded": "Also included: apps - sandboxed WebAssembly add-ons installed through a permission review, with e-Signature, Convert, an office editor, filextext, draw.io, a video player and folder colors shipping alongside · several people writing one text at once, in an encrypted folder too · an app you allow editing a file together, or a file of an encrypted folder, decrypted in your browser · rules that tag, copy, move or delete files as they arrive or on a schedule · language packs, right-to-left layout included · instance themes on the Appearance screen · the links you made, under My shares · uploaders - a key for ShareX, curl or a script that answers each upload with a link · every mail and public page an editable template · personal and team tags · many items renamed with one rule · search by meaning and suggested tags, over a model you choose · files brought over from a Nextcloud, with guides for coming from a cloud service · symlinked folders · a view and sort remembered per folder · roles, groups and per-person exceptions, per-file and per-folder access, and apps' own permissions · multi-tenancy, each tenant with its own sign-in realm and able to run itself - its own sign-in providers, domain and certificate · OIDC SSO, LDAP / Active Directory and sign-in with a Windows or Linux account · sign-in attempt limits with an IP allow-list · in-place viewers and editors, Office in the office editor app or through ONLYOFFICE · thumbnails of office documents, SVG, HEIC, text and archives, and folders drawn with the files that came into them last · Default apps: which app opens a kind of file · creating a document from + New - Markdown, text, CSV and code anywhere, Word, Excel, PowerPoint and OpenDocument wherever ONLYOFFICE is connected or the office editor app is installed · a whole selection downloaded as one streamed archive · trash and versioning, 30 days in which nothing goes for good, and Rewind, which puts a storage back to an earlier moment · replication · quotas · audit log · webhooks and in-app notifications · storage plugins · local storages watched live, and filex-watch for a disk on another machine · a persistent operation queue · a usage and cost view built from your storage provider's own daily report.",
+    "alsoIncluded": "Also included: apps - sandboxed WebAssembly add-ons installed through a permission review, with e-Signature, Convert, an office editor, filextext, draw.io, a video player and folder colors shipping alongside · several people writing one text at once, in an encrypted folder too · an app you allow editing a file together, or a file of an encrypted folder, decrypted in your browser · rules that tag, copy, move or delete files as they arrive or on a schedule · language packs, right-to-left layout included · instance themes on the Themes screen · the links you made, under My shares · uploaders - a key for ShareX, curl or a script that answers each upload with a link · every mail and public page an editable template · personal and team tags · many items renamed with one rule · search by meaning and suggested tags, over a model you choose · files brought over from a Nextcloud, with guides for coming from a cloud service · symlinked folders · a view and sort remembered per folder · roles, groups and per-person exceptions, per-file and per-folder access, and apps' own permissions · multi-tenancy, each tenant with its own sign-in realm and able to run itself - its own sign-in providers, domain and certificate · OIDC SSO, LDAP / Active Directory and sign-in with a Windows or Linux account · sign-in attempt limits with an IP allow-list · in-place viewers and editors, Office in the office editor app or through ONLYOFFICE · thumbnails of office documents, SVG, HEIC, text and archives, and folders drawn with the files that came into them last · Default apps: which app opens a kind of file · creating a document from + New - Markdown, text, CSV and code anywhere, Word, Excel, PowerPoint and OpenDocument wherever ONLYOFFICE is connected or the office editor app is installed · a whole selection downloaded as one streamed archive · trash and versioning, 30 days in which nothing goes for good, and Rewind, which puts a storage back to an earlier moment · replication · quotas · audit log · webhooks and in-app notifications · storage plugins · local storages watched live, and filex-watch for a disk on another machine · a persistent operation queue · a usage and cost view built from your storage provider's own daily report.",
     "features": {
       "storageTitle": "6 storage drivers, both directions",
       "storageBody": "Mount local disks, S3, SFTP, WebDAV, FTP/FTPS and SMB/NAS side by side as one tree - then reach that same tree back as S3, SFTP, FTPS, NFSv3 or WebDAV.",
@@ -2439,7 +2451,7 @@
     }
   },
   "queue": {
-    "title": "Queue",
+    "title": "Background jobs",
     "filter": {
       "status": "Status"
     },
@@ -2794,7 +2806,7 @@
     "sizeNeeded": "Enter a size above 0, or choose Unlimited."
   },
   "adminFiles": {
-    "title": "File history",
+    "title": "File versions",
     "subtitle": "Find a file by name to open its version history.",
     "hint": "Pick a file from the results to see its versions, restore one or remove one.",
     "searchLabel": "File name",
@@ -2964,10 +2976,10 @@
     }
   },
   "protection": {
-    "title": "Protection",
+    "title": "Data protection",
     "subtitle": "Trash retention, version policy, share-link life, drafts and antivirus",
     "unsupported": "The server does not support this version - the protection settings API was not found. This page activates after a backend update.",
-    "savedOk": "Protection settings saved",
+    "savedOk": "Data protection settings saved",
     "recovery": {
       "title": "Protection period",
       "desc": "Until it ends, nothing deleted or replaced goes for good, whoever asks: not from the trash, not a version. The platform operator can delete something earlier with a reason, which goes to the audit log. Versions of files deleted or renamed on the storage itself are kept too, and return with the file.",
@@ -3077,7 +3089,7 @@
     }
   },
   "loginSecurity": {
-    "title": "Sign-in security",
+    "title": "Sign-in limits",
     "subtitle": "Limits wrong password attempts at every door - the web form, WebDAV, FTP and SFTP - and shows who is locked out.",
     "limit": {
       "title": "Sign-in attempt limit",
@@ -3430,13 +3442,13 @@
   },
   "plugins": {
     "logsTitle": "{name} log",
-    "title": "Plugins",
+    "title": "Apps and plugins",
     "subtitle": "Storage drivers that live outside filex. A plugin is a program filex runs (or a service it connects to); once it is running, its driver appears in the ordinary storage picker with the config form the plugin itself describes.",
     "add": "Install a plugin",
     "install": "Install",
     "restart": "Restart",
     "empty": "No plugins installed. Binary plugins live under:",
-    "whereNext": "A running plugin's driver is on Connections → Add a storage, named plugin:<driver>.",
+    "whereNext": "A running plugin's driver is on Storages → Add storage, named plugin:<driver>.",
     "installed": "{name} installed",
     "deleted": "{name} removed",
     "deleteConfirm": "Remove the plugin “{name}”? Its files are deleted from the server.",
@@ -3707,7 +3719,7 @@
       "fromManifest": "Read from the app's manifest. Its files are named by the SHA-256 the manifest pins; when you approve, filex downloads them and installs nothing that does not match.",
       "newPermission": "New",
       "enginesMissing": "This server does not have {engines}. The app installs, but what it does with them will not work until they are installed and filex is restarted.",
-      "officeMissing": "Office documents are converted by an office engine, and none runs on this server. The app installs; what it does with office documents works once an administrator installs the Office editor app (Apps) or connects {name} under External services - no restart needed.",
+      "officeMissing": "Office documents are converted by an office engine, and none runs on this server. The app installs; what it does with office documents works once an administrator installs the Office editor app (Apps) or connects {name} under Office and previews - no restart needed.",
       "ui": "Interface (ui.zip) - for an app with its own interface",
       "engine": "Office engine (engine.zip) - for an app that brings one (engines.office), such as the Office editor",
       "uiGroup": {
@@ -3752,8 +3764,8 @@
       },
       "fileTypes": {
         "title": "File types",
-        "desc": "Where this app goes for each kind it opens or draws thumbnails of. Nothing changed keeps the default order; you can change it later in Plugins → Default apps.",
-        "descUpgrade": "The kinds this version adds, and only those: the order of the kinds the app already handled stays as it is. Nothing changed keeps the default order; you can change it later in Plugins → Default apps.",
+        "desc": "Where this app goes for each kind it opens or draws thumbnails of. Nothing changed keeps the default order; you can change it later in Apps and plugins → Default apps.",
+        "descUpgrade": "The kinds this version adds, and only those: the order of the kinds the app already handled stays as it is. Nothing changed keeps the default order; you can change it later in Apps and plugins → Default apps.",
         "col": {
           "kind": "Kind",
           "capability": "For",
@@ -3861,7 +3873,7 @@
         "hint": "Default {def}; {min} to {max}. Empty or 0 is the default.",
         "outOfRange": "A whole number between {min} and {max} (0 is the default).",
         "saved": "Thumbnail limits saved.",
-        "order": "Which kinds it is asked for first is decided in Plugins → Default apps."
+        "order": "Which kinds it is asked for first is decided in Apps and plugins → Default apps."
       },
       "tenants": {
         "title": "Tenants",
@@ -4105,10 +4117,10 @@
     "engine": {
       "title": "Office engine",
       "desc": "Office conversions apps ask for (Convert, file_convert) and the thumbnails of office documents are made by the office engine an app brings, run on this server, or by an ONLYOFFICE Document Server. The first one on this list that runs takes the work.",
-      "none": "Nothing converts office documents here: install the Office editor app under Apps, or connect an ONLYOFFICE Document Server under External services.",
+      "none": "Nothing converts office documents here: install the Office editor app under Apps, or connect an ONLYOFFICE Document Server under Office and previews.",
       "documentServer": "ONLYOFFICE Document Server",
       "kindApp": "The office engine this app brings",
-      "kindServer": "Connected under External services",
+      "kindServer": "Connected under Office and previews",
       "switchedOff": "Off",
       "first": "Runs first",
       "firstHint": "When the first one is not running (an app's engine still being prepared, say), the next one takes the work.",
@@ -4128,7 +4140,7 @@
     }
   },
   "usage": {
-    "title": "Usage & cost",
+    "title": "Usage and cost",
     "subtitle": "What your storage provider reports you used, priced with the table below.",
     "savedOk": "Saved.",
     "unconfigured": "Nothing is configured yet. Pick a provider and tell filex where its daily report lands - until then there is nothing to read, which is not the same as spending nothing.",
@@ -4361,7 +4373,7 @@
     "adminBadge": "Admin"
   },
   "appearance": {
-    "title": "Appearance",
+    "title": "Themes",
     "subtitle": "Compose a theme in your own colors, set it as the default for everyone, and - if you really need it - paste your own CSS.",
     "saved": "Instance themes",
     "noThemes": "No themes yet. Compose one below and it appears beside the built-in palettes for everyone.",
@@ -5177,7 +5189,7 @@
     "on": "On",
     "off": "Off",
     "tenantsLabel": "Tenants besides the platform's own",
-    "whatOn": "Turning it on adds Tenants under People & access, a Realm field on the sign-in page and the tenant settings of Identity providers and Encryption. The first start in multi-tenant mode carries this instance's encryption policy over to the platform's own tenant.",
+    "whatOn": "Turning it on adds Tenants under People, a Realm field on the sign-in page and the tenant settings of Sign-in methods and Encryption. The first start in multi-tenant mode carries this instance's encryption policy over to the platform's own tenant.",
     "whatOff": "Turning it off hides everything about tenants. The tenants that exist are kept and go into maintenance mode: only the platform's own tenant signs in until the mode is back on.",
     "openTenants": "Manage the tenants",
     "lockedEnv": "Set by the {variable} environment variable: change it there and restart filex. This switch only shows it.",
@@ -5414,7 +5426,7 @@
     "enabledHint": "Off by default. On, what people ask, and the files the assistant reads for them, are sent to the provider below; every file it reads is in the audit log. Encrypted folders and the vault are never sent.",
     "hideButton": "Hide the button",
     "hideButtonHint": "Nobody sees the assistant's button in the explorer and nobody can use it, while what is set here is kept (the test below still works).",
-    "whoMay": "Who may use it is the AI assistant permission of each role. Every role has it until an administrator takes it away on Roles.",
+    "whoMay": "Who may use it is the AI assistant permission of each role. Every role has it until an administrator takes it away.",
     "whoMayLink": "Roles",
     "provider": "Provider",
     "providerHelp": {
@@ -5542,7 +5554,7 @@
       "demo_login": "Demo sign-in",
       "demo_loginHint": "The one-click button of a demo (only on a demo).",
       "register": "Sign-up",
-      "registerHint": "The form that creates an account on the sign-in page (only while sign-up is on, Settings → New accounts).",
+      "registerHint": "The form that creates an account on the sign-in page (only while sign-up is on, General → New accounts).",
       "share_password": "Link PIN",
       "share_passwordHint": "The PIN a protected share, app page or file request asks for.",
       "file_request": "File request upload",
@@ -5571,7 +5583,7 @@
     "note": "This is not safe and not recommended. Apply it only if you know what you are doing."
   },
   "templates": {
-    "title": "Templates",
+    "title": "Page and email templates",
     "subtitle": "The mails filex sends and the pages it shows people who open a link, as templates you can change.",
     "themeNote": "Colors, logo and footer text come from",
     "group": {

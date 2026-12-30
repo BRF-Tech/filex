@@ -41,7 +41,7 @@ const typeWords: Record<'en' | 'tr', Record<string, string>> = {
   tr: tr.queue.type,
 };
 
-describe('queue job types in Admin → Queue', () => {
+describe('queue job types in Admin → Background jobs', () => {
   const backend = backendTypes();
   const listed = viewTypes();
 

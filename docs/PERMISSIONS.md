@@ -256,7 +256,7 @@ with: OIDC's `role_claim` (ID token or access token; dotted paths like
 **Only at creation**: after that the role is the person's, changed on their
 page like anyone else's, and a later sign-in never hands it back or takes it
 away. An account the admin mapping makes an administrator gets no role. It
-wins over the role **Admin → Settings → General → New accounts** gives a new account;
+wins over the role **Admin → General → New accounts** gives a new account;
 that one is for a new account whose groups name no role, and for a sign-up on
 the sign-in page ([RBAC.md → What a new account starts
 with](RBAC.md#what-a-new-account-starts-with)). filex
@@ -410,7 +410,7 @@ the 30, per role and per person; the app's manifest declares them
   `overrides` map is replaced on `PUT`, so a client that writes the 30 must
   send the `app.*` keys it read back with them, or they are cleared.
 
-![A person's page: their role, and their own exception to an app permission beside the answer and where it comes from](https://filex.sh/shots/apppermissions/person-exceptions.6d132fcacdb0.png)
+![A person's page: their role, and their own exception to an app permission beside the answer and where it comes from](https://filex.sh/shots/apppermissions/person-exceptions.bd706114850c.png)
 
 ## Public links follow their creator
 
@@ -673,7 +673,7 @@ answers for all of them alike: `403 {"error":"e2e_not_allowed","reason":"permiss
   held `files.encrypt`, and "may add files, may not encrypt" is a role made on
   purpose.
 
-  ![Admin → Roles pointing out the User role and a custom role that may have lost Encrypt](https://filex.sh/shots/roles/roles-gaps-1280.daec960e7781.png)
+  ![Admin → Roles pointing out the User role and a custom role that may have lost Encrypt](https://filex.sh/shots/roles/roles-gaps-1280.70bf5a679840.png)
 - **A permission a later version stored is kept.** A role or a person's
   exceptions saved by a newer filex may hold a key this version does not know.
   The pages cannot show it, so they cannot have taken it away: every save - a

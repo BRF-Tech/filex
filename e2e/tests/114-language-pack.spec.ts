@@ -27,6 +27,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loginAs } from '../helpers/auth';
 import { dropStorageByName, newAuthedRequest, seedLocalStorage } from '../helpers/seed';
+import { openMenuGroup } from '../helpers/menu';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const STORAGE = `e2e-lang-${Date.now()}`;
@@ -47,18 +48,15 @@ const PACK = packManifest();
 
 /**
  * The admin panel speaks the pack: the top bar's Dashboard link, and the
- * Plugins page in the Settings panel. ⚠ Since 0.51 every page name sits in a
- * mega menu panel that is hidden until it opens, so a bare getByText finds
- * the hidden entry; the panel is opened, after the 120 ms cross-fade between
- * two admin layouts has left one menu (lesson #994).
+ * Apps and plugins page in its group. ⚠ A page name sits in a group that is
+ * hidden until it opens, so a bare getByText finds the hidden entry.
  */
 async function panelSpeaks(page: Page) {
-  await expect(page.getByTestId('mega-menu')).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByTestId('side-menu')).toHaveCount(1, { timeout: 15_000 });
   await expect(page.getByTestId('nav-dashboard')).toContainText(PACK.es['nav.dashboard'], { timeout: 15_000 });
-  await page.getByTestId('nav-top-settings').click();
+  await openMenuGroup(page, 'connections');
   await expect(page.getByTestId('nav-plugins')).toBeVisible();
   await expect(page.getByTestId('nav-plugins')).toContainText(PACK.es['nav.plugins']);
-  await page.keyboard.press('Escape');
 }
 
 /**

@@ -164,7 +164,7 @@ afterEach(() => {
 
 const patches = () => calls.filter((c) => c.method === 'patch');
 
-describe('Sign-in security — settings', () => {
+describe('Sign-in limits — settings', () => {
   it('fills the form from the server and states the bounds it enforces', async () => {
     const w = await mountPage();
     const box = w.get('input[name="login-limit-account_max_fails"]');
@@ -213,7 +213,7 @@ describe('Sign-in security — settings', () => {
   });
 });
 
-describe('Sign-in security — allowed addresses', () => {
+describe('Sign-in limits — allowed addresses', () => {
   it('shows whether the address of this request is on the list', async () => {
     const w = await mountPage();
     expect(w.get('[data-testid="login-your-ip"]').text()).toContain('203.0.113.9');
@@ -244,7 +244,7 @@ describe('Sign-in security — allowed addresses', () => {
   });
 });
 
-describe('Sign-in security — trusted proxies', () => {
+describe('Sign-in limits — trusted proxies', () => {
   const sw = (w: VueWrapper, k: string) => w.get(`#login-proxies-class-${k}`);
   const on = (w: VueWrapper, k: string) => sw(w, k).attributes('aria-checked') === 'true';
   const saveProxies = async (w: VueWrapper) => {
@@ -388,7 +388,7 @@ describe('Sign-in security — trusted proxies', () => {
   });
 });
 
-describe('Sign-in security - what automatic resolved to', () => {
+describe('Sign-in limits - what automatic resolved to', () => {
   const containerAuto = {
     in_use: true, environment: 'container', runtime: 'docker',
     networks: ['172.18.0.0/16'], excluded_gateways: ['172.18.0.1'], excluded_self: ['172.18.0.5'],
@@ -473,7 +473,7 @@ describe('Sign-in security - what automatic resolved to', () => {
   });
 });
 
-describe('Sign-in security - a peer that sends forwarded addresses and is not trusted', () => {
+describe('Sign-in limits - a peer that sends forwarded addresses and is not trusted', () => {
   const fwd = (address: string, over: Body = {}): Body => ({
     address, first_seen: '2026-10-01T08:00:00Z', last_seen: '2026-10-01T09:00:00Z', count: 12, public: false, relay: false, ...over,
   });
@@ -557,7 +557,7 @@ describe('Sign-in security - a peer that sends forwarded addresses and is not tr
   });
 });
 
-describe('Sign-in security — locks', () => {
+describe('Sign-in limits — locks', () => {
   it('draws one row per counter with its status in words', async () => {
     const w = await mountPage();
     const rows = w.findAll('[data-testid="login-locks"] .fe-list__row');
@@ -601,7 +601,7 @@ describe('Sign-in security — locks', () => {
   });
 });
 
-describe('Sign-in security — the trail', () => {
+describe('Sign-in limits — the trail', () => {
   it('says each event, door and reason in words — an unknown wire value says Other', async () => {
     const w = await mountPage();
     const rows = w.findAll('[data-testid="login-attempts"] .fe-list__row');
@@ -670,7 +670,7 @@ describe('Sign-in security — the trail', () => {
 // On a public demo the server writes "hidden on the demo" in place of every
 // address (handlers/demo_redact.go). The page says it in the reader's
 // language, keeps two masked rows two rows, and offers no action on one.
-describe('Sign-in security - a public demo', () => {
+describe('Sign-in limits - a public demo', () => {
   const MASK = 'hidden on the demo';
   beforeEach(() => {
     locks = [
@@ -772,7 +772,7 @@ describe('Sign-in security - a public demo', () => {
   });
 });
 
-describe('Sign-in security — a tenant administrator', () => {
+describe('Sign-in limits — a tenant administrator', () => {
   it('gets the server sentence and no form', async () => {
     refuse = { status: 403, data: { error: 'supertenant_only', message: 'managed by the platform operator' } };
     const w = await mountPage();
@@ -781,11 +781,11 @@ describe('Sign-in security — a tenant administrator', () => {
   });
 });
 
-describe('Sign-in security — Turkish', () => {
+describe('Sign-in limits — Turkish', () => {
   it('speaks Turkish, with the right characters', async () => {
     const w = await mountPage('tr');
     const text = w.text();
-    expect(text).toContain('Giriş güvenliği');
+    expect(text).toContain('Oturum açma sınırları');
     expect(text).toContain('İzinli adresler');
     expect(text).toContain('Güvenilir vekil sunucular');
     expect(text).toContain('Adresimi ekle (203.0.113.9)');

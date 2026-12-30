@@ -4,7 +4,7 @@
  *
  * Three kinds of row are made here, from what the panel already knows:
  *
- *   pages     the mega menu's own entries, AS THIS READER SEES THEM
+ *   pages     the side menu's own entries, AS THIS READER SEES THEM
  *             (composables/useAdminNav): a page the menu leaves out for a
  *             delegated administrator or a tenant is not here either. Each
  *             answers to its label in the interface's language, its English
@@ -184,7 +184,7 @@ export interface AdminSearchContext {
   /** The route an entry's address was made from. */
   routeFor: (href: string) => { name: string; params?: Record<string, string> } | undefined;
   /** A key in the interface's language. */
-  t: (key: string) => string;
+  t: (key: string, named?: Record<string, string>) => string;
   /** The same key in English; '' when the English catalogue has none. */
   en: (key: string) => string;
 }
@@ -219,6 +219,15 @@ function aliasKeyFor(labelKey: string): string {
 }
 
 /**
+ * What a page was called before the menu of 0.76.1 (GitHub #215), in the
+ * interface's language first (`nav.was.*`): a guide, a bookmark's title and a
+ * habit all still say the old name.
+ */
+function formerNames(ctx: AdminSearchContext, labelKey: string, label: string): string[] {
+  return bothLanguages(ctx, labelKey.replace(/^nav\./, 'nav.was.'), label, false);
+}
+
+/**
  * The rows the panel makes by itself: pages, their tabs and single settings,
  * all limited to what the menu offers this reader.
  */
@@ -231,6 +240,7 @@ export function adminSearchItems(ctx: AdminSearchContext): PanelSearchItem[] {
     const def = pages.get(id);
     const to = ctx.routeFor(href) ?? { name: id };
     if (def) shown.add(def.route);
+    const was = def ? formerNames(ctx, def.label, label) : [];
     out.push({
       id: `page:${id}`,
       kind: 'page',
@@ -239,6 +249,7 @@ export function adminSearchItems(ctx: AdminSearchContext): PanelSearchItem[] {
       icon,
       terms: def ? bothLanguages(ctx, def.label, label, false) : [],
       aliases: def ? bothLanguages(ctx, aliasKeyFor(def.label), label, true) : [],
+      ...(was.length ? { formerly: { names: was, text: ctx.t('nav.wasCalled', { name: was[0] }) } } : {}),
       target: { route: to } satisfies AdminSearchTarget,
     });
   };

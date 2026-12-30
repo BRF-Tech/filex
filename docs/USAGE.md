@@ -1,6 +1,6 @@
-# Usage & cost
+# Usage and cost
 
-**Admin → Usage & cost** answers one question: what is this storage costing me,
+**Admin → Usage and cost** answers one question: what is this storage costing me,
 roughly, and where is it going.
 
 filex does not meter your provider's bill. It reads the report the provider
@@ -46,7 +46,7 @@ a wrong secret and is not one. See [STORAGE.md](STORAGE.md#s3--s3-compatible).
 endpoint `https://s3.<region>.backblazeb2.com`, bucket `b2-reports-<accountId>`,
 **read-only**. It holds no files of yours; it is a data source.
 
-**3. Point the page at it.** On *Usage & cost*:
+**3. Point the page at it.** On *Usage and cost*:
 
 | Field | What it is |
 |---|---|

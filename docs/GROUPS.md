@@ -30,7 +30,7 @@ administrator makes a group nobody is in one.
 - [Audit](#audit)
 - [Things to know](#things-to-know)
 
-![Admin → Groups: where each group's members come from, its role and priority, its members, folders and the SSO or LDAP groups it is linked to](https://filex.sh/shots/groups/groups-list-1440.8e0f1942b237.png)
+![Admin → Groups: where each group's members come from, its role and priority, its members, folders and the SSO or LDAP groups it is linked to](https://filex.sh/shots/groups/groups-list-1440.c04ca9df0dbf.png)
 
 ## Folder access
 
@@ -59,7 +59,7 @@ entry. A restore brings it back; until then it can only be revoked
 
 ## The role
 
-![A person's page: the role they hold through a group, and the groups they are in](https://filex.sh/shots/groups/user-groups-1440.57636bb30208.png)
+![A person's page: the role they hold through a group, and the groups they are in](https://filex.sh/shots/groups/user-groups-1440.84870cba5d9e.png)
 
 Every person has **one** role ([PERMISSIONS.md](PERMISSIONS.md#custom-roles)).
 Groups only fill it in for someone who has none of their own:
@@ -91,7 +91,7 @@ page. Until one exists the list offers only **No role** and **Administrator
 (full access)**, and an administrator sees a note under it saying so, with a
 link to Roles. A group directory sync brought in gets its role the same way.
 
-![A group's page before any custom role exists: the Role list holds No role and Administrator, and the note says to create a custom role first, with a link to Roles](https://filex.sh/shots/groups/group-no-roles-1440.f9bf97d4da8e.png)
+![A group's page before any custom role exists: the Role list holds No role and Administrator, and the note says to create a custom role first, with a link to Roles](https://filex.sh/shots/groups/group-no-roles-1440.ba42ee3d3652.png)
 
 Everything else is as if the role were given on the person's page: a
 switched-off role gives nothing, "different in some folders" applies per path,
@@ -162,7 +162,7 @@ keep it, and who may edit it, as tight as the directory's own admin groups.
 
 ## Members and SSO links
 
-![One group's page: its name, role and role priority, its SSO and LDAP groups, and its members with how each one joined](https://filex.sh/shots/groups/group-page-1440.615e15a70c5f.png)
+![One group's page: its name, role and role priority, its SSO and LDAP groups, and its members with how each one joined](https://filex.sh/shots/groups/group-page-1440.7e46704dc635.png)
 
 A membership is either:
 
@@ -180,7 +180,7 @@ with ([LDAP.md](LDAP.md#the-first-sign-in-rule-who-gets-an-account)):
 | Provider | Where the groups come from |
 |---|---|
 | OIDC | the claim named by `role_claim`, in the ID or the access token, dotted paths such as `realm_access.roles` included ([SSO.md](SSO.md)) |
-| LDAP | the entry's `group_attr` (`memberOf` unless set otherwise, on the Identity providers page and from the environment alike): `CN=Editors,OU=Groups,DC=corp` counts as the whole value and as `Editors` |
+| LDAP | the entry's `group_attr` (`memberOf` unless set otherwise, on the Sign-in methods page and from the environment alike): `CN=Editors,OU=Groups,DC=corp` counts as the whole value and as `Editors` |
 | Linux (`pam`) | the login's groups (`id -Gn`) ([OS-LOGIN.md](OS-LOGIN.md#linux-pam)) |
 | Windows | the token's groups, `CORP\Editors` and `Editors` ([OS-LOGIN.md](OS-LOGIN.md#windows)) |
 | Header proxy | the roles header (`header_roles`, every line of it) - recorded whenever the request carries it, `allowed_groups` set or not ([LDAP.md](LDAP.md#groups-from-the-roles-header)) |
@@ -456,7 +456,7 @@ Deleting a role groups hold adds `groups` (how many) to its
   ([PERMISSIONS.md](PERMISSIONS.md#starting-role-for-sso-groups)) sets a new
   account's role once, at its first sign-in. A group linked to the SSO group
   and holding the role follows the provider at every sign-in - use that.
-- **Groups every new account joins.** **Admin → Settings → General → New accounts** can
+- **Groups every new account joins.** **Admin → General → New accounts** can
   name groups that every account filex opens by itself joins - at a
   provider's first sign-in and at a sign-up on the sign-in page, not an account
   made on the Users page or by an invitation. The membership is a hand one, so

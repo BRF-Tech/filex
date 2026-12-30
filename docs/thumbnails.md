@@ -15,7 +15,7 @@ carries a small badge in its inline-end corner naming the kind (`DOCX`, `PDF`,
 `ZIP`, `JAR`), in the colour of the type's icon; right to left it sits in the
 other corner. That is an office document or a PDF's first page, a text or
 Markdown file's first lines, an archive's list, and whatever an app draws for
-its kinds (Admin → Plugins → Default apps); a kind with no type icon of its
+its kinds (Admin → Apps and plugins → Default apps); a kind with no type icon of its
 own wears the neutral grey of the unknown-type icon. Packages (`.jar`,
 `.apk`, `.whl`, `.vsix`, `.nupkg`, `.xpi` and the like) count as archives:
 the archive icon and colour, with their own name in the Type column.
@@ -29,7 +29,7 @@ since 0.50: resvg, compiled to WebAssembly and run in-process). The richer
 kinds (video, audio, PDF, HEIC/AVIF) each shell out to an **external tool**
 that filex **auto-detects on `PATH`** at startup. If the tool is missing, a
 file of that kind is recorded as *skipped* with the tool named, and **Admin →
-Tools → Thumbnail repair** lists it with the reason; install the tool, restart,
+Maintenance tools → Thumbnail repair** lists it with the reason; install the tool, restart,
 and the next listing (or a *Fix* repair) draws it. **Office documents** are
 drawn by ONLYOFFICE's converter, on the server: the office engine the Office
 editor app brings (0.4.0, filex 0.57), or an **OnlyOffice Document Server**
@@ -45,7 +45,7 @@ its corner, and a resting pointer or a tap on the marker says why
 
 A thumbnail follows its file (0.50): a file changed outside filex, or one that
 never had a picture, is drawn again the next time a listing or the storage sync
-sees it, and **Admin → Tools → Thumbnail repair** redraws one file, a folder, a
+sees it, and **Admin → Maintenance tools → Thumbnail repair** redraws one file, a folder, a
 storage or all of them on demand. A folder shows the files that came into it
 last, drawn with the folder in all three views, and what it holds when the
 pointer rests on it; an administrator can turn that off.
@@ -109,7 +109,7 @@ Both are part of the explorer package, so the web app, the desktop app and
 every embed draw the same thing.
 
 **Turning them off.** *Folder previews* is a switch on the thumbnail settings
-card (**Admin → Settings → General**; setting
+card (**Admin → General**; setting
 `thumbs.folder_previews`, on by default, seeded once from
 `FILEX_THUMBS_FOLDER_PREVIEWS`). Off, listings send no folder files, the three
 views keep their classic folder icons (the grid its compact folder cards), and
@@ -200,10 +200,10 @@ the desktop sync engine ignores derived events.
 key includes it, so a new render is a new URL. The one-day browser cache
 stays correct.
 
-### Repair: Admin, Tools, Thumbnail repair
+### Repair: Admin, Maintenance tools, Thumbnail repair
 
 The repair is not a context-menu entry. That menu is for actions on files, and
-this is maintenance. It lives under a new **Tools** menu in administration,
+this is maintenance. It lives on the **Maintenance tools** page of the administration,
 where each tool opens as a tab (Thumbnail repair is the first). Its scope is
 one file, one folder with everything in it, or a whole storage. There are two
 modes:
@@ -387,7 +387,7 @@ an office engine runs - the one an app brings, or a connected Document Server
 ([Office through OnlyOffice](#office-through-onlyoffice)). So every kind of
 file has an ordered list of
 **handlers** that can draw it, and the administrator decides that list
-(**Admin → Plugins → Default apps**, the same screen that decides which app
+(**Admin → Apps and plugins → Default apps**, the same screen that decides which app
 opens a file: [APP-PLUGINS.md → Default apps](APP-PLUGINS.md#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail)).
 The person has no say here: a thumbnail is the same picture for everybody.
 
@@ -942,7 +942,7 @@ Generation is triggered four ways:
    or stale**, a bounded background refresher draws it; the folder's open
    explorers reload when it is ready. A picture that is only out of date keeps
    being served until the new one replaces it.
-3. **Admin → Tools → Thumbnail repair**: see [Repair](#repair-catching-up-existing-files).
+3. **Admin → Maintenance tools → Thumbnail repair**: see [Repair](#repair-catching-up-existing-files).
 4. **`filex thumb backfill`** and `FILEX_THUMB_BACKFILL_ON_BOOT`: the same walk
    the repair tool runs, from the command line.
 
@@ -991,7 +991,7 @@ Cached JPEGs are released two ways, both described in
 | **Video** | `video/*` - mp4, webm, mov, mkv, avi, … | `ffmpeg` - the first frame that is **not black**, searched over the opening 10 s, scaled to 320 wide | `ffmpeg` |
 | **Audio** | `audio/*` - mp3, wav, ogg, flac, m4a, aac, opus | `ffmpeg` - a 320×120 waveform image (`showwavespic`) | `ffmpeg` |
 | **PDF** | `application/pdf` | Ghostscript renders page 1 at 96 dpi (falls back to poppler), then the page is scaled down to thumbnail size | `gs` **or** `pdftoppm` |
-| **Office** | doc, docx, docm, dot, dotx, dotm, odt, ott, rtf, epub, pages; xls, xlsx, xlsm, xlsb, xlt, xltx, xltm, ods, ots, numbers; ppt, pptx, pptm, pps, ppsx, ppsm, pot, potx, potm, odp, otp, key (a Keynote package only, never a key file); odg, vsdx | **ONLYOFFICE** - the office engine the Office editor app brings, or a connected document server: a PNG of the first page, at most 320 px, a spreadsheet laid out as wide as its columns with gridlines ([Office through OnlyOffice](#office-through-onlyoffice)) | **none here**: the Office editor app installed, or OnlyOffice configured (*Settings → External services*) |
+| **Office** | doc, docx, docm, dot, dotx, dotm, odt, ott, rtf, epub, pages; xls, xlsx, xlsm, xlsb, xlt, xltx, xltm, ods, ots, numbers; ppt, pptx, pptm, pps, ppsx, ppsm, pot, potx, potm, odp, otp, key (a Keynote package only, never a key file); odg, vsdx | **ONLYOFFICE** - the office engine the Office editor app brings, or a connected document server: a PNG of the first page, at most 320 px, a spreadsheet laid out as wide as its columns with gridlines ([Office through OnlyOffice](#office-through-onlyoffice)) | **none here**: the Office editor app installed, or OnlyOffice configured (*Admin → Office and previews*) |
 | **SVG** | `image/svg+xml` | Built-in: resvg compiled to WebAssembly, run in-process by wazero, under the [SVG limits](#svg-limits); `rsvg-convert` only when the built-in engine could not draw a file | **none** (`rsvg-convert` optional, as a fallback) |
 | **Text** | txt, md, markdown, text | Built-in Go: the first lines (at most 8 KiB read, 16 lines) on a light page in the embedded Go Mono, a Markdown heading bold without its `#`; a picture the file names is a line of its text, never fetched. Go Mono has Latin, Greek and Cyrillic: Chinese, Japanese and Korean letters are taken from Noto Sans CJK where it is installed (the full image has it); a file whose drawn lines hold a letter neither has (Arabic, Hebrew, Thai, …; without Noto Sans CJK also Korean, Chinese, Japanese) is `skipped` as `no_glyphs` and keeps its type icon (notes below) | **none** (Noto Sans CJK optional) |
 | **Archive** | zip, tar, tar.gz / tgz, tar.bz2 | Built-in Go: the top-level names (a folder bold, with its slash) under a strip with the kind and the number of entries. A ZIP's central directory only; a tar's headers in order, until the list is full. Nothing is unpacked, and every read is bounded (below). A drawn name in a script the server has no font for: `skipped` as `no_glyphs`, like a text file | **none** (Noto Sans CJK optional) |
@@ -1120,7 +1120,7 @@ Notes:
   are not drawn, a letter written as a base and a combining accent (how a Mac
   names files) is drawn composed, and a space the font lacks is a space. A
   thumbnail drawn with boxes by an earlier version stays until its file
-  changes or an administrator rebuilds thumbnails (**Admin → Tools →
+  changes or an administrator rebuilds thumbnails (**Admin → Maintenance tools →
   Thumbnail repair → Rebuild**).
 
 ---
@@ -1130,15 +1130,15 @@ Notes:
 | Setting | Default | Where | Meaning |
 |---|---|---|---|
 | `FILEX_THUMBS_ENABLED` | `true` | env | Master switch. Accepts `1` or `true` (case-insensitive) as **on**; any other value is off. Off, listings and the sync draw nothing in the background. |
-| `thumbs.folder_previews` | `true` | **Admin → Settings → General** (seed: `FILEX_THUMBS_FOLDER_PREVIEWS`) | Folder cards show up to three pictures from inside, and a resting pointer lists what a folder holds. Off: classic folder cards, no list. See [Folder previews](#folder-previews). |
-| `thumbs.svg_max_mb` | `5` | **Admin → Settings → General** (seed: `FILEX_THUMBS_SVG_MAX_MB`) | The largest SVG drawn, in MB (1-64). See [SVG limits](#svg-limits). |
+| `thumbs.folder_previews` | `true` | **Admin → General** (seed: `FILEX_THUMBS_FOLDER_PREVIEWS`) | Folder cards show up to three pictures from inside, and a resting pointer lists what a folder holds. Off: classic folder cards, no list. See [Folder previews](#folder-previews). |
+| `thumbs.svg_max_mb` | `5` | **Admin → General** (seed: `FILEX_THUMBS_SVG_MAX_MB`) | The largest SVG drawn, in MB (1-64). See [SVG limits](#svg-limits). |
 | `thumbs.svg_timeout_seconds` | `10` | same (seed: `FILEX_THUMBS_SVG_TIMEOUT`) | The longest time one SVG may take to draw, in seconds (1-120). |
 | `thumbs.office_max_mb` | `25` | same (seed: `FILEX_THUMBS_OFFICE_MAX_MB`) | The largest office document given to the office engine for a thumbnail, in MB (1-100). Larger ones are marked *Too large*; raising it draws them. See [Office limits](#office-limits). |
 | `thumbs.office_slots` | `1` | same (seed: `FILEX_THUMBS_OFFICE_SLOTS`) | How many office documents one filex process has the office engine draw at once (1-4); with the Office editor app's engine, how many engine processes draw thumbnails. |
 | `FILEX_THUMB_BACKFILL_ON_BOOT` | *(unset)* | env | Set `once` (or `true` / `1`) to run one background backfill on startup. See [Repair](#repair-catching-up-existing-files). |
 | `thumbs.cache_dir` | `<data_dir>/thumbs` | **config.yaml only** | Directory the cached `<id>.jpg` files live in. No env override. |
 | `thumbs.formats` | `[image, video, pdf, office]` | **config.yaml only** | Read by nothing: it still loads, and changes nothing. Which kinds are drawn follows the tools installed ([Generators](#generators--required-tools)) and, for an app's kinds, **Default apps**. |
-| `thumbs.sweep` + `thumbs.sweep_interval_minutes` | on, `360` | **Admin → Settings → General** (seed: `FILEX_THUMBS_SWEEP_INTERVAL`, `0` seeds the switch off; applies at the next start) | How often the cache is reconciled against the node catalogue (and, once per boot, pages cached at full size before 0.41.0 are scaled down). Off disables both. See [Reclaiming the cache](#reclaiming-the-cache). |
+| `thumbs.sweep` + `thumbs.sweep_interval_minutes` | on, `360` | **Admin → General** (seed: `FILEX_THUMBS_SWEEP_INTERVAL`, `0` seeds the switch off; applies at the next start) | How often the cache is reconciled against the node catalogue (and, once per boot, pages cached at full size before 0.41.0 are scaled down). Off disables both. See [Reclaiming the cache](#reclaiming-the-cache). |
 | `FILEX_THUMBS_URL_TTL` | `24h` | env / `thumbs.url_ttl` | How long a stamped `thumb_url` stays valid - see [Serving](#serving). Matches the endpoint's `Cache-Control: private, max-age=86400`. ⚠ `0` means *use the default*, **not** "never expires"; an unbounded stamp would be a permanent bearer capability for that preview. Shortening it never locks out the SPA, the desktop app or an embedded explorer - all three fetch with credentials and are authorized per request. |
 
 There is **no env var or config key for the external tools** - filex probes
@@ -1152,7 +1152,7 @@ OnlyOffice configured - read live, no restart);
 ⚠ The folder switch, the two SVG limits and the two office settings are
 settings, not environment variables: the variables **seed** the setting on the
 first boot where it has no value, and are inert after that. Change them on the
-**Thumbnail settings** card (**Admin → Settings → General**; the repair tab
+**Thumbnail settings** card (**Admin → General**; the repair tab
 links there).
 
 ### SVG limits
@@ -1161,7 +1161,7 @@ An SVG larger than `thumbs.svg_max_mb`, or one that takes longer than
 `thumbs.svg_timeout_seconds` to draw, gets no thumbnail. It is recorded as
 `skipped` with the limit it was over (`svg_too_large:<bytes>` or
 `svg_timeout:<milliseconds>`), keeps its SVG icon in every view, and is listed
-with the reason under **Admin → Tools → Thumbnail repair → Files without a
+with the reason under **Admin → Maintenance tools → Thumbnail repair → Files without a
 thumbnail**. A file over the size limit is skipped before a byte of it is read
 and without the engine ever running; one over the time limit is cut off and
 does not hold up the next file.
@@ -1206,7 +1206,7 @@ row there and then, so the space comes back when the user asks for it.
 ⚠ **Trashing a file does not.** A trashed file is restorable and keeps its
 thumbnail, so it is on screen the instant it comes back.
 
-**The sweeper.** Every *Tidy the thumbnail cache every* interval (**Admin → Settings → General**, 6 hours by default; and once at boot) filex
+**The sweeper.** Every *Tidy the thumbnail cache every* interval (**Admin → General**, 6 hours by default; and once at boot) filex
 walks the cache directory and deletes files whose node no longer exists. This is
 what repairs an install that has been accumulating orphans - from a removed
 storage, a sync tombstone, or simply from a version of filex that never cleaned
@@ -1246,7 +1246,7 @@ works. One line says what it did:
 thumb cache re-fit dir=/data/thumbs scanned=43467 refitted=14706 freed_bytes=1527318528 failed=0 skipped=0
 ```
 
-Switch *Tidy the thumbnail cache* off (**Admin → Settings → General**; `FILEX_THUMBS_SWEEP_INTERVAL=0` seeds it off on a new install) to turn both off; nothing else in filex
+Switch *Tidy the thumbnail cache* off (**Admin → General**; `FILEX_THUMBS_SWEEP_INTERVAL=0` seeds it off on a new install) to turn both off; nothing else in filex
 removes or rewrites a cached thumbnail on a schedule.
 
 ---
@@ -1388,9 +1388,9 @@ content, is drawn when a listing or the storage sync sees it. To catch up a
 whole folder or storage at once (after installing ffmpeg, after raising an
 SVG limit, after restoring the cache from elsewhere), use the repair.
 
-### Admin → Tools → Thumbnail repair
+### Admin → Maintenance tools → Thumbnail repair
 
-![Admin → Tools → Thumbnail repair after a Fix run: the counts and the files without a thumbnail, with the reason](https://filex.sh/shots/thumbnails/thumbnail-repair-1440.86d3de24b091.png)
+![Admin → Maintenance tools → Thumbnail repair after a Fix run: the counts and the files without a thumbnail, with the reason](https://filex.sh/shots/thumbnails/thumbnail-repair-1440.d283a78d36c4.png)
 
 Pick **all storages**, one storage, or a file or folder inside a storage (the
 folder with everything in it), and a mode:
@@ -1408,7 +1408,7 @@ administrator repairs the tenant's own storages only. Every repair is in the
 audit log as `thumbnail.repair`.
 
 Below it, a link to the **Thumbnail settings** (folder previews, SVG and
-Office limits), whose one home is **Admin → Settings → General** - *Change
+Office limits), whose one home is **Admin → General** - *Change
 the limits →* (shown to whoever may open that page) - then **Who drew the thumbnails** (0.50: the thumbnails
 in your reach counted by who drew them - filex itself, each app with its
 version, and those from before 0.50) and **Files without a thumbnail**: the
@@ -1542,7 +1542,7 @@ default; most operators prefer to trigger backfills explicitly.
   when ImageMagick is there and cannot decode HEVC, and `office` when no
   office engine runs: no app brings one, or it is being prepared, and no
   OnlyOffice is configured), *not* `failed` and not a placeholder card. The
-  views show the type tile, and **Admin → Tools → Thumbnail repair → Files
+  views show the type tile, and **Admin → Maintenance tools → Thumbnail repair → Files
   without a thumbnail** lists the file with what it needs ("FFmpeg is not
   installed", "ONLYOFFICE is not configured", "libheif's HEVC decoder is not
   installed (libheif-plugin-libde265)", …). Install the program and restart
@@ -1578,7 +1578,7 @@ sqlite3 <data_dir>/instance.sqlite \
 
 ### Existing files never got thumbnails after I added the tools
 Since 0.50 they are drawn as listings show them. To draw them all at once, run
-**Admin → Tools → Thumbnail repair** (or `filex thumb backfill`). If a whole
+**Admin → Maintenance tools → Thumbnail repair** (or `filex thumb backfill`). If a whole
 storage is empty, run a **sync** first: the repair only walks nodes already in
 the catalogue, and says so for a storage that was never synced.
 
@@ -1586,9 +1586,9 @@ the catalogue, and says so for a storage that was never synced.
 Office documents are drawn by ONLYOFFICE - the office engine the Office editor
 app brings, or a connected Document Server - so look there first:
 
-- **Admin → Plugins → Default apps → Office engine** says which back ends
+- **Admin → Apps and plugins → Default apps → Office engine** says which back ends
   there are and how each stands: none (install the Office editor app, or
-  connect OnlyOffice under *Settings → External services*), *Being prepared*
+  connect OnlyOffice under *Admin → Office and previews*), *Being prepared*
   (the app's engine is compiled once after an install or an update - a few
   minutes; the pictures come as the files are listed once it is *Ready*), or
   *Failed* with the reason (tried again after 30 minutes and at every start).
@@ -1615,7 +1615,7 @@ app brings, or a connected Document Server - so look there first:
   OnlyOffice as they are listed once it is.
 
 ### An archive shows its icon, not its list
-Look it up under **Admin → Tools → Thumbnail repair → Files without a
+Look it up under **Admin → Maintenance tools → Thumbnail repair → Files without a
 thumbnail**. *Encrypted archive*: a ZIP whose entries are encrypted is not
 listed. *Archive too large to list*: past one of the listing limits (8 MB of
 directory, 64 MB of tar stream, 200,000 entries, 5 s; see
@@ -1625,7 +1625,7 @@ ZIP and tar (7z, rar) keep the placeholder card - unless an app draws them
 ([Thumbnails drawn by apps](#thumbnails-drawn-by-apps-one-chain-per-kind)).
 
 ### An app should draw a kind, and the grid shows its icon
-**Admin → Plugins → Default apps** says who draws the kind, in order, and
+**Admin → Apps and plugins → Default apps** says who draws the kind, in order, and
 whether the app is switched off for it; the app must be **running** (Apps
 tab). **Files without a thumbnail** says what each handler answered:
 *every handler of this kind is switched off* (`no_handler`), *the app failed*
@@ -1635,7 +1635,7 @@ again. A kind filex draws itself asks the app only after filex failed, unless
 the app is put first.
 
 ### An SVG has no thumbnail
-Look it up under **Admin → Tools → Thumbnail repair → Files without a
+Look it up under **Admin → Maintenance tools → Thumbnail repair → Files without a
 thumbnail**. *Larger than the SVG size limit* or *Took longer than the SVG time
 limit*: raise the limit (see [SVG limits](#svg-limits)) and the file is drawn
 the next time it is listed, or press **Try again**. *Could not be drawn*: the

@@ -8,7 +8,7 @@
 #   docker compose --profile full up                             # filex + thumbnail tools
 #   docker compose --profile postgres --profile versitygw up     # full self-hosted stack
 #
-# Office documents: install the Office editor app (Admin -> Plugins -> Apps,
+# Office documents: install the Office editor app (Admin -> Apps and plugins -> Apps,
 # or the App store) - it edits Word, Excel and PowerPoint in the browser and
 # needs no container here. An ONLYOFFICE Document Server is optional (profile
 # `onlyoffice`, off unless you ask for it; docs/ONLYOFFICE.md):
@@ -56,7 +56,7 @@ services:
       # Trusted return addresses: the origins outside filex a sign-in may send
       # the browser back to (an SSO start's return_to, an app connected with
       # "Allow"), e.g. https://portal.example.com. Read at the first start only:
-      # after that the Identity providers page keeps the list, and an edit here
+      # after that the Sign-in methods page keeps the list, and an edit here
       # needs `filex settings reseed auth.return_origins` and a restart (docs/SSO.md).
       FILEX_AUTH_RETURN_ORIGINS: ${FILEX_AUTH_RETURN_ORIGINS:-}
 
@@ -154,7 +154,7 @@ services:
   # browser. What still asks for a Document Server today is filex's own work
   # on an office file on the server: office thumbnails and the apps' office
   # engine (docs/ONLYOFFICE.md). Then set FILEX_ONLYOFFICE_URL /
-  # FILEX_ONLYOFFICE_JWT above (or Settings -> External services).
+  # FILEX_ONLYOFFICE_JWT above (or Settings -> Office and previews).
   # The image is pinned to the version filex is tested against; never
   # `latest`, which moves under you (Docs 10.0 changed how a CSV is saved).
   # ONLYOFFICE_IMAGE in .env picks another one on purpose.

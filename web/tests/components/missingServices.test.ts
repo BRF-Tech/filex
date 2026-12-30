@@ -101,7 +101,7 @@ describe('previewing an office document with no ONLYOFFICE', () => {
     await settle();
     const text = w.get('[data-testid="office-fallback"]').text();
     expect(text).toContain(en['viewer.office_unconfigured']);
-    expect(text).not.toContain('External services');
+    expect(text).not.toContain('Office and previews');
   });
 
   it('tells an administrator where to set it up', async () => {
@@ -109,7 +109,7 @@ describe('previewing an office document with no ONLYOFFICE', () => {
     await settle();
     const text = w.get('[data-testid="office-fallback"]').text();
     expect(text).toContain(en['viewer.office_unconfigured_admin']);
-    expect(text).toContain('External services');
+    expect(text).toContain('Office and previews');
   });
 
   it('a server that answers 503 "not configured" is the same sentence — never the raw status', async () => {
@@ -151,7 +151,7 @@ describe('the Edit pencil on a diagram with no draw.io', () => {
     const [p] = pencil(w);
     expect(p).toBeDefined();
     expect(p.attributes('disabled')).toBeDefined();
-    expect(p.attributes('title')).toContain('External services');
+    expect(p.attributes('title')).toContain('Office and previews');
   });
 });
 

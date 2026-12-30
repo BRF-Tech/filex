@@ -228,7 +228,7 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 </td>
 <td width="50%" valign="top">
 
-![Einen Ordner durchsuchen](https://filex.sh/shots/driveshell/driveshell-search-1440.46d7ebc14cf7.png)
+![Einen Ordner durchsuchen](https://filex.sh/shots/driveshell/driveshell-search-1440.8ff931d424d8.png)
 
 <sub>Diesen Ordner durchsuchen; `⌘K` / `Ctrl K` übergibt die Suchanfrage an die Befehlspalette</sub>
 
@@ -301,7 +301,7 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Der Design-Editor](https://filex.sh/shots/appearance/theme-editor-1440.419f2214b784.png)
+![Der Design-Editor](https://filex.sh/shots/appearance/theme-editor-1440.17a6141efb1e.png)
 
 <sub>Darstellung - stellen Sie ein Design in Ihren eigenen Farben zusammen, mit Vorschau, während Sie tippen</sub>
 
@@ -333,14 +333,14 @@ Alle Funktionen des Explorers im Detail: [docs/FEATURES.md → The explorer](doc
 <tr>
 <td width="50%" valign="top">
 
-![Eine CSV-Datei mit Semikolon als Trennzeichen, in der Tabellenkalkulation von ONLYOFFICE geöffnet](https://filex.sh/shots/csvoffice/csv-view-1440.0c715f301d3f.png)
+![Eine CSV-Datei mit Semikolon als Trennzeichen, in der Tabellenkalkulation von ONLYOFFICE geöffnet](https://filex.sh/shots/csvoffice/csv-view-1440.83237ba55d3d.png)
 
 <sub>Eine `.csv`-Datei öffnet sich in der Tabellenkalkulation von ONLYOFFICE, wenn eines angebunden ist - zuerst zum Ansehen und ohne Dialog für das Trennzeichen: Das eigene Trennzeichen der Datei wird mitgegeben ([CSV-Dateien](docs/ONLYOFFICE.md#csv-files))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Die CSV-Datei im Editor von ONLYOFFICE, mit dem Hinweis, was beim Speichern erhalten bleibt](https://filex.sh/shots/csvoffice/csv-edit-1440.f21057ebf5e3.png)
+![Die CSV-Datei im Editor von ONLYOFFICE, mit dem Hinweis, was beim Speichern erhalten bleibt](https://filex.sh/shots/csvoffice/csv-edit-1440.4efc379a293d.png)
 
 <sub>…und ihr Editor, der sagt, was beim Speichern als CSV erhalten bleibt; die Datei geht als dieselbe Art von CSV zurück, und Zellen, die niemand geändert hat, behalten ihren Text - `007` bleibt `007` ([unveränderte Zellen](docs/ONLYOFFICE.md#cells-nobody-changed-keep-their-text))</sub>
 
@@ -405,7 +405,7 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
 </td>
 <td width="50%" valign="top">
 
-![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.5289785272ff.png)
+![API-Schlüssel](https://filex.sh/shots/sidenav/apikeys-minted-1440.fbc7e5d2cb3d.png)
 
 <sub>API-Schlüssel - erstellen Sie Ihre eigenen, im Explorer oder in einer Einbettung (Sitzung oder Schlüssel einer Person; eine Einbettung, die über einen Proxy mit einem gemeinsamen *App*-Schlüssel läuft, bekommt diesen Eintrag nicht)</sub>
 
@@ -414,14 +414,14 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
 <tr>
 <td width="50%" valign="top">
 
-![Verbindungsanleitung](https://filex.sh/shots/connections-guide.c1e1ebac0b3f.png)
+![Verbindungsanleitung](https://filex.sh/shots/connections-guide.d71cdf7bf5a3.png)
 
 <sub>filex von allem aus erreichen - S3, SFTP, FTPS, NFS, WebDAV. Jeder Befehl wird aus *Ihrer* Installation erzeugt</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Plug-ins](https://filex.sh/shots/admin-plugins.5cbcbc39bd8c.png)
+![Plug-ins](https://filex.sh/shots/admin-plugins.af62d02c5c93.png)
 
 <sub>Ein Speicher, den filex nicht mitliefert - unter **Plug-ins → Speicher-Plug-ins** als Plug-in installiert, das sein eigenes Konfigurationsformular beschreibt</sub>
 
@@ -430,14 +430,14 @@ Alle Funktionen zu Speicher und Protokollen im Detail: [docs/FEATURES.md → Sto
 <tr>
 <td width="50%" valign="top">
 
-![Die filex-watch-Karte auf der Seite eines Speichers: ein nur einmal angezeigter Schlüssel und die Befehle, die den Agenten installieren](https://filex.sh/shots/filexwatch/filex-watch-key-1440.64f0c29c10da.png)
+![Die filex-watch-Karte auf der Seite eines Speichers: ein nur einmal angezeigter Schlüssel und die Befehle, die den Agenten installieren](https://filex.sh/shots/filexwatch/filex-watch-key-1440.7fd8502b6fb0.png)
 
 <sub>filex-watch - ein Schlüssel für den Rechner, dem die Festplatte eines Speichers gehört, nur einmal angezeigt, mit den Befehlen, die den Agenten unter Linux, Docker, Windows oder macOS installieren</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Die filex-watch-Karte mit gemeldetem Agenten: Version, Host, Ordner und letzte Meldung](https://filex.sh/shots/filexwatch/filex-watch-1440.7e366ab5405b.png)
+![Die filex-watch-Karte mit gemeldetem Agenten: Version, Host, Ordner und letzte Meldung](https://filex.sh/shots/filexwatch/filex-watch-1440.f9ca423e395c.png)
 
 <sub>Dieselbe Karte, sobald der Agent meldet: was der Agent jedes Rechners zuletzt gesagt hat, und wann</sub>
 
@@ -489,7 +489,7 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Der Dialog „Teilen“](https://filex.sh/shots/share-modal.9ef8dfe4f3f5.png)
+![Der Dialog „Teilen“](https://filex.sh/shots/share-modal.349e1a30a245.png)
 
 <sub>Freigaben - PIN, Ablaufdatum, Download-Limit, `curl`-Einzeiler</sub>
 
@@ -521,14 +521,14 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Freigaben, das Menü „Aktionen“ einer Zeile geöffnet](https://filex.sh/shots/signing/admin-table-actions-1440.a22ecff8e208.png)
+![Admin → Freigaben, das Menü „Aktionen“ einer Zeile geöffnet](https://filex.sh/shots/signing/admin-table-actions-1440.cec1aac285aa.png)
 
 <sub>Jede Tabelle im Adminbereich - ein angeheftetes Menü **Aktionen** pro Zeile, dasselbe Menü, das sich über das ⋮ des Explorers öffnet</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Verschlüsselung: die Genehmigungsrichtlinie und drei wartende Anfragen](https://filex.sh/shots/encryption/admin-encryption-1440.05d9aab27f49.png)
+![Admin → Verschlüsselung: die Genehmigungsrichtlinie und drei wartende Anfragen](https://filex.sh/shots/encryption/admin-encryption-1440.a43c1d87cf87.png)
 
 <sub>Wer verschlüsseln darf - aus, nur Administratoren, alle, deren Rolle es erlaubt, oder nach Genehmigung durch einen Administrator; die wartenden Anfragen, jeweils mit der Angabe, wer gefragt hat und warum ([wer verschlüsseln darf](docs/E2E-ENCRYPTION.md#who-may-encrypt))</sub>
 
@@ -553,14 +553,14 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 <tr>
 <td width="50%" valign="top">
 
-![Admin, Einstellungen, Vorlagen: der Quelltext der Freigabe-E-Mail im Codeeditor und die vom Server gerenderte Vorschau](https://filex.sh/shots/templates/templates-editor-dark-1440.2406b310bff8.png)
+![Admin, Einstellungen, Vorlagen: der Quelltext der Freigabe-E-Mail im Codeeditor und die vom Server gerenderte Vorschau](https://filex.sh/shots/templates/templates-editor-dark-1440.a99401e09de2.png)
 
 <sub>Vorlagen - jede E-Mail, die filex sendet, und jede Seite, die ein Link öffnet, ist HTML und CSS, das Sie umschreiben können, mit Live-Vorschau und Test-E-Mail; der Administrator eines Mandanten schreibt die seines eigenen Mandanten um, und eine bearbeitete Vorlage läuft in einer Sandbox und enthält kein Skript ([docs/TEMPLATES.md](docs/TEMPLATES.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Dateiaktivität: ein Ordner erstellt, Dateien erstellt, umbenannt, mit einem API-Schlüssel heruntergeladen, über WebDAV geschrieben und in den Papierkorb verschoben](https://filex.sh/shots/fileactivity/file-activity-1440.4f616063df39.png)
+![Admin → Dateiaktivität: ein Ordner erstellt, Dateien erstellt, umbenannt, mit einem API-Schlüssel heruntergeladen, über WebDAV geschrieben und in den Papierkorb verschoben](https://filex.sh/shots/fileactivity/file-activity-1440.33abbcf7589c.png)
 
 <sub>Dateiaktivität - eine Zeile für jede Datei, die erstellt, geändert, verschoben, gelöscht oder heruntergeladen wurde, und für jeden erteilten oder entzogenen Zugriff, über jedes Protokoll, mit der Person, dem Schlüssel oder Link und der Herkunft; gefiltert, als CSV exportiert, und der Administrator eines Mandanten liest die Zeilen seines Mandanten ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md#file-activity))</sub>
 
@@ -602,7 +602,7 @@ Alle Funktionen zu Freigaben und Schutz im Detail: [docs/FEATURES.md → Sharing
 
 Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People and access](docs/FEATURES.md#people-and-access).
 
-<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png" alt="Admin → Rollen: die integrierten Rollen und zwei benutzerdefinierte" width="860"></p>
+<p align="center"><img src="https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png" alt="Admin → Rollen: die integrierten Rollen und zwei benutzerdefinierte" width="860"></p>
 
 <details>
 <summary><b>Screenshots zu Personen und Zugriff</b> - Rollen, Gruppen, Anmeldesicherheit, ein gesperrtes Konto, Bot-Schutz, der Adminbereich und sein Menü</summary>
@@ -611,14 +611,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Rollen: die integrierten Rollen und zwei benutzerdefinierte](https://filex.sh/shots/roles/roles-list-1440.915c7afc5f69.png)
+![Admin → Rollen: die integrierten Rollen und zwei benutzerdefinierte](https://filex.sh/shots/roles/roles-list-1440.fe63142e3a06.png)
 
 <sub>Rollen - Administrator, Benutzer, Betrachter und eigene Rollen: wer sie jeweils hat, was sie erlauben, wo sie je nach Ordner abweichen, ihre Einschränkungen ([docs/PERMISSIONS.md](docs/PERMISSIONS.md))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Gruppen](https://filex.sh/shots/groups/groups-list-1440.8e0f1942b237.png)
+![Admin → Gruppen](https://filex.sh/shots/groups/groups-list-1440.c04ca9df0dbf.png)
 
 <sub>Gruppen - benannte Mengen von Personen mit Ordnerzugriff und einer Rolle; Mitglieder von Hand oder im Gleichschritt mit den Gruppen, die eine Anmeldung mitbringt ([docs/GROUPS.md](docs/GROUPS.md))</sub>
 
@@ -634,7 +634,7 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 </td>
 <td width="50%" valign="top">
 
-![Admin → Anmeldesicherheit](https://filex.sh/shots/loginsecurity/login-security-1440.41a6ca41ee53.png)
+![Admin → Anmeldesicherheit](https://filex.sh/shots/loginsecurity/login-security-1440.8e9d41e73c2d.png)
 
 <sub>Anmeldesicherheit - die Begrenzung der Anmeldeversuche und die erlaubten Adressen, die nie mitgezählt werden; vertrauenswürdige Proxys, die Sperren und das Anmeldeprotokoll folgen auf derselben Seite ([Begrenzung der Anmeldeversuche](docs/CONFIGURATION.md#sign-in-attempt-limits))</sub>
 
@@ -643,14 +643,14 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Das Anmeldeformular bei einem gesperrten Konto](https://filex.sh/shots/loginsecurity/login-locked-1440.48bebf57190f.png)
+![Das Anmeldeformular bei einem gesperrten Konto](https://filex.sh/shots/loginsecurity/login-locked-1440.ad22a15dc9ad.png)
 
 <sub>…und was das Anmeldeformular eines gesperrten Kontos sagt, während es die Sperre auf seiner Schaltfläche herunterzählt</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Übersicht im Adminbereich](https://filex.sh/shots/admin-dashboard.931353a02c7c.png)
+![Übersicht im Adminbereich](https://filex.sh/shots/admin-dashboard.6caabe593b68.png)
 
 <sub>Adminbereich</sub>
 
@@ -659,7 +659,7 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Admin → Bot-Schutz, im dunklen Design](https://filex.sh/shots/botprotection/bot-protection-dark-1440.6c9826826cee.png)
+![Admin → Bot-Schutz, im dunklen Design](https://filex.sh/shots/botprotection/bot-protection-dark-1440.5db1e6c22926.png)
 
 <sub>Bot-Schutz - Cloudflare Turnstile oder Google reCAPTCHA, die Schlüssel und die Formulare, die er schützt; ist der Anbieter nicht erreichbar, rechnet der Browser stattdessen kurz einen Proof of Work ([docs/BOT-PROTECTION.md](docs/BOT-PROTECTION.md))</sub>
 
@@ -675,16 +675,16 @@ Alle Funktionen zu Personen und Zugriff im Detail: [docs/FEATURES.md → People 
 <tr>
 <td width="50%" valign="top">
 
-![Startseite der Demo](https://filex.sh/shots/demo-landing.43f697a7238b.png)
+![Startseite der Demo](https://filex.sh/shots/demo-landing.f89a323f6452.png)
 
 <sub>Startseite der Demo</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Der Bereich „Einstellungen“ des Adminmenüs, geöffnet über der Seite Admin → Einstellungen → Allgemein](https://filex.sh/shots/megamenu/settings-panel-1440.e2ff1c07905c.png)
+![Admin → Benutzer mit dem Adminmenü daneben: acht Gruppen, Personen geöffnet](https://filex.sh/shots/adminmenu/people-1440.57a34d0a1f25.png)
 
-<sub>Das Adminmenü - alle Seiten in vier Bereichen, **Dateien & Speicher**, **Personen**, **Einstellungen** (Allgemein, Sicherheit & Daten, Dateiverarbeitung & Integrationen) und **Wartung & Protokolle**, mit einer kurzen Zeile unter jeder Seite; ein Smartphone bekommt dieselben Seiten in einer ausfahrbaren Leiste ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
+<sub>Das Adminmenü - alle Seiten in acht Gruppen an der Seite, **Dateien**, **Speicher**, **Personen**, **Sicherheit**, **Apps und Verbindungen**, **Aussehen und Nachrichten**, **System** und **Aktivität und Zustand**, mit einer Suche am Anfang; ein Smartphone bekommt dasselbe Menü in einer ausfahrbaren Leiste ([docs/ADMIN-PANEL.md](docs/ADMIN-PANEL.md))</sub>
 
 </td>
 </tr>
@@ -961,14 +961,14 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Das gesperrte Dokument mit geöffnetem Bereich „Unterschriften“](https://filex.sh/shots/signing/sign-status-1440.311048b75a03.png)
+![Das gesperrte Dokument mit geöffnetem Bereich „Unterschriften“](https://filex.sh/shots/signing/sign-status-1440.d9730ca390a2.png)
 
 <sub>Solange es im Umlauf ist - das Dokument ist für alle eingefroren, in seinen Details steht, wer unterschrieben hat</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Die Berechtigungsprüfung des Installationsassistenten](https://filex.sh/shots/apps/apps-install-review-1440.ede02e8b845f.png)
+![Die Berechtigungsprüfung des Installationsassistenten](https://filex.sh/shots/apps/apps-install-review-1440.155cab72f272.png)
 
 <sub>Eine App installieren - jede Berechtigung, die sie verlangt, in klaren Worten, bevor irgendetwas läuft</sub>
 
@@ -977,7 +977,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Die Detailansicht einer installierten App](https://filex.sh/shots/apps/apps-detail-1440.a774b7cc60dd.png)
+![Die Detailansicht einer installierten App](https://filex.sh/shots/apps/apps-detail-1440.ed4181329b8f.png)
 
 <sub>Eine installierte App - woher sie stammt, ihr Fingerabdruck und jede Berechtigung, die sie hat, in klaren Worten (ihre Einstellungen und ihre Aktionen folgen weiter unten auf der Seite)</sub>
 
@@ -993,7 +993,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Die Prüfung bei der Installation einer App mit eigener Oberfläche](https://filex.sh/shots/apps/app-interface-review-1440.970f87ce958a.png)
+![Die Prüfung bei der Installation einer App mit eigener Oberfläche](https://filex.sh/shots/apps/app-interface-review-1440.43aa7939f4f9.png)
 
 <sub>Eine App, die ihre eigene Oberfläche mitbringt - die Prüfung zeigt den Fingerabdruck des Pakets, jede Adresse außerhalb davon (eine Live-Adresse ist eine Berechtigung, in Gelb) und was ein Browser nicht versprechen kann</sub>
 
@@ -1025,14 +1025,14 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Die Liste „Apps“, ein Sprachpaket unter den Apps](https://filex.sh/shots/langpack/apps-list-1440.f0f81d66c181.png)
+![Die Liste „Apps“, ein Sprachpaket unter den Apps](https://filex.sh/shots/langpack/apps-list-1440.e18ad699f54e.png)
 
 <sub>Jede App auf der Instanz, darunter ein **Sprachpaket** - ein Manifest, in dem nichts läuft: Es sagt, wie viel von diesem filex es übersetzt, und mit ihm geht seine Sprache wieder</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Plug-ins → Standard-Apps](https://filex.sh/shots/defaultapps/default-apps-1440.e2d12479bc23.png)
+![Plug-ins → Standard-Apps](https://filex.sh/shots/defaultapps/default-apps-1440.5d7786efdb42.png)
 
 <sub>Standard-Apps - jeder Dateityp, den außer filex noch etwas verarbeitet: wer ihn öffnet und wer sein Vorschaubild erzeugt, in der Reihenfolge, die Sie festlegen ([Standard-Apps](docs/APP-PLUGINS.md#default-apps-which-app-opens-a-file-and-which-draws-its-thumbnail))</sub>
 
@@ -1048,7 +1048,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 </td>
 <td width="50%" valign="top">
 
-![Die Installationsprüfung, geöffnet über den Link eines Stores](https://filex.sh/shots/store/store-review-1440.711d77a0ed6c.png)
+![Die Installationsprüfung, geöffnet über den Link eines Stores](https://filex.sh/shots/store/store-review-1440.b66c7b1b239e.png)
 
 <sub>Installation aus einem Store - dieselbe Prüfung, markiert mit **Aus dem Store …**; der Lizenzschlüssel der kostenpflichtigen App ist nur an seinen ersten Zeichen zu sehen ([Installation aus einem Store](docs/APP-PLUGINS.md#installing-from-a-store))</sub>
 
@@ -1057,14 +1057,14 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 <tr>
 <td width="50%" valign="top">
 
-![Der erste Link von einem Store: vertrauen?](https://filex.sh/shots/store/store-trust-1440.ab4b9e896eff.png)
+![Der erste Link von einem Store: vertrauen?](https://filex.sh/shots/store/store-trust-1440.abafa28aa1a9.png)
 
 <sub>Der erste Link von einem Store - seine Adresse und die Fingerabdrücke seiner Schlüssel, zum Vergleichen, bevor Sie ihm vertrauen ([Vertrauenswürdige Stores](docs/APP-PLUGINS.md#trusted-stores))</sub>
 
 </td>
 <td width="50%" valign="top">
 
-![Eine angehaltene kostenpflichtige App, das Hinweisband auf einer Seite des Adminbereichs](https://filex.sh/shots/store/store-license-held-1440.feb1dcaa0495.png)
+![Eine angehaltene kostenpflichtige App, das Hinweisband auf einer Seite des Adminbereichs](https://filex.sh/shots/store/store-license-held-1440.0f83314ff8a9.png)
 
 <sub>Eine Lizenz, die der Store widerrufen hat - die App angehalten, *Nicht lizenziert*, nichts entfernt, und ein Hinweisband auf jeder Seite des Adminbereichs ([Kostenpflichtige Apps](docs/APP-PLUGINS.md#paid-apps))</sub>
 
@@ -1080,7 +1080,7 @@ der Link, den der Partner bekommt, ist eine gewöhnliche Freigabe.
 </td>
 <td width="50%" valign="top">
 
-![Der Dialog „Teilen“ nach „Kurzlink erstellen“: die kurze Adresse steht vorn, der volle Link ist eine Kopie entfernt](https://filex.sh/shots/shortlinks/share-short-dark-1440.677b087da655.png)
+![Der Dialog „Teilen“ nach „Kurzlink erstellen“: die kurze Adresse steht vorn, der volle Link ist eine Kopie entfernt](https://filex.sh/shots/shortlinks/share-short-dark-1440.716412516852.png)
 
 <sub>Kurzlinks - eine App mit der Rolle Link-Kürzer setzt **Kurzlink erstellen** in den Dialog „Teilen“, in Dateianforderungen, Meine Freigaben und Uploader ([Kurzlinks](docs/APP-PLUGINS.md#short-links))</sub>
 
