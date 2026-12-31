@@ -43,17 +43,18 @@ func (Driver) MigrationsFS() embed.FS { return sqlite_migrations.FS }
 
 // Open returns a configured *sql.DB.
 //
-// Default DSN tweaks: WAL mode, busy timeout 5s, foreign keys on.
+// Default DSN tweaks: WAL mode, busy timeout 5s, foreign keys on. Times are
+// written in UTC whatever the server's own zone is: SQLite compares them as
+// text with CURRENT_TIMESTAMP, which is UTC.
 func (Driver) Open(_ context.Context, dsn string) (*sql.DB, error) {
 	if dsn == "" {
 		return nil, errors.New("sqlite: empty DSN")
 	}
 	if !strings.Contains(dsn, "_pragma") {
-		joiner := "?"
-		if strings.Contains(dsn, "?") {
-			joiner = "&"
-		}
-		dsn += joiner + "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+		dsn = withParams(dsn, "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	}
+	if !strings.Contains(dsn, "_timezone") {
+		dsn = withParams(dsn, "_timezone=UTC")
 	}
 	conn, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -62,6 +63,14 @@ func (Driver) Open(_ context.Context, dsn string) (*sql.DB, error) {
 	conn.SetMaxOpenConns(1) // SQLite serializes writes — one writer.
 	db.ShareCommits(conn)
 	return conn, nil
+}
+
+// withParams adds driver parameters to a DSN that may already carry some.
+func withParams(dsn, params string) string {
+	if strings.Contains(dsn, "?") {
+		return dsn + "&" + params
+	}
+	return dsn + "?" + params
 }
 
 // NewStore returns a Store backed by the given *sql.DB.

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **On SQLite, sign-ins and share links end when they should on a server that is not on UTC.**
+  Times were written on the server's own clock and compared with UTC. A server set to New York
+  ended a sign-in five hours early; one set to Istanbul kept it, and an expired link in the
+  lists, three hours too long. The trash's age limit was off by the same hours. New times are
+  written in UTC; one already stored keeps its old hours until it runs out. PostgreSQL, MySQL
+  and servers on UTC were not affected.
+
 ## [0.76.1] - 2026-12-30
 
 ### Changed
