@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Pages, scripts and JSON answers go out compressed, without a proxy to do it.** filex
+  gzips what it writes itself for every browser and program that takes gzip: the web app, the
+  web component, app interfaces and API answers of 1 KB and more. The files of the web app are
+  compressed once and kept; an app's file over 8 MiB goes out as it is. Stored files are sent
+  as they are, whichever way they are fetched, and sign-in answers are never compressed.
+  Nothing to set, and a proxy that compresses already can stay as it is.
+
 ## [0.76.1] - 2026-12-30
 
 ### Changed

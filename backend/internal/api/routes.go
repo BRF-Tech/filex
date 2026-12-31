@@ -569,6 +569,10 @@ func BuildRouter(d *Deps) http.Handler {
 	// refused for arriving outside the base is still in the access log.
 	r.Use(mcpOAuth.Discovery)
 	r.Use(basepath.Middleware(d.Cfg.BasePath))
+	// gzip (compress.go). ⚠ Below the base path, whose stripped paths its
+	// exclusions name, and below Recoverer, which answers a panic uncompressed;
+	// above CORS, so it sees the headers of every answer written further down.
+	r.Use(Compress)
 	// The routes' addresses on filex's own address (`/l/<code>`), under the
 	// base path like every route; their prefixes never shadow one of filex's
 	// own (reservedFirstSegment, checked when an address is given).
@@ -3680,7 +3684,8 @@ func wireStatic(r chi.Router, fsys fs.FS, base string, brand *shellBrander) {
 		})
 	} else {
 		shell := newShellDocs(adminFS, base)
-		spa := spaHandler{root: adminFS, urlPrefix: "/admin", shell: shell, brand: brand}
+		assets := &gzipAssets{}
+		spa := spaHandler{root: adminFS, urlPrefix: "/admin", shell: shell, brand: brand, assets: assets}
 		// The translator's catalogue context names THIS binary's version
 		// (catalogue_version.go), not the one the web build guessed.
 		r.Get("/admin/"+catalogueContextPath, catalogueContext(adminFS.ReadFile))
@@ -3692,7 +3697,7 @@ func wireStatic(r chi.Router, fsys fs.FS, base string, brand *shellBrander) {
 		// (FileExplorer's `openPageBase` config). These need the same
 		// SPA fallback so a fresh browser tab loads index.html and
 		// vue-router takes over.
-		filesSPA := spaHandler{root: adminFS, urlPrefix: "", shell: shell, brand: brand}
+		filesSPA := spaHandler{root: adminFS, urlPrefix: "", shell: shell, brand: brand, assets: assets}
 		r.Handle("/files/edit", filesSPA)
 		r.Handle("/files/edit/*", filesSPA)
 
@@ -3709,7 +3714,7 @@ func wireStatic(r chi.Router, fsys fs.FS, base string, brand *shellBrander) {
 		// ⚠ /drive, not /files: `files` is already a route INSIDE the SPA
 		// (the admin file-lookup page, and /files/edit above), so a top-level
 		// /files would collide with both.
-		userSPA := spaHandler{root: adminFS, urlPrefix: UserUIPrefix, shell: shell, brand: brand}
+		userSPA := spaHandler{root: adminFS, urlPrefix: UserUIPrefix, shell: shell, brand: brand, assets: assets}
 		r.Handle(UserUIPrefix, redirectUnderBase(UserUIPrefix+"/"))
 		r.Handle(UserUIPrefix+"/", userSPA)
 		r.Handle(UserUIPrefix+"/*", userSPA)
@@ -3723,6 +3728,20 @@ func wireStatic(r chi.Router, fsys fs.FS, base string, brand *shellBrander) {
 		return
 	}
 
+	webAssets := &gzipAssets{}
+	serveWeb := func(w http.ResponseWriter, req *http.Request, name, cacheControl string) {
+		data, err := webFS.ReadFile(name)
+		if err != nil {
+			http.NotFound(w, nil)
+			return
+		}
+		if ct := contentTypeForName(name); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		w.Header().Set("Cache-Control", cacheControl)
+		webAssets.serve(w, req, name, data)
+	}
+
 	// Web Component bundle. /embed.js + /embed.css are aliases for
 	// the entry chunks; everything else (lazy chunks like
 	// PdfViewer-*.js, *.map, fonts, …) is served verbatim from
@@ -3732,17 +3751,8 @@ func wireStatic(r chi.Router, fsys fs.FS, base string, brand *shellBrander) {
 	// `filex.iife.js`); aliasing keeps consumer pages on the
 	// stable /embed.js URL.
 	mountWebFile := func(public, internal string) {
-		r.Get(public, func(w http.ResponseWriter, _ *http.Request) {
-			data, err := webFS.ReadFile(internal)
-			if err != nil {
-				http.NotFound(w, nil)
-				return
-			}
-			if ct := contentTypeForName(internal); ct != "" {
-				w.Header().Set("Content-Type", ct)
-			}
-			w.Header().Set("Cache-Control", "public, max-age=300")
-			_, _ = w.Write(data)
+		r.Get(public, func(w http.ResponseWriter, req *http.Request) {
+			serveWeb(w, req, internal, "public, max-age=300")
 		})
 	}
 	mountWebFile("/embed.js", "filex.js")
@@ -3761,16 +3771,7 @@ func wireStatic(r chi.Router, fsys fs.FS, base string, brand *shellBrander) {
 			http.NotFound(w, nil)
 			return
 		}
-		data, err := webFS.ReadFile(rel)
-		if err != nil {
-			http.NotFound(w, nil)
-			return
-		}
-		if ct := contentTypeForName(rel); ct != "" {
-			w.Header().Set("Content-Type", ct)
-		}
-		w.Header().Set("Cache-Control", "public, max-age=86400")
-		_, _ = w.Write(data)
+		serveWeb(w, req, rel, "public, max-age=86400")
 	})
 
 	// Chunk basenames at the root (e.g. /PdfViewer-B96aE3Uu.js).
@@ -3781,17 +3782,7 @@ func wireStatic(r chi.Router, fsys fs.FS, base string, brand *shellBrander) {
 	// shadow real routes. `.wasm`: the 3D decoders the package ships
 	// (scripts/vite-viewer-files.mjs).
 	r.Get("/{chunk:[A-Za-z0-9_]+-[A-Za-z0-9_-]+\\.(js|css|wasm)}", func(w http.ResponseWriter, req *http.Request) {
-		name := chi.URLParam(req, "chunk")
-		data, err := webFS.ReadFile(name)
-		if err != nil {
-			http.NotFound(w, nil)
-			return
-		}
-		if ct := contentTypeForName(name); ct != "" {
-			w.Header().Set("Content-Type", ct)
-		}
-		w.Header().Set("Cache-Control", "public, max-age=86400")
-		_, _ = w.Write(data)
+		serveWeb(w, req, chi.URLParam(req, "chunk"), "public, max-age=86400")
 	})
 }
 
@@ -3851,6 +3842,8 @@ type spaHandler struct {
 	// request's branding, and serves the icons rendered from its logo
 	// (spa_brand.go). Nil, or nothing branded: served as above.
 	brand *shellBrander
+	// assets keeps the hashed files under assets/ compressed.
+	assets *gzipAssets
 }
 
 func (h spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -3908,9 +3901,10 @@ func (h spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// favicon) stays short-lived so a redeploy is picked up promptly.
 	if strings.HasPrefix(rel, "assets/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
-		w.Header().Set("Cache-Control", "no-cache")
+		h.assets.serve(w, r, rel, data)
+		return
 	}
+	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(data)
 }
 

@@ -216,7 +216,7 @@ like every other permission - and each is MIT, in filex:
 | To know a file is encrypted (one person at a time in a vault) | - | **filex 0.55:** `encrypted: "folder" \| "vault" \| "file"` on the file's `FileInfo`, as the server stamps the file's row; absent for a plain file. On its own, information only: filex refuses an app the bytes of such a file (the plaintext is the next row) |
 | The plaintext of a document in an unlocked encrypted folder | an app is never given a file there | **filex 0.56:** `encrypted_folders: {"open": true}` (grant `files:e2e-plaintext`, with a stern sentence in the review: the app sees every document opened with it there) - the explorer offers the app on a file of an unlocked folder, decrypts it in the browser and hands the bytes over (`FileInfo.plaintext`), and encrypts the save, written as a new version only if the file is still the one the editor opened. The server carries only ciphertext; in a folder whose names are encrypted too (the browser picks the app by the decrypted name, which never reaches the server), in a vault too (the browser reads it from the vault and writes the save as the vault's next generation, under its write lock - [In a vault](E2E-ENCRYPTION.md#in-a-vault)); not a `.fxe` ([E2E-ENCRYPTION.md → Editing in an app](E2E-ENCRYPTION.md#editing-in-an-app)) |
 | Editing together | - | **filex 0.56:** `files:co-edit` - the bridge's `coedit.*` methods (defined in 0.55) through the relay's routes and socket, its tables and blob store ([APP-PLUGINS-API.md → Editing together](APP-PLUGINS-API.md#editing-together-coedit-056)). In an ordinary folder the session's key is the server's, kept sealed with `FILEX_SECRET_KEY`; in an encrypted folder (through the plaintext door above) the members' browsers make it and give the server only that key sealed with the folder key. A person who may only read the file watches; a change made while the connection is gone is kept in the browser and sent when it is back or the file is opened again |
-| A package of about 80-95 MB zipped (1,400 files, the largest 38.8 MB) | within the limits (128 MiB zipped, 20 000 files, 64 MiB a file), served uncompressed | planned: the package's files served compressed and cached by version, so a first opening downloads about 15-20 MB, not 80-90 MB |
+| A package of about 80-95 MB zipped (1,400 files, the largest 38.8 MB) | within the limits (128 MiB zipped, 20 000 files, 64 MiB a file); its scripts, styles and WebAssembly up to 8 MiB a file are gzipped anew for each request | planned: the package's files compressed ahead and kept by version, so a first opening downloads about 15-20 MB, not 80-90 MB |
 
 Two more things the editor expects - `localStorage`, which an opaque frame
 does not have, and inline scripts, which the package's policy refuses - the
@@ -358,7 +358,7 @@ engine filex runs on the server - [OFFICE-EDITOR.md](OFFICE-EDITOR.md)):
 - Comparing the editor with a Document Server on a larger body of real
   documents than the ones 0.4.0 was measured with (the app's
   `docs/PARITY.md` names the kinds that still need a sample).
-- A lighter first download, once filex serves an app's package compressed
+- A lighter first download, once filex keeps an app's package compressed
   (the planned row in [What filex gives the app](#what-filex-gives-the-app)).
 
 In filex:
