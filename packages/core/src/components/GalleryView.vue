@@ -18,6 +18,7 @@ import { rowMark, type RowMark } from '../lib/appLock';
 import { linkWordsFor } from '../lib/symlink'; /* issue #34 — a link that will not open */
 import { unavailableWordsFor } from '../lib/unavailable'; /* issue #104 - an entry the storage could not answer for */
 import { plaintextWordsFor } from '../lib/plaintextRow'; /* #630 - in an encrypted folder, not encrypted */
+import { notSavedWordsFor } from '../lib/notSaved'; /* an upload that did not reach the storage */
 import { thumbNoteWords } from '../lib/thumbNote'; /* 0.50 - why a file has no thumbnail */
 import { checkMod, clickMod, useRowTouch, type ClickMod } from '../composables/useRowTouch';
 import ItemCheck from './ItemCheck.vue';
@@ -141,6 +142,10 @@ function unavailableOf(n: FileNode) {
    which, lib/plaintextRow has the words. */
 function plaintextOf(n: FileNode) {
   return plaintextWordsFor(n, { t });
+}
+/* An upload that did not reach the storage: lib/notSaved has the words. */
+function notSavedOf(n: FileNode) {
+  return notSavedWordsFor(n, { t });
 }
 /** Why the file has no thumbnail, when the reason is its own (lib/thumbNote,
  *  the same rule in the list, the grid and the gallery). */
@@ -516,6 +521,16 @@ defineExpose({ revealPath });
         :aria-label="plaintextOf(u.n)!.why"
         data-testid="plaintext-badge"
         ><span class="fe-plainmark__glyph" aria-hidden="true">&#128275;</span>{{ plaintextOf(u.n)!.badge }}</span>
+      </div>
+      <!-- An upload that did not reach the storage. -->
+      <div v-if="notSavedOf(u.n)" class="fe-gal__meta-line">
+        <span
+        class="fe-plainmark"
+        role="img"
+        :title="notSavedOf(u.n)!.why"
+        :aria-label="notSavedOf(u.n)!.why"
+        data-testid="not-saved-badge"
+        ><span class="fe-plainmark__glyph" aria-hidden="true">&#9888;</span>{{ notSavedOf(u.n)!.badge }}</span>
       </div>
       <div v-if="markOf(u.n)" class="fe-gal__meta-line">
         <span

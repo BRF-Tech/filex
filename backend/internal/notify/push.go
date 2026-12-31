@@ -684,6 +684,7 @@ func (s *service) pushPerson(ctx context.Context, uid int64, key *webpush.Key) (
 		}
 		if words == nil {
 			w := s.pushWords(ctx, u)
+			w.bell = view.Bell
 			words = &w
 		}
 		told := sub.ThroughID
@@ -715,6 +716,8 @@ type pushWords struct {
 	lang  string
 	brand string
 	icon  string
+	// bell is whose panel pages a tap may open (ShowPanel).
+	bell Bell
 }
 
 func (s *service) pushWords(ctx context.Context, u *model.User) pushWords {
@@ -804,7 +807,7 @@ func (s *service) pushMessages(ctx context.Context, w pushWords, fresh []*model.
 			Icon:    w.icon,
 			Body:    clip(ToastBody(Say(w.lang, n)), pushBodyMax),
 			Tag:     fmt.Sprintf("filex-notification-%d", n.ID),
-			Open:    Opens(n.Target),
+			Open:    Opens(targetFor(w.bell, n)),
 			urgency: urgencyOf(n),
 		})
 	}

@@ -262,6 +262,7 @@ type grantedLazy struct {
 
 func (l *grantedLazy) CatalogueOpened(int64, string)               {}
 func (l *grantedLazy) CatalogueCurrent(int64, string) (bool, bool) { return true, false }
+func (l *grantedLazy) CatalogueBehind(int64, string) bool          { return false }
 func (l *grantedLazy) CatalogueCoverage(context.Context, *model.Storage) *syncpkg.CatalogueCoverage {
 	return l.cov
 }

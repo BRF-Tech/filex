@@ -58,3 +58,17 @@ export async function settled(
   }).toPass({ timeout });
   return held!;
 }
+
+/**
+ * Open a folder's row by double-click, ready for the next double-click.
+ *
+ * ⚠ The list ignores every click for half a second after one that opened
+ * something (FilePane, OPEN_GUARD_MS): the second click of a habitual
+ * double-click must not land on a row of the NEW listing. `settled` reads for
+ * about 360 ms, so where the listing answers quickly a double-click on a file
+ * of that folder fell inside the guard, and the file never opened.
+ */
+export async function enterFolder(row: Locator): Promise<void> {
+  await (await settled(row)).dblclick();
+  await row.page().waitForTimeout(600);
+}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Standalone-SPA install + update banner. Mounted once at the app root
 // (App.vue). Self-hides unless the browser offers an install, the user is on
-// iOS (manual add-to-home-screen), or a new service-worker build is waiting.
+// iOS (manual add-to-home-screen), or the server was updated under the page.
 //
 // ⚠ web/ only — never rendered inside the embedded <filex-explorer> hosts.
 //
@@ -49,13 +49,14 @@
 // install the band says where its menu has one (`showMenuInstructions`), and
 // becomes the Install button when it does.
 //
-// ⚠ The service-worker UPDATE bar is NOT part of this and deliberately keeps
+// ⚠ The UPDATE bar (UpdateNotice) is NOT part of this and deliberately keeps
 // its full-width bottom band — see the template.
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useDesktopDownloads, useInstallPrompt } from '@/composables/useInstallPrompt';
 import { brandAppIcon, brandName, filexMarkUrl, loadBrandAppIcon } from '@/lib/brand';
 import { placeChip, probeDom } from '@/lib/keepClear';
+import UpdateNotice from '@/components/UpdateNotice.vue';
 
 // gorunum:v1 — the banner is painted from the product's palette (`--fe-*`),
 // and this is the component that has to carry the import: it is mounted at the
@@ -89,7 +90,7 @@ const {
   needRefresh,
   promptInstall,
   dismiss,
-  reloadForUpdate,
+  dismissUpdate,
 } = useInstallPrompt();
 
 // ⚠ The web app's offer names the app the home screen will show (#219): the
@@ -257,7 +258,8 @@ async function onInstall() {
  * The chip reads the variable INSTEAD, and lifts itself above the update bar
  * when one is showing. */
 const BANNER_H_VAR = '--filex-install-banner-h';
-const updateEl = ref<HTMLElement | null>(null);
+const updateNotice = ref<{ $el: HTMLElement } | null>(null);
+const updateEl = computed(() => updateNotice.value?.$el ?? null);
 const installEl = ref<HTMLElement | null>(null);
 let ro: ResizeObserver | null = null;
 
@@ -394,30 +396,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- Service-worker update prompt (registerType: 'prompt').
-       ⚠⚠ NOT given the corner treatment, on purpose. Everything else this
-       component says is an OFFER the person may ignore forever; this one is
-       the only thing here they actually have to act on — the bundle in their
-       tab is stale until they press Reload — and it is transient, gone the
-       moment they do. Shrinking the advert and shrinking the thing that says
-       "you are running old code" are not the same decision. It keeps the
+  <!-- "filex was updated". ⚠⚠ NOT given the corner treatment, on purpose.
+       Everything else this component says is an OFFER the person may ignore
+       forever; this one is about the page in front of them. It keeps the
        full-width band, keeps z-50 above everything, and keeps publishing its
        height so a page can stay clear of it. -->
-  <div
-    v-if="needRefresh"
-    ref="updateEl"
-    class="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-4 pb-4"
-    data-testid="pwa-update-banner"
-  >
-    <div class="pointer-events-auto flex w-full max-w-md items-center gap-3 ip-card ip-card--update">
-      <span class="flex-1 ip-text">
-        {{ $t('install.updateAvailable') }}
-      </span>
-      <button type="button" class="ip-btn" data-testid="pwa-update-reload" @click="reloadForUpdate">
-        {{ $t('install.reload') }}
-      </button>
-    </div>
-  </div>
+  <UpdateNotice v-if="needRefresh" ref="updateNotice" @dismiss="dismissUpdate" />
 
   <!-- Install offer: the desktop app (PC), the native prompt (Chrome/Edge/
        Android) or the iOS instructions. One markup, two shells — see the
@@ -622,9 +606,6 @@ onBeforeUnmount(() => {
   background: var(--fe-bg);
   box-shadow: var(--fe-shadow);
   font-family: var(--fe-font);
-}
-.ip-card--update {
-  padding: 12px;
 }
 .ip-card--install {
   padding: 16px;

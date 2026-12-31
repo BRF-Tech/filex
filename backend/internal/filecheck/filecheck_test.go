@@ -167,6 +167,8 @@ func TestFileCheck_FindsADamagedFileAndTellsOnce(t *testing.T) {
 	require.Len(t, f.bell.events, 1)
 	assert.Equal(t, notify.EventFileDamaged, f.bell.events[0].Event)
 	assert.EqualValues(t, 1, f.bell.events[0].Meta["count"])
+	require.NotNil(t, f.bell.events[0].Node, "one file: the notice opens it")
+	assert.Equal(t, "/bad.txt", f.bell.events[0].Node.Path)
 	st := filecheck.LoadState(f.ctx, f.store)
 	assert.False(t, st.Running())
 	assert.EqualValues(t, 2, st.Files)

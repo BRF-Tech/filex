@@ -555,6 +555,8 @@
     "server.e2e.vault.generation": { "latest": "the number of the vault's newest generation (an integer, counting its commits), e.g. 12" },
     "server.login.failed_remaining": { "count": "how many wrong attempts the person has left before the lock", "limit": "the number of the failed attempt at which the lock falls, e.g. 5" },
     "server.login.failed_remaining_ip": { "count": "how many wrong attempts the person has left before the lock", "limit": "the number of the failed attempt at which the lock falls, e.g. 10" },
+    "server.login.code_failed_remaining": { "count": "how many wrong attempts the person has left before the lock", "limit": "the number of the failed attempt at which the lock falls, e.g. 5" },
+    "server.login.code_failed_remaining_ip": { "count": "how many wrong attempts the person has left before the lock", "limit": "the number of the failed attempt at which the lock falls, e.g. 10" },
     "server.login.locked": { "wait": "how long until the lock opens, from server.login.wait_*, e.g. 3 minutes" },
     "server.login.locked_ip": { "wait": "how long until the lock opens, from server.login.wait_*, e.g. 3 minutes" },
     "server.applock.held": { "app": "the name of the app holding the file, in the reader's language, e.g. e-Signature; or server.applock.some_app" },

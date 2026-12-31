@@ -105,7 +105,16 @@ import {
   preferenceAfterStartup,
   type LoginItemReport,
 } from './login-item.js';
-import { DesktopNotifier, driveActions, opensInWindow, type DriveAction, type NotificationRow } from './notifications.js';
+import {
+  DesktopNotifier,
+  KNOWN_TARGETS,
+  driveActions,
+  notificationHref,
+  opensInWindow,
+  resolveNotificationTarget,
+  type DriveAction,
+  type NotificationRow,
+} from './notifications.js';
 // ⚠⚠ The badge's rule comes from the WEB package, exactly as the click
 // destination (notificationTarget) does (the sentence is the server's):
 // "exact to 99, `99+` above" is a product rule, and a counter written twice is
@@ -914,6 +923,8 @@ function startNotifier(): void {
       const url = serverUrl(acc.serverUrl, '/api/notifications');
       url.searchParams.set('unread', 'true');
       url.searchParams.set('limit', String(limit));
+      // Panel pages too: onOpen below shows them in the browser.
+      url.searchParams.set('targets', KNOWN_TARGETS);
       // ⚠ No language is named: the server says every row in the language
       // of the ACCOUNT (backend notify PersonLang) - the app's language is
       // the account's (src/account-locale.ts), and the toast says what the
@@ -964,6 +975,12 @@ function startNotifier(): void {
       if (dest.kind === 'share') {
         const acc = state.accounts.find((a) => a.id === accountId);
         if (acc) void shell.openExternal(serverUrl(acc.serverUrl, `/s/${encodeURIComponent(dest.token)}`).toString());
+        return;
+      }
+      // So does a page of the administrators' panel, a web console.
+      if (dest.kind === 'admin') {
+        const acc = state.accounts.find((a) => a.id === accountId);
+        if (acc) void shell.openExternal(serverUrl(acc.serverUrl, notificationHref(dest, '/admin/')).toString());
         return;
       }
       // The window may be closed (running in the tray) — a notification the
@@ -6223,13 +6240,14 @@ function wireIpc(): void {
   // The server's own admin panel opens in the BROWSER. It is a web console, it
   // wants the user's real session, and burying it inside a desktop file manager
   // is how the file manager stops looking like a file manager.
-  ipcMain.handle('account:openAdmin', (_e, id: string, page?: string) => {
+  ipcMain.handle('account:openAdmin', (_e, id: string, page?: string, record?: string) => {
     const acc = state.accounts.find((a) => a.id === id);
     if (!acc) throw new Error('unknown account');
-    // ⚠ One named page (the bell's "Manage notifications" door), never a path
-    // the page hands over: this opens the system browser.
-    const sub = page === 'notifications' ? 'notifications' : '';
-    void shell.openExternal(serverUrl(acc.serverUrl, `/admin/${sub}`).toString());
+    // ⚠ A named page (the bell's "Manage notifications" door, a bell row about
+    // the panel), read by the one resolver, never a path the page hands over:
+    // this opens the system browser.
+    const dest = resolveNotificationTarget({ kind: 'admin', id: page, record });
+    void shell.openExternal(serverUrl(acc.serverUrl, notificationHref(dest, '/admin/') || '/admin/').toString());
   });
 
   // #162 - the navigation panel's "App store" row (the explorer decides it:

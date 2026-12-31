@@ -11,7 +11,9 @@ import { RealtimeClient, type PresenceUser, type PresenceMessage, type AppUpdate
 import { E2eLive, type E2eLiveEvents } from '../lib/e2eLive';
 import { burstDebounce } from '../lib/burstDebounce';
 import { announceAppUpdated } from '../lib/appUpdates';
-import { invalidatePluginActions } from './usePluginActions';
+import { announceBellNews } from '../lib/bellNews';
+import { announceAppsNews } from '../lib/appsNews';
+import { noteLiveSocket } from '../lib/liveNews';
 
 const RELOAD_DEBOUNCE_MS = 200;
 // Ceiling on how long a run of change frames may postpone the reload it is
@@ -56,9 +58,11 @@ export function useRealtime(
   const degraded = ref(false);
 
   let client: RealtimeClient | null = null;
+  const socketOwner = {}; // names this explorer's socket (lib/liveNews)
   let pendingSubscribe: string | null = null;
   // #196 - a socket that comes back after a drop may have missed an
-  // access.changed frame: the explorer is told to ask again.
+  // access.changed, a bell.changed or an apps.changed frame: all are asked
+  // again.
   let everConnected = false;
   const debouncedReload = burstDebounce(() => opts.reload(), {
     wait: RELOAD_DEBOUNCE_MS,
@@ -80,10 +84,11 @@ export function useRealtime(
     presenceUsers.value = Array.isArray(msg.users) ? msg.users : [];
   }
 
-  /** An app's approved version changed: the cached menu rows carry the old
-   *  interface's address, and an open frame on it offers to reload. */
+  /** An app's approved version changed: an open frame on it offers to reload,
+   *  and the menu rows carry the old interface's address (a server before
+   *  `apps.changed` says only this). */
   function onAppUpdated(msg: AppUpdatedMessage): void {
-    invalidatePluginActions();
+    announceAppsNews(true);
     announceAppUpdated(msg.app, msg.version);
   }
 
@@ -108,15 +113,27 @@ export function useRealtime(
         onPresence,
         onAppUpdated,
         onVault: (msg) => opts.onVault?.(msg) /* wiring:e2 vault */,
-        onAccessChanged: (ev) => opts.onAccess?.({ all: ev.all, resync: false }) /* #196 */,
+        onAccessChanged: (ev) => {
+          opts.onAccess?.({ all: ev.all, resync: false }) /* #196 */;
+          // Which apps a person is offered follows what they may do.
+          announceAppsNews(ev.all);
+        },
+        onBellChanged: (ev) => announceBellNews(ev.all),
+        onAppsChanged: (ev) => announceAppsNews(ev.all),
         onE2eJoined: (msg) => e2e.joined(msg),
         onE2eLeft: (msg) => e2e.left(msg),
         onE2eNote: (msg) => void e2e.take(msg),
         onFallback,
         onStatus: (c) => {
           connected.value = c;
+          noteLiveSocket(socketOwner, c);
           if (!c) e2e.offline();
-          if (c && everConnected) opts.onAccess?.({ all: false, resync: true });
+          if (c && everConnected) {
+            opts.onAccess?.({ all: false, resync: true });
+            // Spread: a server that restarted has everybody back at once.
+            announceBellNews(true);
+            announceAppsNews(true);
+          }
           if (c) everConnected = true;
         },
       },
@@ -142,6 +159,7 @@ export function useRealtime(
     e2e.closeAll();
     client?.close();
     client = null;
+    noteLiveSocket(socketOwner, false);
     everConnected = false;
     degraded.value = false;
   }

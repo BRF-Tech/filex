@@ -41,6 +41,7 @@ import { declaredDigest, HASHED_FILE_MAX } from '../lib/partDigest';
 // request layer an EMBED uses — one notice for a connection that is down, and
 // no surface-specific copy of the decision (lib/connection).
 import { kindOfMethod, noteRequestFailed, noteRequestSucceeded } from '../lib/connection';
+import { noteServerBuild } from '../lib/serverBuild';
 import type {
   FileNode,
   ShareInfo,
@@ -669,6 +670,8 @@ export function useFileApi(config: ExplorerConfig, options: FileApiOptions = {})
     // Any answer — a 404 and a 500 included — means the connection is not
     // what is wrong, and the shared notice must not keep saying it is.
     noteRequestSucceeded();
+    // …and it says which filex the server is now (lib/serverBuild).
+    noteServerBuild((name) => res.headers?.get?.(name));
     return res;
   }
 

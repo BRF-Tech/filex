@@ -18,6 +18,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/clientip"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/httpx"
 	"github.com/brf-tech/filex/backend/internal/memcache"
 	"github.com/brf-tech/filex/backend/internal/shortlink"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
@@ -387,27 +388,13 @@ func (d *RouteDoor) write(w http.ResponseWriter, r *http.Request, status int, ti
 		p = drawnPage{body: []byte("<!doctype html><meta charset=\"utf-8\"><title>" + words + "</title><h1>" + words + "</h1>")}
 	}
 	body := p.body
-	if p.gz != nil && takesGzip(r) {
+	if p.gz != nil && httpx.AcceptsGzip(r) {
 		h.Set("Content-Encoding", "gzip")
 		body = p.gz
 	}
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
-}
-
-// takesGzip: the request's Accept-Encoding names gzip (and does not refuse
-// it with q=0).
-func takesGzip(r *http.Request) bool {
-	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
-		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
-			continue
-		}
-		q := strings.ReplaceAll(strings.TrimSpace(params), " ", "")
-		return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
-	}
-	return false
 }
 
 // cachedPage is the page drawn under key when it is younger than

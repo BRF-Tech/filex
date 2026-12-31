@@ -31,7 +31,7 @@
   }
 }
 * { box-sizing: border-box; }
-body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: linear-gradient(160deg, var(--px-bg1), var(--px-bg2)); color: var(--px-fg); }
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px 16px; background: linear-gradient(160deg, var(--px-bg1), var(--px-bg2)); color: var(--px-fg); }
 .wrap { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .card { width: 400px; max-width: 100%; padding: 32px 28px; border-radius: 16px; background: var(--px-card); border: 1px solid var(--px-line); box-shadow: var(--px-shadow); text-align: center; }
 .icon-badge { width: 64px; height: 64px; margin: 0 auto 16px; border-radius: 50%; display: grid; place-items: center; background: var(--px-accent-soft); color: var(--px-accent); }

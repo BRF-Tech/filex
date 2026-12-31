@@ -150,8 +150,17 @@ test.describe('a non-admin reaches all of their notifications', () => {
   });
 
   test('a row with nothing to open is not clickable at all', async ({ page }) => {
-    // The seeded rows are `admin_test`, which the target table documents as
-    // `none` — nothing to open, and it says so honestly.
+    // Every event of filex leads somewhere; an app's own message that names no
+    // file does not. The first row is answered as such a one.
+    await page.route(/\/api\/notifications\?/, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      if (body.items?.[0]) {
+        delete body.items[0].target;
+        body.items[0].opens = false;
+      }
+      await route.fulfill({ response: res, json: body });
+    });
     await openBell(page);
     await page.getByTestId('notification-view-all').click();
     const inert = page.locator('[data-testid="notification-row"][data-clickable="no"]').first();
@@ -165,6 +174,14 @@ test.describe('a non-admin reaches all of their notifications', () => {
     // they are reading does not close under them.
     expect(page.url()).toBe(before);
     await expect(page.getByTestId('notifications-screen')).toBeVisible();
+  });
+
+  test('a test notification opens their own notification settings, over the folder', async ({ page }) => {
+    await openBell(page);
+    await page.locator('[data-testid="notification-row"][data-clickable="yes"]').first().click();
+    await expect(page.getByTestId('user-settings-dialog')).toBeVisible();
+    await expect(page).toHaveURL(/\/drive\/explore/);
+    await page.screenshot({ path: test.info().outputPath('member-settings.png') });
   });
 
   test('the admin page is still theirs to be refused — it just is not where they are sent', async ({

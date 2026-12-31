@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('filexApp', {
   switchAccount: (id: string) => ipcRenderer.invoke('auth:switch', id),
   /** Opens the SERVER's admin panel in the system browser, not in here —
    *  `page: 'notifications'` for the bell's "Manage notifications" door. */
-  openAdmin: (id: string, page?: 'notifications') => ipcRenderer.invoke('account:openAdmin', id, page),
+  openAdmin: (id: string, page?: string, record?: string) => ipcRenderer.invoke('account:openAdmin', id, page, record),
   /** #162 - the store screen ("App store"): the server's own page in a window
    *  of its own, the way a document opens (main.ts openStoreWindow). */
   openStore: (id: string) => ipcRenderer.invoke('account:openStore', id),

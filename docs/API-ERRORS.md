@@ -29,6 +29,14 @@ only for a failure that never reached the server (the network) and for an
 answer with no `message` (it says the status: "Not found", "Too many
 requests").
 
+### A browser gets a page
+
+The addresses a browser navigates to for a file (`GET /api/files/manager` with
+`action=download` or `action=preview`, and `GET /api/files/read`) answer a refusal with an
+HTML page that carries the sentence, under the same status, when the request asks for
+`text/html` and neither asks for `application/json` nor sends `X-Requested-With`. Every
+other client gets the envelope.
+
 ### Which language
 
 `message` is written in the first of:
@@ -70,6 +78,7 @@ The codes the server says with a catalogue sentence (`server.error.<code>` in
 | `trash_same_items` | `POST /api/files/manager/trash/same` with no entries, more than `params.max` (`max`), or a value that is not a sha256 in 64 lower-case hex digits. |
 | `drafts_unavailable`, `draft_limit`, `draft_folder_gone` | Drafts ([BACKEND.md → Drafts](BACKEND.md#drafts)); `code` as before. |
 | `entry_unavailable` | The storage could not say whether the entry still exists (`code: ENTRY_UNAVAILABLE`, `path`, `reason`). |
+| `staging_gone` | An upload did not reach the storage and the copy filex kept of it is gone too, so there is nothing to serve (503, `code: STAGING_GONE`): the preview, the download, the document editor, the agent API and MCP. Upload the file again. |
 | `no_secret_key` | The server has no encryption key, so it cannot issue an access key (`admin_hint` for an administrator). |
 | `s3_key_chroot_needs_folder` | `POST /api/auth/s3-keys` asked for `chroot` (*Show folder as root*) without a bucket and a folder inside it, or with a folder that is not a plain path (an empty, `.` or `..` part, a backslash); 400 ([PROTOCOLS.md](PROTOCOLS.md#the-one-thing-to-understand-first-credentials)). |
 | `s3_key_virtual_bucket_invalid` | `POST /api/auth/s3-keys` asked for a `virtual_bucket` without a bucket to stand for, or with a name that is not 3 to 63 lowercase letters, digits and hyphens with a letter or digit at each end, that is the bucket's own name, or that is shaped like a storage uid; 400 ([PROTOCOLS.md](PROTOCOLS.md#the-one-thing-to-understand-first-credentials)). |

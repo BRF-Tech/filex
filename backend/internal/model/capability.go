@@ -92,6 +92,10 @@ type Capabilities struct {
 	// language for users who haven't picked one — overriding browser detection.
 	DefaultLocale string `json:"default_locale,omitempty"`
 
+	// DefaultOpenTrigger is "single" when the administrator made one click
+	// the default for people who chose nothing; absent otherwise.
+	DefaultOpenTrigger string `json:"default_open_trigger,omitempty"`
+
 	// AppPlugins says whether in-process WebAssembly app plugins are on
 	// (internal/wasmplugin). When Enabled is false the explorer makes no
 	// plugin calls at all.

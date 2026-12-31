@@ -80,8 +80,10 @@ it terminate TLS itself. Whatever proxy you pick must:
   below). Caddy passes this response on as it comes without being told: it
   has no `Content-Length`. Traefik: no `buffering` middleware on the router
   that serves S3 - it holds back the whole response, not only the request.
-- **gzip/zstd the admin SPA** and JSON responses (the hashed Vite assets are
-  large; filex already sets long `Cache-Control` on them).
+- **Compression is optional.** filex gzips its pages, scripts and JSON itself for
+  a client that takes gzip; stored files and sign-in answers go out as they
+  are. A proxy that compresses, as below, can stay: it leaves an answer that is
+  already compressed alone, and compresses what filex sends plain.
 
 ### Caddy
 
@@ -136,7 +138,7 @@ server {
     # Large uploads (local/SFTP/WebDAV/FTP storages stream through the proxy).
     client_max_body_size 5g;
 
-    # Compress the admin SPA + API JSON (hashed assets are already cached long).
+    # Optional: filex compresses the admin SPA + API JSON itself.
     gzip            on;
     gzip_min_length 1024;
     gzip_types      text/css application/javascript application/json image/svg+xml;

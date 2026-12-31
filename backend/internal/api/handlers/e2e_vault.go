@@ -416,7 +416,7 @@ func (h *E2EVault) recordFile(ctx context.Context, st *model.Storage, drv storag
 	hash := pathkey.Hash(st.ID, clean)
 	lsize, etag, mtime := storage.Landed(ctx, drv, rel, size)
 	if existing, _ := h.M.Store.GetNodeByPath(ctx, st.ID, hash); existing != nil {
-		_ = h.M.Store.UpdateNodeMeta(ctx, existing.ID, lsize, mime, etag, mtime)
+		_ = db.RecordWrite(ctx, h.M.Store, existing, lsize, mime, etag, mtime)
 		return
 	}
 	if _, err := h.M.Store.CreateNode(ctx, &model.Node{

@@ -192,8 +192,9 @@ func TestEmitterTargets_Writehook(t *testing.T) {
 	}
 }
 
-// TestEmitterTargets_NoneIsAnAnswer — the events that HONESTLY cannot name a
-// place say so, and the honesty is worth a test of its own.
+// TestEmitterTargets_NoneIsAnAnswer — an alarm that cannot name a FILE stores
+// no target. Its page of the administrators' panel is worked out when the row
+// is read (place.go), so it is not stored either.
 //
 // ⚠ The five replica events carry a path and nothing else (`internal/replica`):
 // a bare path does not name a storage, and guessing which storage it belongs

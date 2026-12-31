@@ -3,8 +3,8 @@
 // Adapted from fishapp-mobile's src/composables/useInstallPrompt.ts — the
 // browser-quirk handling (beforeinstallprompt capture, standalone detection,
 // the Chrome/Edge-vs-iOS-Safari split) is the same well-trodden shape. Extended
-// here with the service-worker update flow so a new deploy prompts the user to
-// reload instead of silently serving a stale bundle from cache.
+// here with "filex was updated" (useUpdateNotice): the page is older than the
+// server and offers to reload.
 //
 // ⚠ This lives in web/ (the standalone SPA) ONLY, never in packages/core — the
 // embeddable explorer must not surface an install prompt inside its host apps
@@ -13,8 +13,8 @@
 // only when this app's host hands it one - `useAppInstall` below.)
 import { computed, readonly, ref, shallowRef, type ComputedRef, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { viewPrefsSlot } from '@brftech/filex-core';
-import { registerAppServiceWorker, type AppServiceWorker } from '@/lib/serviceWorker';
+import { pagePartMissing, serverMoved, viewPrefsSlot } from '@brftech/filex-core';
+import { registerAppServiceWorker } from '@/lib/serviceWorker';
 
 // The Chromium-only event fired when the app meets installability criteria.
 interface BeforeInstallPromptEvent extends Event {
@@ -469,8 +469,8 @@ function installedFlag(): boolean {
   }
 }
 let captureTarget: Window | null = null;
-/** The page's service worker, registered by the first banner (see below). */
-let appWorker: AppServiceWorker | null = null;
+/** The page's service worker is registered, by the first banner (see below). */
+let workerAsked = false;
 
 function onBeforeInstallPrompt(e: Event): void {
   // Stop Chrome's mini-infobar so we can present install on our terms.
@@ -509,7 +509,8 @@ export function __resetInstallPrompt(): void {
   deferredPrompt.value = null;
   standalone.value = false;
   installedHere.value = false;
-  appWorker = null;
+  workerAsked = false;
+  updateClosed.value = null;
 }
 
 /** Inside the Electron shell (its editor window loads this SPA, with
@@ -615,8 +616,9 @@ export function useAppInstall(): AppInstall {
 
 /* ── the service worker: registered once for the page ─────────────────── */
 
-function appServiceWorker(): AppServiceWorker {
-  if (appWorker) return appWorker;
+function appServiceWorker(): void {
+  if (workerAsked) return;
+  workerAsked = true;
 
   // ⚠⚠ In dev, tear down any service worker that is still registered from a
   // previous run, and do it before anything else asks the network.
@@ -642,16 +644,34 @@ function appServiceWorker(): AppServiceWorker {
       });
   }
 
-  // Service-worker update state (registerType: 'prompt' in vite.config.ts).
-  // Registered at the address the base path gives it (lib/serviceWorker).
-  // ⚠ Once per page: the banner is the only caller today, but a second one
-  // would otherwise register the worker a second time.
-  appWorker = registerAppServiceWorker({
-    onRegisteredSW(url) {
-      console.debug('[pwa] service worker registered:', url);
+  // At the address the base path gives it (lib/serviceWorker). Once per page:
+  // the banner is the only caller today.
+  void registerAppServiceWorker();
+}
+
+/* ── "filex was updated" ──────────────────────────────────────────────── */
+
+/** What was closed: the plain news, or the one after a part was missing. */
+const updateClosed = ref<'moved' | 'part' | null>(null);
+
+/**
+ * This page is older than the server (core lib/serverBuild), and the person
+ * has not closed the notice. Closed, it comes back once more when a part of
+ * the page turns out to be gone from the server: from there on things do not
+ * open, and the notice is the reason why.
+ */
+export function useUpdateNotice() {
+  const stage = computed(() => (!serverMoved.value ? null : pagePartMissing.value ? ('part' as const) : ('moved' as const)));
+  return {
+    /** Say it. */
+    needRefresh: computed(() => stage.value !== null && stage.value !== updateClosed.value),
+    /** …because a part of the page is missing, which is all a visitor of a
+     *  public link is told: the rest is news about a product they do not use. */
+    partMissing: computed(() => stage.value === 'part' && updateClosed.value !== 'part'),
+    dismissUpdate: () => {
+      updateClosed.value = stage.value;
     },
-  });
-  return appWorker;
+  };
 }
 
 export function useInstallPrompt() {
@@ -668,7 +688,8 @@ export function useInstallPrompt() {
   );
   const appDismissed = computed(() => dismissedLocally.value || installSlot.get()?.app === true);
 
-  const { needRefresh, updateServiceWorker } = appServiceWorker();
+  appServiceWorker();
+  const { needRefresh, dismissUpdate } = useUpdateNotice();
 
   // Chrome/Edge/Android: the browser offered a native install → show a button.
   // ⚠ Never on a PC (`useAppInstall` answers null there): the desktop app
@@ -731,11 +752,6 @@ export function useInstallPrompt() {
     }
   }
 
-  /** Apply a pending service-worker update and reload into the fresh bundle. */
-  function reloadForUpdate(): void {
-    void updateServiceWorker(true);
-  }
-
   return {
     isStandalone: app.isStandalone,
     isIOS: computed(() => app.isIOS),
@@ -748,6 +764,6 @@ export function useInstallPrompt() {
     needRefresh,
     promptInstall: app.promptInstall,
     dismiss,
-    reloadForUpdate,
+    dismissUpdate,
   };
 }

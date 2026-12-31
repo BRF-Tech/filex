@@ -14,7 +14,7 @@
     "install": "Kur",
     "menuInstructions": "Tarayıcınızın menüsünü açıp “Uygulamayı yükle” ya da “Ana ekrana ekle”yi seçin.",
     "iosInstructions": "Paylaş'a dokunun (iOS 26'da önce ⋯, sonra Paylaş), ardından “Ana Ekrana Ekle” ve Ekle'ye dokunun.",
-    "updateAvailable": "Yeni bir sürüm mevcut.",
+    "updated": "{name} güncellendi.",
     "reload": "Yenile",
     "desktopTitle": "filex masaüstü uygulamasını edinin",
     "desktopSubtitle": "Klasörleri bu bilgisayara eşitleyin, arka planda güncel kalsınlar. {platform} için mevcut.",
@@ -266,7 +266,7 @@
     "recovery": "Kurtarma için yönetici oturumu",
     "recoveryNote": "Bu sunucuda parolayla oturum açma kapalı. Burada yalnızca kurulumda oluşturulan yönetici, kurtarma amacıyla oturum açabilir.",
     "redirecting": "SSO oturum açma sayfasına yönlendiriliyorsunuz…",
-    "totpHint": "Doğrulayıcı uygulamanızdaki 6 haneli kodu girin",
+    "totpHint": "Doğrulayıcı uygulamanızdaki 6 haneli kodu veya kurtarma kodlarınızdan birini girin. Her kod bir kez kullanılır: az önce kullandıysanız sonrakini bekleyin",
     "use2fa": "2FA kodu kullan",
     "hide2fa": "2FA kodunu gizle",
     "totpLabel": "2FA kodu",
@@ -1014,6 +1014,10 @@
         "label": "Varsayılan dil",
         "hint": "Dil seçmemiş bir kişinin filex'i okuduğu dil ve sunucunun hesabı olmayan bir adrese yazdığı e-postaların dili.",
         "none": "Tarayıcının dili"
+      },
+      "explorer_single_click_open": {
+        "label": "Dosyaları tek tıkla aç",
+        "hint": "Kendisi seçim yapmamış kişiler için: farenin tek tıklaması dosyayı seçmek yerine açar. Herkes bunu kendi ayarlarından değiştirebilir. Dokunmatik ekranda tek dokunuş her zaman açar."
       },
       "sync_default_interval_minutes": {
         "label": "Depoları tarama sıklığı",

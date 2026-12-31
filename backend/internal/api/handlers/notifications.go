@@ -74,12 +74,25 @@ func (h *Notifications) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	notify.SayRows(notify.PersonLang(user), rows)
+	// A token confined to one folder is not somebody at the panel.
+	if _, rooted := callerRoot(r.Context()); !rooted && knowsPanel(r) {
+		notify.ShowPanel(bellFor(r.Context(), user), rows)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":  rows,
 		"total":  total,
 		"limit":  limit,
 		"offset": offset,
 	})
+}
+
+// knowsPanel reports whether the client says it can open a page of the
+// administrators' panel (`targets=admin`). One that does not - a phone or
+// desktop app from before the kind, an embed whose host has no panel - is
+// answered as it always was: the folder where there is one, else a row that
+// opens nothing, rather than one that looks clickable and is not.
+func knowsPanel(r *http.Request) bool {
+	return r.URL.Query().Get("targets") == string(notify.TargetAdmin)
 }
 
 // bellRead is one page of the caller's bell, and the total of what they may
@@ -798,7 +811,11 @@ func (h *Notifications) AdminList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The history is said in its reader's language too, by the same code.
-	notify.SayRows(notify.PersonLang(auth.UserFrom(r.Context())), rows)
+	u := auth.UserFrom(r.Context())
+	notify.SayRows(notify.PersonLang(u), rows)
+	if u != nil && knowsPanel(r) {
+		notify.ShowPanel(bellFor(r.Context(), u), rows)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":  rows,
 		"total":  total,

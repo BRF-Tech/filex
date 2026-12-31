@@ -31,6 +31,7 @@ import { Lock } from 'lucide-vue-next';
 import { extractError } from '@/api/client';
 import { E2EPolicyApi, type E2EPolicyState, type E2ETenantRow } from '@/api/e2ePolicy';
 import { useCapabilitiesStore } from '@/stores/capabilities';
+import { useAskedRecord } from '@/composables/useAskedRecord';
 import { useTenancy } from '@/composables/useTenancy';
 import Spinner from '@/components/ui/Spinner.vue';
 import EncryptionPolicyCard from '@/components/encryption/EncryptionPolicyCard.vue';
@@ -61,6 +62,9 @@ onMounted(async () => {
     loading.value = false;
   }
 });
+
+/** A request a notification named (`?request=`). */
+const asked = useAskedRecord('request');
 
 /** The platform operator of a multi-tenant install (see the header). */
 const tenancy = useTenancy();
@@ -124,7 +128,7 @@ async function onTenantChanged(id: number): Promise<void> {
         :state="state"
         @saved="(next) => (state = next)"
       />
-      <EncryptionRequestsPanel :tenant-names="operator ? tenantNames : null" />
+      <EncryptionRequestsPanel :asked="asked" :tenant-names="operator ? tenantNames : null" />
       <EncryptionTenantsPanel
         v-if="operator"
         @changed="onTenantChanged"

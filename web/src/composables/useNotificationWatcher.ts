@@ -12,6 +12,11 @@
 // the list was fetched with (stores/notifications → syncUnread), so a quiet
 // instance costs exactly what it cost before.
 //
+// Between two ticks the same call is made when the server says on the live
+// socket that this bell has something new (`bell.changed`), and when the page
+// comes back on screen (core lib/bellNews). The loop stays: a screen with no
+// explorer has no socket, and a socket can be down.
+//
 // ⚠⚠ And it is the SAME list the bell draws. This loop used to fetch its own
 // copy of the unread head for the browser notifications while the bell kept
 // the rows it fetched once per page — so the badge rose and the list never
@@ -26,6 +31,7 @@ import {
   NOTIFY_POLL_MS as POLL_MS,
   appBase,
   notificationHref,
+  onBellNews,
   resolveNotificationTarget,
   rowOpens,
   useNotificationText,
@@ -55,6 +61,7 @@ export function useNotificationWatcher() {
   const { notificationText } = useNotificationText();
 
   let handle: number | null = null;
+  let stopNews: (() => void) | null = null;
   /**
    * The highest notification id that existed when this tab started watching.
    * ⚠ Without a baseline the first poll after a reload would toast every
@@ -62,7 +69,6 @@ export function useNotificationWatcher() {
    */
   const highWater = ref<number | null>(null);
   let lastCount = -1;
-  let inFlight = false;
 
   async function prime(): Promise<void> {
     const ok = await notif.refreshFeed();
@@ -117,19 +123,15 @@ export function useNotificationWatcher() {
     if (fresh.length) highWater.value = Math.max(since, ...fresh.map((n) => n.id));
   }
 
-  async function poll(): Promise<void> {
-    if (inFlight || !auth.isAuthenticated) return;
-    inFlight = true;
-    try {
-      await notif.syncUnread();
-      const count = notif.unreadCount;
-      // Only a RISE means something new arrived. Marking rows read lowers it,
-      // and a lower count must never be read as "there is news".
-      if (lastCount >= 0 && count > lastCount) announceNew();
-      lastCount = count;
-    } finally {
-      inFlight = false;
-    }
+  /** `news`: the server said there is something new (see `syncUnread`). */
+  async function poll(news = false): Promise<void> {
+    if (!auth.isAuthenticated) return;
+    await notif.syncUnread(news);
+    const count = notif.unreadCount;
+    // Only a RISE means something new arrived. Marking rows read lowers it,
+    // and a lower count must never be read as "there is news".
+    if (lastCount >= 0 && count > lastCount) announceNew();
+    lastCount = count;
   }
 
   function start(): void {
@@ -142,13 +144,16 @@ export function useNotificationWatcher() {
     // (lib/brand): asked now, so it is in before the first toast, and only
     // by a browser that may show one.
     if (canShowBrowserNotification(auth.user?.id)) loadBrandAppIcon();
-    void prime().then(poll);
+    void prime().then(() => poll());
     handle = window.setInterval(() => void poll(), NOTIFY_POLL_MS);
+    stopNews = onBellNews(() => void poll(true));
   }
 
   function stop(): void {
     if (handle != null) window.clearInterval(handle);
     handle = null;
+    stopNews?.();
+    stopNews = null;
     lastCount = -1;
     highWater.value = null;
   }

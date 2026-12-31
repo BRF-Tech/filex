@@ -19,7 +19,7 @@
  * — an agent cannot install a plugin, it asks, and the decision is made here.
  * An approval redraws both tabs (`generation`), since it installed something.
  */
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -27,6 +27,7 @@ import StoragePluginsTab from '@/components/plugins/StoragePluginsTab.vue';
 import AppPluginsTab from '@/components/plugins/AppPluginsTab.vue';
 import PluginRequestsPanel from '@/components/plugins/PluginRequestsPanel.vue';
 import DefaultAppsTab from '@/components/plugins/DefaultAppsTab.vue';
+import { useAskedRecord } from '@/composables/useAskedRecord';
 import InstanceSettingsCard from '@/components/settings/InstanceSettingsCard.vue';
 
 type Tab = 'storage' | 'apps' | 'defaults';
@@ -60,13 +61,23 @@ function onAppsLoaded(info: { enabled: boolean; count: number }) {
   if (info.enabled && info.count > 0) activeTab.value = 'apps';
 }
 
+// A notification clicked while this page is on screen changes only the address.
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (TABS.includes(tab as Tab) && tab !== activeTab.value) setTab(tab as Tab);
+  },
+);
+/** A request a notification named (`?request=`): its review opens. */
+const asked = useAskedRecord('request');
+
 /** Bumped when a request was approved: both tabs load again. */
 const generation = ref(0);
 </script>
 
 <template>
   <div class="space-y-4">
-    <PluginRequestsPanel @installed="generation++" />
+    <PluginRequestsPanel :asked="asked" @installed="generation++" />
 
     <nav class="flex gap-1 border-b border-zinc-200 dark:border-zinc-800" role="tablist">
       <button

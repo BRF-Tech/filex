@@ -414,7 +414,7 @@ func (h *SaveText) Save(w http.ResponseWriter, r *http.Request) {
 		// old text searchable (search.ContentFingerprint prefers the etag).
 		size, etag, mtime := storage.Landed(r.Context(), drv, rel, int64(len(body)))
 		next = expectOf(size, mtime)
-		_ = h.Store.UpdateNodeMeta(wctx, existing.ID, size, existing.Mime, etag, mtime)
+		_ = db.RecordWrite(wctx, h.Store, existing, size, existing.Mime, etag, mtime)
 		existing.Size = size
 		existing.Etag = etag
 		existing.BackendMtime = &mtime

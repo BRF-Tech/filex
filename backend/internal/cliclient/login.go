@@ -76,7 +76,7 @@ func (c *Client) Login(ctx context.Context, in LoginRequest) (*LoginResponse, er
 	req.Header.Set("Content-Type", "application/json")
 	raw, err := c.doJSON(req)
 	if err != nil {
-		if IsTOTPRequired(err) {
+		if IsTOTPRequired(err) && strings.TrimSpace(in.TOTP) == "" {
 			return nil, fmt.Errorf("%w (this account has two-factor auth - pass --totp <code>)", err)
 		}
 		if IsCaptchaRefusal(err) {

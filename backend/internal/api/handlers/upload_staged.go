@@ -877,7 +877,7 @@ func (h *StagedUpload) abortRow(w http.ResponseWriter, r *http.Request, row *mod
 //
 // On success: transfer_state → "stored", staging deleted, row deleted.
 // On failure: the row goes to "failed" with the message, the staging directory
-// is KEPT (so a retry costs no bytes) and the node stays "staged".
+// is KEPT (so a retry costs no bytes) and the node says "failed" (markFailed).
 //
 // progress (may be nil) is told the bytes copied to the storage so far and the
 // file's size (issue #144): the ops worker hands them to whoever reads the op,
@@ -947,7 +947,13 @@ func (h *StagedUpload) uploadFailed(ctx context.Context, row *model.StagedUpload
 	}
 	requestID := serverFaultID(nil)
 	err := stagedFailure(terr, requestID)
-	_ = h.Store.UpdateStagedUploadState(ctx, row.ID, model.StagedUploadFailed, apierr.EncodeErr(err))
+	// Retried: a session left "committing" keeps the next failure of the same
+	// file from being marked (markFailed), and is never swept.
+	if serr := retryBookkeeping(ctx, func(c context.Context) error {
+		return h.Store.UpdateStagedUploadState(c, row.ID, model.StagedUploadFailed, apierr.EncodeErr(err))
+	}); serr != nil {
+		slog.Warn("staged upload: state after a failed transfer", slog.String("id", row.ID), slog.String("err", serr.Error()))
+	}
 	level, what := slog.LevelWarn, "staged upload: transfer failed"
 	if cancelled {
 		level, what = slog.LevelInfo, "staged upload: cancelled before it was stored"
@@ -964,12 +970,7 @@ func (h *StagedUpload) uploadFailed(ctx context.Context, row *model.StagedUpload
 	// server log — the node stayed at "staged" (identical to still in
 	// flight), no notification fired, and the user's only clue was that the
 	// file would not download. Mark the node, then tell the user.
-	if row.NodeID != nil {
-		if serr := h.Store.SetNodeTransferState(ctx, *row.NodeID, model.TransferStateFailed); serr != nil {
-			slog.Warn("staged upload: transfer_state failed-mark",
-				slog.Int64("node", *row.NodeID), slog.String("err", serr.Error()))
-		}
-	}
+	h.markFailed(ctx, row, terr)
 	if cancelled {
 		return err
 	}
@@ -987,13 +988,15 @@ func (h *StagedUpload) uploadFailed(ctx context.Context, row *model.StagedUpload
 // word for word ("operation error S3: UploadPart, …"). The driver's error goes
 // to the log under requestID, which the sentence gives the person to report.
 // A refusal the person can act on keeps its own code: a file larger than the
-// storage takes, a storage that cannot be reached, a read-only one, and any
-// failure that already carries a code.
+// storage takes, a name longer than it holds, a storage that cannot be reached,
+// a read-only one, and any failure that already carries a code.
 func stagedFailure(err error, requestID string) error {
 	var said *apierr.Error
 	switch {
 	case storage.IsTooLarge(err):
 		said = apierr.New("storage_too_large", nil, nil)
+	case storage.IsNameTooLong(err):
+		said = apierr.New("name_too_long", nil, nil)
 	case errors.Is(err, storage.ErrUnavailable):
 		said = apierr.New("storage_unavailable", nil, nil)
 	case errors.Is(err, storage.ErrReadOnly):
@@ -1264,12 +1267,12 @@ func (h *StagedUpload) transfer(ctx context.Context, row *model.StagedUpload, pr
 		if err := retryBookkeeping(bctx, func(c context.Context) error {
 			return h.Store.UpdateNodeMeta(db.WithNodeDigest(c, bound), nodeID, size, mime, etag, mtime)
 		}); err != nil {
-			return fmt.Errorf("the bytes are on the storage, but the file's row could not be updated (the upload stays retryable): %w", err)
+			return fmt.Errorf("%w, but the file's row could not be updated (the upload stays retryable): %w", errBytesLanded, err)
 		}
 		if err := retryBookkeeping(bctx, func(c context.Context) error {
 			return h.Store.SetNodeTransferState(c, nodeID, model.TransferStateStored)
 		}); err != nil {
-			return fmt.Errorf("the bytes are on the storage, but the file's row could not be marked stored (the upload stays retryable): %w", err)
+			return fmt.Errorf("%w, but the file's row could not be marked stored (the upload stays retryable): %w", errBytesLanded, err)
 		}
 		node, _ = h.Store.GetNode(bctx, nodeID)
 	}
@@ -1327,11 +1330,7 @@ func (h *StagedUpload) keepWrittenSince(ctx context.Context, drv storage.Driver,
 		return nil
 	}
 	node, err := h.Store.GetNode(ctx, *row.NodeID)
-	if err != nil || node == nil || node.Etag == stagedETag {
-		return nil
-	}
-	obj, err := drv.Stat(ctx, row.StorageKey)
-	if err != nil || obj.Kind == storage.KindDirectory || obj.Size != node.Size || obj.Etag != node.Etag {
+	if err != nil || node == nil || !writtenSince(ctx, drv, row, node, stagedETag) {
 		return nil
 	}
 	if err := h.copyAsVersion(ctx, row.StorageID, node, row.StorageKey); err != nil {
@@ -1342,6 +1341,17 @@ func (h *StagedUpload) keepWrittenSince(ctx context.Context, drv storage.Driver,
 			slog.String("path", row.StorageKey), slog.String("err", err.Error()))
 	}
 	return nil
+}
+
+// writtenSince reports whether node, the upload's row, describes what is on the
+// storage at its key rather than the staged bytes: another surface wrote the
+// file after the upload was accepted.
+func writtenSince(ctx context.Context, drv storage.Driver, row *model.StagedUpload, node *model.Node, stagedETag string) bool {
+	if node.Etag == stagedETag {
+		return false
+	}
+	obj, err := drv.Stat(ctx, row.StorageKey)
+	return err == nil && obj.Kind != storage.KindDirectory && obj.Size == node.Size && obj.Etag == node.Etag
 }
 
 // bookkeepingRetry is the pause before each retry of a catalogue write that

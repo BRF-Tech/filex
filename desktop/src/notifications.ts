@@ -27,6 +27,8 @@ import {
   type NotificationDestination,
   type NotificationTarget,
 } from '../../packages/core/src/lib/notificationTarget.ts';
+// For main.ts, which asks for the panel's pages and opens them in the browser.
+export { KNOWN_TARGETS, notificationHref, resolveNotificationTarget } from '../../packages/core/src/lib/notificationTarget.ts';
 // ⚠⚠ The SENTENCE is the server's: `GET /api/notifications` answers each row
 // with its title and body already said in the reader's language (backend
 // internal/notify say.go) - the words the window's bell, the browser's pop-up,
@@ -163,8 +165,8 @@ export function isUnauthorized(err: unknown): boolean {
  */
 /**
  * Does the app WINDOW carry this destination out? A folder (with the row to
- * select and the app screen to open) and the Trash view do; a share goes to the
- * system browser and `none` only brings the window forward.
+ * select and the app screen to open) and the Trash view do; a share and a page
+ * of the administrators' panel go to the system browser and `none` only brings the window forward.
  *
  * ⚠ This is not a second resolver: the destination still comes from the shared
  * one. It is the desktop's half of the answer only — which of the resolved

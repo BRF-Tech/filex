@@ -8,45 +8,45 @@ import (
 	"github.com/pquerna/otp/totp"
 )
 
-// TestVerifyTOTP proves the second factor is real: only the live RFC-6238
-// code for the secret passes. The previous placeholder accepted ANY 6-digit
-// string, so the "wrong but well-formed" case is the load-bearing assertion.
-func TestVerifyTOTP(t *testing.T) {
-	secret, err := generateTotpSecret()
-	if err != nil {
-		t.Fatalf("generateTotpSecret: %v", err)
+// TestTotpStep: only the RFC 6238 code of the current step and the one beside
+// it on each side passes, and the step is the one the code belongs to.
+func TestTotpStep(t *testing.T) {
+	const secret = "JBSWY3DPEHPK3PXP"
+	at := time.Unix(1_800_000_010, 0)
+	now := at.Unix() / totpPeriod
+	code := func(off int64) string {
+		c, err := totp.GenerateCode(secret, at.Add(time.Duration(off*totpPeriod)*time.Second))
+		if err != nil {
+			t.Fatalf("GenerateCode: %v", err)
+		}
+		return c
 	}
-	now := time.Now()
-	valid, err := totp.GenerateCode(secret, now)
-	if err != nil {
-		t.Fatalf("GenerateCode: %v", err)
+	wrong := "0" + code(0)[1:]
+	if code(0)[0] == '0' {
+		wrong = "1" + code(0)[1:]
 	}
-
-	// A 6-digit code that is NOT the live one. Flip the first digit so it
-	// can never accidentally equal `valid`.
-	wrong := "0" + valid[1:]
-	if valid[0] == '0' {
-		wrong = "1" + valid[1:]
-	}
-
 	cases := []struct {
-		name   string
-		secret string
-		code   string
-		want   bool
+		name, secret, code string
+		step               int64
+		want               bool
 	}{
-		{"valid live code", secret, valid, true},
-		{"valid with surrounding spaces", secret, " " + valid + " ", true},
-		{"wrong 6-digit code", secret, wrong, false},
-		{"too short", secret, "12345", false},
-		{"non-numeric", secret, "abcdef", false},
-		{"empty code", secret, "", false},
-		{"empty secret", "", valid, false},
+		{"this step", secret, code(0), now, true},
+		{"with spaces around it", secret, " " + code(0) + " ", now, true},
+		{"the next one", secret, code(1), now + 1, true},
+		{"the one before", secret, code(-1), now - 1, true},
+		{"two ahead", secret, code(2), 0, false},
+		{"two behind", secret, code(-2), 0, false},
+		{"wrong 6-digit code", secret, wrong, 0, false},
+		{"too short", secret, "12345", 0, false},
+		{"non-numeric", secret, "abcdef", 0, false},
+		{"empty code", secret, "", 0, false},
+		{"empty secret", "", code(0), 0, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := verifyTOTP(tc.secret, tc.code); got != tc.want {
-				t.Fatalf("verifyTOTP(%q,%q)=%v want %v", tc.secret, tc.code, got, tc.want)
+			step, ok := totpStep(tc.secret, tc.code, at)
+			if ok != tc.want || step != tc.step {
+				t.Fatalf("totpStep = %d, %v; want %d, %v", step, ok, tc.step, tc.want)
 			}
 		})
 	}

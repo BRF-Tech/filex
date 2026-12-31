@@ -12,12 +12,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -88,9 +90,19 @@ func (p *serveProc) wait(t *testing.T, d time.Duration) error {
 	}
 }
 
+// freeAddr is an address nothing listens on, for a server that starts later.
+//
+// ⚠ The port is free only until somebody takes it, and on 127.0.0.1 anybody
+// may: another test's listener, or a connection this test opens itself, whose
+// own end gets a port from the same range. Linux answers on all of 127.0.0.0/8,
+// so there the port is one of an address nobody else uses.
 func freeAddr(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	host := "127.0.0.1"
+	if runtime.GOOS == "linux" {
+		host = fmt.Sprintf("127.%d.%d.%d", 1+rand.IntN(254), rand.IntN(256), 1+rand.IntN(254))
+	}
+	l, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -171,61 +171,22 @@ describe('addresses the browser follows', () => {
   });
 });
 
-describe('the service worker registration flow', () => {
-  function fakeWorkbox() {
-    const handlers: Record<string, Array<(e: { isUpdate?: boolean; isExternal?: boolean }) => void>> = {};
-    const wb = {
-      created: null as null | { url: string; scope: string },
-      skipped: 0,
-      addEventListener(type: string, fn: (e: { isUpdate?: boolean; isExternal?: boolean }) => void) {
-        (handlers[type] ??= []).push(fn);
-      },
-      fire(type: string, e: { isUpdate?: boolean; isExternal?: boolean } = {}) {
-        for (const fn of handlers[type] ?? []) fn(e);
-      },
-      register: vi.fn().mockResolvedValue(undefined),
-      messageSkipWaiting() {
-        wb.skipped++;
-      },
-    };
-    return wb;
-  }
+describe('the service worker registration', () => {
+  afterEach(() => vi.unstubAllGlobals());
 
-  it('registers at the base, prompts on a waiting version, reloads when it takes over', async () => {
+  it('is made at the base, with the panel as its scope', async () => {
     setBase('/filex');
-    const wb = fakeWorkbox();
-    const reload = vi.fn();
-    const registered = vi.fn();
-    const sw = registerAppServiceWorker({
-      supported: () => true,
-      reload,
-      onRegisteredSW: registered,
-      createWorkbox: async (url, scope) => {
-        wb.created = { url, scope };
-        return wb;
-      },
-    });
-    await vi.waitFor(() => expect(registered).toHaveBeenCalled());
-    expect(wb.created).toEqual({ url: '/filex/admin/sw.js', scope: '/filex/admin/' });
-    expect(registered.mock.calls[0][0]).toBe('/filex/admin/sw.js');
-    expect(wb.register).toHaveBeenCalledWith({ immediate: true });
-
-    expect(sw.needRefresh.value).toBe(false);
-    wb.fire('waiting');
-    expect(sw.needRefresh.value).toBe(true);
-
-    await sw.updateServiceWorker(true);
-    expect(wb.skipped).toBe(1);
-    wb.fire('controlling', { isUpdate: true });
-    expect(reload).toHaveBeenCalledTimes(1);
+    const register = vi.fn().mockResolvedValue({});
+    vi.stubGlobal('navigator', { serviceWorker: { register } });
+    await registerAppServiceWorker();
+    expect(register).toHaveBeenCalledWith('/filex/admin/sw.js', { scope: '/filex/admin/' });
   });
 
-  it('does nothing where there are no service workers', async () => {
-    const create = vi.fn();
-    const sw = registerAppServiceWorker({ supported: () => false, createWorkbox: create });
-    await sw.updateServiceWorker();
-    expect(create).not.toHaveBeenCalled();
-    expect(sw.needRefresh.value).toBe(false);
+  it('is left out where there are no service workers, or they are refused', async () => {
+    vi.stubGlobal('navigator', {});
+    await expect(registerAppServiceWorker()).resolves.toBeUndefined();
+    vi.stubGlobal('navigator', { serviceWorker: { register: vi.fn().mockRejectedValue(new Error('private window')) } });
+    await expect(registerAppServiceWorker()).resolves.toBeUndefined();
   });
 });
 

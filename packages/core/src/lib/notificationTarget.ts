@@ -39,8 +39,13 @@
  *
  * `app` is one of an app plugin's HOME pages (`open.plugin` + `open.view`,
  * optionally `open.section`) — a notice about a list rather than a file.
+ *
+ * `admin` is a page of the administrators' panel: `id` is one of ADMIN_PAGES,
+ * `record` what to open on it. The server gives it only to a reader who can
+ * open that page, and only to a client that asked for the kind
+ * (`GET /api/notifications?targets=admin`, KNOWN_TARGETS).
  */
-export type NotificationTargetKind = 'file' | 'dir' | 'share' | 'trash' | 'app' | 'settings' | 'none';
+export type NotificationTargetKind = 'file' | 'dir' | 'share' | 'trash' | 'app' | 'settings' | 'admin' | 'none';
 
 /**
  * The typed target the backend puts on every notification row and every
@@ -55,6 +60,8 @@ export interface NotificationTarget {
   storage?: string;
   path?: string;
   id?: string;
+  /** `admin` only: the record to open on the page. */
+  record?: string;
   /**
    * An app plugin asked for one of ITS OWN screens to be opened on the file
    * (`notify_send target.action|view`, docs/APP-PLUGINS-API.md → v2). The
@@ -125,6 +132,9 @@ export type NotificationDestination =
    *  account opens Devices), or their API keys (an app let in). Every surface
    *  that has them opens them over what is on screen. */
   | { kind: 'settings'; pane: SettingsPlace }
+  /** A page of the administrators' panel. A surface that has no panel (an
+   *  embed) never asks for the kind, so it is never handed one. */
+  | { kind: 'admin'; page: AdminPage; record?: string }
   | { kind: 'none' };
 
 /** The settings dialog's panes, as an address names them (`?settings=devices`). */
@@ -139,6 +149,80 @@ export type SettingsPlace = SettingsPane | typeof API_KEYS_PLACE;
 /** `v` when it names a pane, `undefined` for anything else (`1`, a newer server's). */
 export function settingsPane(v: unknown): SettingsPane | undefined {
   return SETTINGS_PANES.find((p) => p === v);
+}
+
+interface AdminPageAddress {
+  /** The web router's name for it, and its address under the panel's base. */
+  route: string;
+  path: string;
+  query?: Record<string, string>;
+  /** Where a record goes: a page of its own, or a query of this one. */
+  record?: { route: string; param: string } | { query: string };
+}
+
+/**
+ * The panel pages a notification can name - a closed list: an id that is not
+ * here opens nothing, and no address ever comes from the row itself. ⚠ The
+ * same ids as `panelPages` in backend/internal/notify/place.go;
+ * web/tests/lib/notificationAdminPages.test.ts holds the two together, and
+ * every address against the router. A record page's address is `path/<record>`.
+ */
+export const ADMIN_PAGES = {
+  updates: { route: 'updates', path: 'updates' },
+  app: { route: 'plugins', path: 'plugins', query: { tab: 'apps' } },
+  'storage-plugins': { route: 'plugins', path: 'plugins', query: { tab: 'storage' } },
+  'plugin-requests': { route: 'plugins', path: 'plugins', record: { query: 'request' } },
+  storages: { route: 'storages', path: 'storages', record: { route: 'storages.edit', param: 'id' } },
+  'storage-space': { route: 'storage-space', path: 'storage-space' },
+  replica: { route: 'replica', path: 'replica', query: { tab: 'failures' } },
+  'replica-report': { route: 'replica', path: 'replica', query: { tab: 'report' } },
+  queue: { route: 'queue', path: 'queue' },
+  'login-security': { route: 'login-security', path: 'login-security' },
+  'auth-providers': { route: 'auth-providers', path: 'auth-providers', record: { route: 'auth-providers.edit', param: 'name' } },
+  'bot-protection': { route: 'bot-protection', path: 'bot-protection' },
+  protection: { route: 'protection', path: 'protection' },
+  users: { route: 'users', path: 'users' },
+  roles: { route: 'roles', path: 'roles' },
+  encryption: { route: 'encryption', path: 'encryption', record: { query: 'request' } },
+  rules: { route: 'rules', path: 'rules', record: { query: 'rule' } },
+  notifications: { route: 'notifications', path: 'notifications' },
+  'my-tenant': { route: 'tenant-self', path: 'my-tenant' },
+  tenants: { route: 'tenants', path: 'tenants' },
+} satisfies Record<string, AdminPageAddress>;
+export type AdminPage = keyof typeof ADMIN_PAGES;
+
+/** An app's own page, which is not under the list's address. */
+const APP_PAGE = { route: 'plugins.app', path: 'plugins/apps', param: 'name' };
+
+/** What a client that can open the panel asks a list with (`targets=`). */
+export const KNOWN_TARGETS = 'admin';
+
+/** What a record may look like: one address segment that means nothing to it
+ *  (backend place.go panelRecordRe). */
+const ADMIN_RECORD = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
+
+/** `v` when it names a panel page this build knows. */
+export function adminPage(v: unknown): AdminPage | undefined {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(ADMIN_PAGES, v) ? (v as AdminPage) : undefined;
+}
+
+/** A panel destination as a route and as an address: one reading for both. */
+function adminAddress(dest: { page: AdminPage; record?: string }): {
+  route: string;
+  params?: Record<string, string>;
+  path: string;
+  query: Record<string, string>;
+} {
+  const at: AdminPageAddress = ADMIN_PAGES[dest.page];
+  const id = dest.record;
+  if (id && dest.page === 'app') {
+    return { route: APP_PAGE.route, params: { [APP_PAGE.param]: id }, path: `${APP_PAGE.path}/${encodeURIComponent(id)}`, query: {} };
+  }
+  if (id && at.record && 'route' in at.record) {
+    return { route: at.record.route, params: { [at.record.param]: id }, path: `${at.path}/${encodeURIComponent(id)}`, query: {} };
+  }
+  const query = { ...at.query, ...(id && at.record && 'query' in at.record ? { [at.record.query]: id } : {}) };
+  return { route: at.route, path: at.path, query };
 }
 
 /** The explorer's address for the Trash view (lib/listing.ts VIRTUAL_SEGMENTS). */
@@ -202,6 +286,13 @@ export function resolveNotificationTarget(
     const id = String(target.id ?? '').trim();
     const pane = id === API_KEYS_PLACE ? API_KEYS_PLACE : settingsPane(id);
     return pane ? { kind: 'settings', pane } : { kind: 'none' };
+  }
+
+  if (target.kind === 'admin') {
+    const page = adminPage(target.id);
+    if (!page) return { kind: 'none' };
+    const record = String(target.record ?? '');
+    return { kind: 'admin', page, ...(ADMIN_RECORD.test(record) ? { record } : {}) };
   }
 
   if (target.kind === 'app') {
@@ -381,6 +472,10 @@ export function notificationRoute(
       hash: '',
     };
   }
+  if (dest.kind === 'admin') {
+    const at = adminAddress(dest);
+    return { name: at.route, params: at.params, query: at.query, hash: '' };
+  }
   if (dest.kind === 'settings') return { name: 'explore', query: { settings: dest.pane }, hash: '' };
   if (dest.kind === 'folder') {
     // ⚠ The app screen travels as QUERY PARAMETERS, not as router state: the
@@ -451,6 +546,11 @@ export function notificationHref(dest: NotificationDestination, base = '/', root
     return dest.section ? `${at}?section=${encodeURIComponent(dest.section)}` : at;
   }
   if (dest.kind === 'settings') return `${prefix}explore?settings=${dest.pane}`;
+  if (dest.kind === 'admin') {
+    const at = adminAddress(dest);
+    const query = Object.entries(at.query).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+    return `${prefix}${at.path}${query.length ? `?${query.join('&')}` : ''}`;
+  }
   if (dest.kind !== 'folder' && dest.kind !== 'trash') return '';
   const q: string[] = [];
   if (dest.select) q.push(`select=${encodeURIComponent(dest.select)}`);

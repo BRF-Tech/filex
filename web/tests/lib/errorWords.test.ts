@@ -107,7 +107,17 @@ describe('sayFailure', () => {
     const err = requestFailure(500, '{"error":"write failed: disk full"}', 'en');
     expect(sayFailure(err, 'fallback')).toEqual({ text: en('err.status.500') });
     expect(sayFailure(err, 'fallback', { t: tr }).text).toBe(tr('err.status.500'));
-    expect(sayFailure(err, 'fallback', { callerAdmin: true }).detail).toContain('disk full');
+    expect(sayFailure(err, 'fallback', { callerAdmin: true }).detail).toBe('write failed: disk full (HTTP 500)');
+  });
+
+  it('an administrator’s second line is words, never the body itself', () => {
+    const line = (status: number, body: string) =>
+      sayFailure(requestFailure(status, body, 'en'), 'fallback', { callerAdmin: true }).detail;
+    expect(line(503, '{"code":"STAGING_GONE","error":"staging_gone","message":"Upload it again."}')).toBe('staging_gone (HTTP 503)');
+    expect(line(500, '{"error":"internal_error","detail":"dial tcp: refused"}')).toBe('dial tcp: refused (HTTP 500)');
+    expect(line(502, '<html><h1>Bad Gateway</h1></html>')).toBe('HTTP 502');
+    expect(line(500, `{"error":"${'x'.repeat(400)}"}`)).not.toContain('{');
+    expect(line(500, 'read error\n')).toBe('read error (HTTP 500)');
   });
 
   it('a refusal the server said is re-said in the server’s words, not translated again', () => {

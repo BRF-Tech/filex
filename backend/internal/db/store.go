@@ -489,6 +489,16 @@ type Store interface {
 	SetTotpPendingSecret(ctx context.Context, id int64, secret string, recoveryCodes []string) error
 	ActivateTotp(ctx context.Context, id int64) error
 	ClearTotp(ctx context.Context, id int64) error
+	// UseTotpRecoveryCode spends one recovery code, given as its digest
+	// (sealstore.RecoveryCodeDigest): true when the account has two-factor on
+	// and held the code, which is gone afterwards. Of two requests with the
+	// same code one gets true. Codes of an enrolment still waiting for its
+	// first code (a pending secret) are not accepted.
+	UseTotpRecoveryCode(ctx context.Context, id int64, digest string) (bool, error)
+	// UseTotpStep spends the authenticator code of one 30-second step: true
+	// when the step is later than every one the account used. Of two requests
+	// with the same code one gets true. ClearTotp forgets the steps.
+	UseTotpStep(ctx context.Context, id int64, step int64) (bool, error)
 
 	// Sessions
 	CreateSession(ctx context.Context, userID int64, token string, expiresAt time.Time, ip, ua string) (*model.Session, error)
@@ -944,6 +954,11 @@ type Store interface {
 	// are in filex's staging area, "stored" once they are on the driver, and
 	// "failed" when the transfer to the driver did not succeed.
 	SetNodeTransferState(ctx context.Context, nodeID int64, state string) error
+	// MoveNodeTransferState and OtherUploadCommitting (transfer_state_sql.go)
+	// are what a failed transfer goes by: the row as it is now, and whether
+	// another upload to the same file is still on its way.
+	MoveNodeTransferState(ctx context.Context, nodeID int64, from, to string) (bool, error)
+	OtherUploadCommitting(ctx context.Context, nodeID int64, id string) (bool, error)
 	// ListUnstoredNodes pages through every LIVE row whose transfer_state is
 	// "staged" or "failed" — bytes a staged upload committed that were never
 	// confirmed on the storage — in id order, after afterID. The staged-upload

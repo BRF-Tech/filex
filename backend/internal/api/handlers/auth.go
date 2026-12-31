@@ -24,7 +24,6 @@ import (
 	"github.com/brf-tech/filex/backend/internal/loginguard"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/returnto"
-	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 	"github.com/brf-tech/filex/backend/internal/tenanturl"
@@ -310,7 +309,25 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		if !verifyTOTP(sealstore.OpenTOTP(h.Store, user.TOTPSecret), req.TOTP) {
+		second, err := spendTOTP(r.Context(), h.Store, user.ID, user.TOTPSecret, req.TOTP)
+		if err != nil {
+			_ = h.Store.DeleteSession(r.Context(), token)
+			writeInternal(w, r, "Login", err)
+			return
+		}
+		if !second {
+			spent, err := spendRecoveryCode(r.Context(), h.Store, user.ID, req.TOTP)
+			if err != nil {
+				_ = h.Store.DeleteSession(r.Context(), token)
+				writeInternal(w, r, "Login", err)
+				return
+			}
+			if spent {
+				h.auditRecoveryCode(r, user)
+			}
+			second = spent
+		}
+		if !second {
 			_ = h.Store.DeleteSession(r.Context(), token)
 			slog.Debug("login refused",
 				slog.String("reason", "invalid two-factor code"),
@@ -575,6 +592,9 @@ func (h *Auth) loginFailed(w http.ResponseWriter, r *http.Request, try *logingua
 	}
 	o := try.Failed(r.Context(), reason)
 	body["message"] = o.Message(lang)
+	if totp {
+		body["message"] = o.CodeMessage(lang)
+	}
 	switch {
 	case o.Locked:
 		h.writeLocked(w, r, o.Scope, o.RetryAfter, body["message"].(string))

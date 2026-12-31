@@ -41,16 +41,24 @@ func RetryAfterSeconds(d time.Duration) int {
 // Message is what to tell the caller about a failed attempt: how many tries are
 // left and at which failure the lock falls — or, when this failure locked, when
 // it opens.
-func (o Outcome) Message(lang string) string {
+func (o Outcome) Message(lang string) string { return o.said(lang, "server.login.failed") }
+
+// CodeMessage is Message for an attempt whose password was right and whose
+// second-factor code was not. A code works once, so a person who signs in on a
+// second device within its 30 seconds gets here with the code on their screen:
+// "Wrong credentials" would send them looking for a wrong password.
+func (o Outcome) CodeMessage(lang string) string { return o.said(lang, "server.login.code_failed") }
+
+func (o Outcome) said(lang, failed string) string {
 	if o.Unlimited {
-		return srvtext.Text(lang, "server.login.failed", nil)
+		return srvtext.Text(lang, failed, nil)
 	}
 	if o.Locked {
 		return lockedText(lang, o.Scope, o.RetryAfter)
 	}
-	key := "server.login.failed_remaining"
+	key := failed + "_remaining"
 	if o.Scope == model.LoginThrottleIP {
-		key = "server.login.failed_remaining_ip"
+		key = failed + "_remaining_ip"
 	}
 	return srvtext.Plural(lang, key, o.Remaining, srvtext.Vars{"limit": strconv.Itoa(o.Limit)})
 }

@@ -262,7 +262,7 @@ func (h *OnlyOffice) Config(w http.ResponseWriter, r *http.Request) {
 		if drv, derr := h.StorageResolver(node.StorageID); derr == nil {
 			src, serr := h.Body.Resolve(r.Context(), drv, node.StorageID, node.Path, node)
 			if serr != nil {
-				writeStagingGone(w, serr)
+				writeStagingGone(w, r, serr)
 				return
 			}
 			if rc, rerr := src.Open(r.Context()); rerr == nil {
@@ -604,7 +604,7 @@ func refuseJSON(storageID int64, status int, code, why string, err error, body m
 
 func refuseStaging(storageID int64, code, why string, err error) *fetchRefusal {
 	return &fetchRefusal{storageID: storageID, status: stagingGoneStatusOf(err), code: code, why: why, err: err,
-		write: func(w http.ResponseWriter) { writeStagingGone(w, err) }}
+		write: func(w http.ResponseWriter) { writeStagingGone(w, nil, err) }}
 }
 
 // openForDocumentServer opens a document's bytes for the document server's

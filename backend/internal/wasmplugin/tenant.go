@@ -656,15 +656,16 @@ func (r *Registry) SetTenantEnabled(ctx context.Context, tenant int64, app strin
 	if err := r.opts.Store.SetAppTenantOff(ctx, p.Row.ID, tenant, !on); err != nil {
 		return err
 	}
-	r.tenantSwitched(ctx, p)
+	r.tenantSwitched(ctx, p, tenant)
 	return nil
 }
 
 // tenantSwitched makes a change of a tenant's switch count at once here: the
-// kept settings of visits are read again, and the streams of a tenant the app
-// is now off for end.
-func (r *Registry) tenantSwitched(ctx context.Context, p *Installed) {
+// kept settings of visits are read again, the streams of a tenant the app is
+// now off for end, and that tenant's open pages list their apps again.
+func (r *Registry) tenantSwitched(ctx context.Context, p *Installed, tenant int64) {
 	r.forgetSettings(p.Row.Name)
+	r.appsChangedIn(tenant)
 	r.media().endOff(ctx, p.Row.ID)
 }
 
@@ -835,7 +836,7 @@ func (r *Registry) SetTenantAllowed(ctx context.Context, id, tenant int64, allow
 	if err := r.opts.Store.SetAppTenantBlocked(ctx, id, tenant, !allowed); err != nil {
 		return err
 	}
-	r.tenantSwitched(ctx, p)
+	r.tenantSwitched(ctx, p, tenant)
 	return nil
 }
 

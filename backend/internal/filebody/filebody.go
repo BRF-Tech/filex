@@ -70,6 +70,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/filecache"
 	"github.com/brf-tech/filex/backend/internal/model"
@@ -82,7 +83,10 @@ import (
 // ErrStagingGone is returned when a node says its bytes are staged but the
 // staging area cannot produce them. Callers must surface it as an error with a
 // message — never as a 404 (the file exists) and never as a partial body.
-var ErrStagingGone = errors.New("filebody: file is still transferring and its staged copy is gone")
+//
+// It carries its code (apierr), so a queued job that met it - a copy, an
+// archive - is said in the reader's language like a read is.
+var ErrStagingGone error = apierr.New("staging_gone", nil, errors.New("filebody: file is still transferring and its staged copy is gone"))
 
 // Resolver resolves byte sources. A nil *Resolver is usable and always answers
 // "the driver" — that is what keeps every construction site (tests, embedders,

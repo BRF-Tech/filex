@@ -7,6 +7,127 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.76.2] - 2026-12-31
+
+For every installation. Update soon if people sign in with two-factor authentication: a code
+now works once. The first start adds one column to the user accounts (migration 00191) and
+rewrites nothing; there is nothing to set.
+
+### Security
+
+- **An authenticator code works once.** The same 6-digit code was accepted again for as long
+  as it was valid, up to 90 seconds, so somebody who saw it typed could use it too. A code
+  that was used, or one older than it, now answers like a wrong one, at sign-in, when
+  two-factor is turned off and after setting it up. Signing in twice within 30 seconds takes
+  the next code, and the refusal says so in place of "Wrong credentials".
+  Reported and fixed by @Kevsosmooth (GHSA-r8pp-w2v3-phwx).
+- **Codes given to turn two-factor off are counted for accounts without a password.** An
+  account that signs in through SSO could try any number; it now has the same limit as
+  guesses at a password. Reported and fixed by @Kevsosmooth
+  (GHSA-r8pp-w2v3-phwx).
+
+### Added
+
+- **An administrator can make one click open a file for the whole server.** The new switch
+  *Admin → General → Open files with a single click* is the default for everyone who has not
+  chosen for themselves under *User settings → Preferences → This device*; a person's own choice
+  still wins. It is off unless you turn it on (double click, as before), applies without a restart,
+  and can be seeded with `FILEX_SINGLE_CLICK_OPEN` or `explorer.single_click_open`.
+  By @Kevsosmooth in [PR #223](https://github.com/BRF-Tech/filex/pull/223).
+
+### Changed
+
+- **Pages, scripts and JSON answers go out compressed, without a proxy to do it.** filex
+  gzips what it writes itself for every browser and program that takes gzip: the web app, the
+  web component, app interfaces and API answers of 1 KB and more. The files of the web app are
+  compressed once and kept; an app's file over 8 MiB goes out as it is. Stored files are sent
+  as they are, whichever way they are fetched, and sign-in answers are never compressed.
+  Nothing to set, and a proxy that compresses already can stay as it is.
+  By @Kevsosmooth in [PR #219](https://github.com/BRF-Tech/filex/pull/219).
+- **The bell shows a new notification at once.** It asked every 15 seconds, so what you
+  had just done could be missing from it for that long. The live connection of an open
+  explorer now says that there is something new (`bell.changed`: no event, no path, no
+  count) and the bell asks right away; it also asks when you come back to the tab. The
+  15-second question stays for when that connection is down. The bell in the desktop app's
+  window does the same. With tenants, a notification addressed to nobody in particular
+  still arrives with the question, so that one tenant learns nothing of another
+  ([docs](docs/REALTIME.md#when-the-bell-has-something-new)).
+  By @Kevsosmooth in [PR #224](https://github.com/BRF-Tech/filex/pull/224).
+- **Open pages follow the installed apps without a reload.** When an administrator installs,
+  updates, switches or removes an app, or changes its actions or which app opens a kind of file,
+  the right-click menu, the *New* menu, the side menu and the details panel of every open
+  explorer follow within a few seconds. An app's window that is open, a file open in one and
+  unsaved changes stay as they are; a new version of it is offered with **Reload**
+  ([docs](docs/REALTIME.md#when-the-installed-apps-change)).
+- **A page that was open while filex was updated says so.** It shows *filex was updated* with
+  a **Reload** button, at the next thing you do or within 15 seconds. Nothing reloads by itself and
+  unsaved changes are asked about as usual. The same notice comes when a part of the page is gone
+  from the updated server, where a click did nothing before
+  ([docs](docs/UPDATES.md#pages-that-are-open-during-an-update)).
+
+### Fixed
+
+- **Every notification leads somewhere.** The ones for administrators had nothing to click. An
+  app's update now opens that app, a request to install one opens its review, a new filex version
+  opens *Updates*, a storage that cannot be read opens that storage, and a rule or an encryption
+  request waiting for approval opens in the panel where it is answered. The bell, the
+  notifications page, a browser or phone notification and the desktop app all go to the same
+  place, and older notifications are followed too. Somebody who cannot open the page is not sent
+  there. A summary of several folders opens the one with the most changes. Webhooks carry the page
+  in `target` for an event that had `none`
+  ([docs](docs/NOTIFICATIONS.md#pages-of-the-admin-panel)).
+- **One reload brings the new version of the admin panel after an update.** The app's service
+  worker kept answering with the version before until its own prompt was pressed or every tab was
+  closed. It now asks the server first and uses the copy it keeps only without a connection. The
+  update to this version still takes two reloads of `/admin/`, a few seconds apart, because the
+  first one is answered by the worker already in the browser.
+- **On SQLite, sign-ins and share links end when they should on a server that is not on UTC.**
+  Times were written on the server's own clock and compared with UTC. A server set to New York
+  ended a sign-in five hours early; one set to Istanbul kept it, and an expired link in the
+  lists, three hours too long. The trash's age limit was off by the same hours. New times are
+  written in UTC; one already stored keeps its old hours until it runs out. PostgreSQL, MySQL
+  and servers on UTC were not affected.
+  By @Kevsosmooth in [PR #225](https://github.com/BRF-Tech/filex/pull/225).
+- **A two-factor recovery code signs you in.** The ten codes shown when two-factor is
+  turned on were stored but never accepted, so a lost authenticator needed an administrator.
+  Each now works once in place of the 6-digit code, at sign-in or to turn two-factor off
+  under User settings → Security, and the audit log says that one was used. A wrong one
+  counts towards the sign-in limit like a wrong code. Setting two-factor up again while it is
+  on is refused (`409 already_on`): it replaced the codes in use before the new
+  authenticator was proven.
+  By @Kevsosmooth in [PR #220](https://github.com/BRF-Tech/filex/pull/220).
+- **A folder no longer looks incomplete while a scan is adding it.** Files copied
+  into a storage from outside filex appeared a part at a time: a folder of 10,000 files
+  opened with 500, then 1,000, and a new folder opened empty until the scan reached it.
+  Until all of a folder is in the catalogue it is now listed from the storage itself.
+  By @Kevsosmooth in [PR #221](https://github.com/BRF-Tech/filex/pull/221).
+- **A file that did not reach the storage says so.** When filex had received an upload and the
+  storage then refused it, the file stayed in the folder and opened like any other, from the
+  server's own disk; only the notification told. It is now marked **Not saved** in the list, the
+  grid, the gallery and the details panel, and the listing carries `transfer_state`
+  ([UPLOADS.md](docs/UPLOADS.md#transfer_state)). When the copy filex kept is gone too, opening
+  the file says that and to upload it again, where the viewer showed the server's raw answer.
+  By @Kevsosmooth in [PR #222](https://github.com/BRF-Tech/filex/pull/222).
+- **A file that cannot be opened or downloaded says why, in your language.** A download the server
+  refused, or a preview opened in a new tab, was a white page with the server's JSON on it; it is now
+  a page with the reason. The viewer gives the reason too where a picture, a sound, a PDF, a video or an
+  office document showed a broken image or a status number. Programs get the same JSON as before.
+- **A file saved over a failed upload is the file.** After an upload that did not reach the storage,
+  a small upload, an editor save or a restored version of the same file was written, but filex went
+  on opening the bytes of the failed upload.
+  By @Kevsosmooth in [PR #222](https://github.com/BRF-Tech/filex/pull/222).
+- **A name an S3 store refuses for its length is called too long.** The upload's failure said that
+  the file could not be saved, with an id to report; it now says to choose a shorter name.
+  By @Kevsosmooth in [PR #222](https://github.com/BRF-Tech/filex/pull/222).
+- **Rewind brings back the right content of a file changed as the record began.** A file saved
+  without a record in the very millisecond filex began to keep one came back as that save left
+  it, not as it was at the chosen moment.
+- **A drive shows what changed in its first moment.** A file somebody saved right after a drive was
+  attached, before its live connection was up, was missing from a folder window that was already open
+  until the folder was opened again.
+- **`filex client login` advises `--totp` only when no code was given.** A refused code got the
+  same advice.
+
 ## [0.76.1] - 2026-12-30
 
 ### Changed

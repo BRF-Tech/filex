@@ -96,4 +96,25 @@ describe('InspectorPanel — plugin sections', () => {
     await flush();
     expect(sections(w)).toHaveLength(0);
   });
+
+  // The list is asked for again while the panel is on screen (lib/appsNews).
+  it('keeps an open section whose app was removed, in its place, until it is closed', async () => {
+    const all = ['a', 'b', 'c'].map((plugin) => ({ ...VIEWS[0], plugin }));
+    const { w } = panel([PDF]);
+    const ids = () =>
+      w.findAll('[data-testid^="inspector-plugin-toggle-"]').map((s) => s.attributes('data-testid')?.split('-')[3]);
+    await w.setProps({ pluginViews: all });
+    expect(ids()).toEqual(['a', 'b', 'c']);
+    await w.find('[data-testid="inspector-plugin-toggle-b-sign-status"]').trigger('click');
+    await flush();
+    const open = w.find('[data-testid="inspector-plugin-b-sign-status"]').element;
+
+    await w.setProps({ pluginViews: [all[2]] });
+    expect(ids(), 'a was closed and goes; b is being used').toEqual(['b', 'c']);
+    expect(w.find('[data-testid="inspector-plugin-b-sign-status"]').element).toBe(open);
+
+    await w.find('[data-testid="inspector-plugin-toggle-b-sign-status"]').trigger('click');
+    await flush();
+    expect(ids()).toEqual(['c']);
+  });
 });

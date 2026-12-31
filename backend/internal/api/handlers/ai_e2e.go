@@ -31,6 +31,7 @@ import (
 	"errors"
 
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/filebody"
 	"github.com/brf-tech/filex/backend/internal/leafname"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
@@ -86,6 +87,9 @@ func aiErrCode(err error) string {
 		// An entry the storage could not answer for (entry_unavailable.go,
 		// #104); the REST answer also names it (writeAIError).
 		return CodeEntryUnavailable
+	case errors.Is(err, filebody.ErrStagingGone):
+		// The upload never reached the storage and its staged copy is gone.
+		return codeStagingGone
 	case errors.Is(err, ops.ErrNoFreeName):
 		// A move whose destination and every name beside it are taken; the
 		// explorer's move answers the same code (manager_mutate.go, task #116).

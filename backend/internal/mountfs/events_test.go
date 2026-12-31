@@ -120,6 +120,24 @@ func TestEvents_WhatOthersDoIsSeenAtOnce(t *testing.T) {
 	}
 }
 
+// A folder is shown as soon as the drive is there, the stream comes a moment
+// later: what somebody saves in between is said once it is up.
+func TestEvents_WhatChangedBeforeTheStreamWasUpIsSaid(t *testing.T) {
+	r := newRig(t)
+	r.save("plan.txt", v1)
+	f := r.fs(func(c *Config) { c.AttrTTL = long })
+	var heard heardOf
+	heard.on(f)
+	if _, err := f.ReadDir(bg, "/"); err != nil {
+		t.Fatal(err)
+	}
+	r.save("early.txt", v1)
+	r.follows(f)
+	eventually(t, "the file saved before the stream was up is said", func() bool {
+		return heard.has(Change{Kind: Created, Path: "/early.txt"})
+	})
+}
+
 // Follow lists folders while programs work in them: an answer that was asked
 // for before something was done here comes in after it. A name that has just
 // been renamed away must not be back, or the next program that makes a file of

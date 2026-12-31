@@ -265,6 +265,7 @@ func (r *Registry) PutShareLinks(ctx context.Context, id int64, on bool) (*Share
 		p.log("info", "no longer opens files on share links")
 		r.media().endShare(0, p.Row.Name)
 	}
+	r.appsChanged()
 	return r.ShareLinks(ctx, id)
 }
 

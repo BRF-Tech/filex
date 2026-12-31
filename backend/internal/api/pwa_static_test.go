@@ -31,6 +31,7 @@ import (
 // notification handlers it imports, workbox's runtime and an icon.
 func pwaBuild() fstest.MapFS {
 	b := fakeBuild()
+	b["admin/nav-sw.js"] = &fstest.MapFile{Data: []byte(`self.addEventListener("fetch",function(){})`)}
 	b["admin/notify-sw.js"] = &fstest.MapFile{Data: []byte(`self.addEventListener("push",function(){})`)}
 	b["admin/workbox-2fbc6a65.js"] = &fstest.MapFile{Data: []byte(`define([],function(){})`)}
 	b["admin/icons/icon-192.png"] = &fstest.MapFile{Data: []byte("\x89PNG\r\n\x1a\n")}
@@ -48,6 +49,7 @@ func TestPWA_TheInstallFilesAreServedAsABrowserNeedsThem(t *testing.T) {
 	for _, tc := range []struct{ path, contentType string }{
 		{"/admin/manifest.webmanifest", "application/manifest+json"},
 		{"/admin/sw.js", "application/javascript; charset=utf-8"},
+		{"/admin/nav-sw.js", "application/javascript; charset=utf-8"},
 		{"/admin/notify-sw.js", "application/javascript; charset=utf-8"},
 		{"/admin/workbox-2fbc6a65.js", "application/javascript; charset=utf-8"},
 		{"/admin/icons/icon-192.png", "image/png"},

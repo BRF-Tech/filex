@@ -454,7 +454,8 @@ func TestDigest_WindowEdgesLoseNothingAndRepeatNothing(t *testing.T) {
 	require.Equal(t, []int{1, 2, 3}, counts, "a row was told twice, or not at all")
 	second := metaOf(t, digests[1])
 	require.Len(t, second.Groups, 2, "two folders, two lines")
-	require.Nil(t, digests[1].Target, "a digest of two folders opens neither")
+	require.Equal(t, &model.NotificationTarget{Kind: model.TargetDir, Storage: "ekip", Path: "Rapor"}, digests[1].Target,
+		"a digest of two folders opens the first of its lines")
 
 	// The administrator's window: five minutes.
 	_, err = dg.SaveDigestPolicy(ctx, model.DigestPolicy{Scope: 0, WindowMinutes: 5})

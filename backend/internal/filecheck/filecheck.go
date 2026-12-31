@@ -212,12 +212,20 @@ func (s *Service) tell(ctx context.Context, passEnded bool) {
 		return
 	}
 	s.lastTold = s.now()
-	if _, err := s.Notify.Send(ctx, notify.Event{
+	ev := notify.Event{
 		Event:    notify.EventFileDamaged,
 		Severity: notify.SeverityError,
 		Meta:     map[string]any{"count": n},
-		Target:   &notify.Target{Kind: notify.TargetNone},
-	}); err != nil {
+	}
+	// One file: a click opens it. More: the page that lists them
+	// (notify place.go). What was just claimed is the newest there is.
+	if n == 1 {
+		if found, _, err := s.Store.ListFileDamage(ctx, 1); err == nil && len(found) == 1 {
+			d := found[0]
+			ev.Node = &notify.NodeRef{StorageID: d.StorageID, Path: d.Path, Name: d.Name, Size: d.Size}
+		}
+	}
+	if _, err := s.Notify.Send(ctx, ev); err != nil {
 		slog.Warn("file check: notice not sent", slog.String("err", err.Error()))
 	}
 }

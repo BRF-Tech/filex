@@ -58,6 +58,7 @@ import ChoiceButtons, { type ChoiceOption } from './ChoiceButtons.vue';
 import ChoiceSelect, { type SelectOption } from './ChoiceSelect.vue';
 import { ONLYOFFICE_VIEWER, openHandlersFor, type OpenHandler } from '../lib/appViewer';
 import { onlyOfficeUsable } from '../lib/serviceGate';
+import { onAppsNews } from '../lib/appsNews';
 import { clearOpenWithChoices, followOpenWithChoices, openWithChoices, setOpenWithChoice } from '../lib/openWith';
 import { labelOf as pluginLabelOf } from '../lib/pluginLabel';
 import type { OpenRule, PluginViewRow } from '../types/Plugins';
@@ -268,6 +269,12 @@ watch(
 );
 const stopFollowingChoices = followOpenWithChoices();
 onBeforeUnmount(stopFollowingChoices);
+// The apps changed while the section is on screen.
+onBeforeUnmount(
+  onAppsNews(() => {
+    if (props.modelValue && section.value === 'preferences') void loadAppHandlers();
+  }),
+);
 
 /** A handler as the person reads it. */
 function handlerName(h: OpenHandler | null, id: string): string {
@@ -2458,10 +2465,13 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
                   <input
                     v-model="totpCode"
                     class="fx-us__input"
-                    inputmode="numeric"
+                    autocapitalize="characters"
+                    spellcheck="false"
                     autocomplete="one-time-code"
+                    aria-describedby="user-settings-totp-code-hint"
                     data-testid="user-settings-totp-code"
                   />
+                  <span id="user-settings-totp-code-hint" class="fx-us__hint">{{ t('profile.totp.codeOrRecovery') }}</span>
                 </label>
                 <div class="fx-us__actions">
                   <button type="button" class="fx-us__btn fx-us__btn--quiet" @click="resetTotp">

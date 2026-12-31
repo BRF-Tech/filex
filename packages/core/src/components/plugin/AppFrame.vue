@@ -86,7 +86,7 @@
  * way. It used to be a prop no host passed: save-as answered `unavailable`
  * everywhere while the documentation promised the dialog (task #149).
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import {
   BRIDGE_VERSION,
   LIMITS,
@@ -244,8 +244,16 @@ const closeBusy = ref(false);
 const generation = ref(0);
 /** The interface's newer address after "Reload" on an approved version. */
 const liveUI = ref<PluginUIRef | null>(null);
-/** What is open: the newer interface once reloaded to it, else the one given. */
-const current = computed<PluginUIRef>(() => liveUI.value ?? props.ui);
+/**
+ * The interface this frame was opened with. ⚠ Kept, not read off the props:
+ * the host's list of apps is asked for again while the frame is open
+ * (lib/appsNews), and following it would replace the interface - and the
+ * unsaved work in it - because an administrator approved a new version. The
+ * newer one comes with "Reload" (`reloadNewer`).
+ */
+const opened = shallowRef({ ui: props.ui, version: props.version });
+/** What is open: the newer interface once reloaded to it, else that one. */
+const current = computed<PluginUIRef>(() => liveUI.value ?? opened.value.ui);
 /** A newer version approved while this frame is open ("" = none). */
 const newer = ref('');
 /** "Updated to" said once per person, on the first opening after an approval. */
@@ -253,7 +261,7 @@ const updatedNote = ref('');
 
 const src = computed(() => props.api.appUIUrl(current.value.url));
 const grants = computed(() => new Set(current.value.grants ?? []));
-const appVersion = computed(() => liveUI.value?.version || props.version || props.ui.version || '');
+const appVersion = computed(() => liveUI.value?.version || opened.value.version || opened.value.ui.version || '');
 const mode = computed<'light' | 'dark'>(() =>
   props.theme === 'dark' || (props.theme !== 'light' && systemDark.value) ? 'dark' : 'light',
 );
@@ -1800,11 +1808,12 @@ onBeforeUnmount(() => {
   unmount();
 });
 watch([src, generation], () => mount());
-// A parent that hands a different interface wins over a reload's.
+// Another app or another of its views in the same frame is another opening.
 watch(
-  () => props.ui,
+  () => [props.app, props.view],
   () => {
     liveUI.value = null;
+    opened.value = { ui: props.ui, version: props.version };
   },
 );
 

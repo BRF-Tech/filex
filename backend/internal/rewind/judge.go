@@ -326,10 +326,12 @@ func (p *planner) target(n *model.Node, t *story, vs []*model.NodeVersion) (cont
 		c = content{size: t.content.Size, etag: t.content.Etag, at: t.content.AtMs, from: max(t.before, p.w.AtMs)}
 	}
 	// Before the journal the versions tell, but not whose they are: the first
-	// one after the moment is what the file held at it.
+	// one after the moment is what the file held at it. ⚠ One made in the very
+	// millisecond the journal began counts too: whether its change was written
+	// down is not known, and it holds the older content either way.
 	if v := firstAfter(vs, p.w.AtMs); p.early && v != nil {
 		at := v.CreatedAt.UnixMilli()
-		if (p.w.RecordSince == nil || at < *p.w.RecordSince) && (t.content == nil || at <= c.at) {
+		if (p.w.RecordSince == nil || at <= *p.w.RecordSince) && (t.content == nil || at <= c.at) {
 			c = content{size: v.Size, etag: v.Etag, at: at, from: at}
 			t.unknown = true
 		}

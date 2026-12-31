@@ -79,7 +79,7 @@ export async function openNotificationTarget(
   // their front door, so clicking a notification in the explorer's bell would
   // throw away the folder they were standing in. For them the bell's own list
   // is the list: marking the row read (the caller does) is the whole click.
-  if (router.resolve({ name: route.name }).meta.requiresAdmin && !useAuthStore().isAdmin) return;
+  if (router.resolve({ name: route.name, params: route.params }).meta.requiresAdmin && !useAuthStore().isAdmin) return;
 
   const hashBefore = window.location.hash;
   const pageBefore = router.currentRoute.value.path;

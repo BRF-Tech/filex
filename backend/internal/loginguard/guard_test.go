@@ -443,6 +443,15 @@ func TestMessagesTellTheTruthInBothLanguages(t *testing.T) {
 	ip := loginguard.Outcome{Scope: model.LoginThrottleIP, Remaining: 2, Limit: 10}.Message("en")
 	require.Contains(t, ip, "from this address")
 
+	// The password was right and the code was not: the code is what is said.
+	code := loginguard.Outcome{Scope: model.LoginThrottleAccount, Remaining: 1, Limit: 5}.CodeMessage("en")
+	require.Equal(t, "The verification code is not right, or it was used already. A code works once: wait for the next one. "+
+		"1 attempt left; the account is locked at failed attempt 5.", code)
+	kod := loginguard.Outcome{Scope: model.LoginThrottleIP, Remaining: 2, Limit: 10}.CodeMessage("tr")
+	require.Equal(t, "Doğrulama kodu doğru değil veya daha önce kullanıldı. Her kod bir kez kullanılır: sonraki kodu bekleyin. "+
+		"2 hakkınız kaldı; 10. hatalı denemede bu adresten girişler kilitlenir.", kod)
+	require.NotContains(t, loginguard.Outcome{Unlimited: true}.CodeMessage("en"), "attempt")
+
 	locked := loginguard.Verdict{Blocked: true, Scope: model.LoginThrottleAccount, RetryAfter: 90 * time.Second}
 	require.Equal(t, "Too many failed attempts: this account is locked. Try again in 2 minutes.", locked.Message("en"),
 		"90 seconds is announced as 2 minutes: never promise a door opens sooner than it does")
@@ -451,7 +460,7 @@ func TestMessagesTellTheTruthInBothLanguages(t *testing.T) {
 	require.Contains(t, loginguard.Verdict{Blocked: true, Scope: model.LoginThrottleIP, RetryAfter: 200 * time.Millisecond}.Message("en"), "1 second")
 
 	// A key missing from the catalogue prints as the key itself.
-	for _, m := range []string{en, tr, ip, locked.Message("en")} {
+	for _, m := range []string{en, tr, ip, code, kod, locked.Message("en")} {
 		require.NotContains(t, m, "server.login.")
 	}
 	require.Equal(t, 60, loginguard.RetryAfterSeconds(time.Minute))

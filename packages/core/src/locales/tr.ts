@@ -1063,6 +1063,10 @@ export const tr: Record<string, string> = {
   'plaintext.badge': 'Şifresiz',
   'plaintext.why':
     'Bu dosya şifreli bir klasörde ama şifreli değil: sunucunun deposunu okuyabilen herkes içeriğini görebilir. Şifrelemek için klasörün kilidi açıkken buraya yeniden yükleyin.',
+  /* An upload that did not reach the storage (lib/notSaved). */
+  'notSaved.badge': 'Kaydedilmedi',
+  'notSaved.why':
+    'filex bu dosyayı aldı, ama dosya depoya ulaşmadı. Nedenini yüklemeyle ilgili bildirim söylüyor.',
   /* 0.50 - why a file has no thumbnail, on the file itself (lib/thumbNote). */
   'thumbNote.corrupt': 'Bozuk',
   'thumbNote.corrupt_why': 'Küçük resim yok: dosya okunamadı. Bozuk ya da eksik olabilir.',
@@ -2882,6 +2886,7 @@ export const tr: Record<string, string> = {
   'profile.passwordChanged': "Parola değiştirildi",
   'profile.saved': "Profil kaydedildi",
   'profile.totp.code': "Doğrulama kodu",
+  'profile.totp.codeOrRecovery': "Doğrulayıcı uygulamanızdaki kod veya henüz kullanmadığınız bir kurtarma kodu.",
   'profile.totp.disable': "2FA'yı kapat",
   'profile.totp.disabled': "Pasif",
   'profile.totp.enable': "2FA'yı aç",

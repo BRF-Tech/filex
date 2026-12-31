@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,17 +44,18 @@ func (Driver) MigrationsFS() embed.FS { return sqlite_migrations.FS }
 
 // Open returns a configured *sql.DB.
 //
-// Default DSN tweaks: WAL mode, busy timeout 5s, foreign keys on.
+// Default DSN tweaks: WAL mode, busy timeout 5s, foreign keys on. Times are
+// written in UTC whatever the server's own zone is: SQLite compares them as
+// text with CURRENT_TIMESTAMP, which is UTC.
 func (Driver) Open(_ context.Context, dsn string) (*sql.DB, error) {
 	if dsn == "" {
 		return nil, errors.New("sqlite: empty DSN")
 	}
 	if !strings.Contains(dsn, "_pragma") {
-		joiner := "?"
-		if strings.Contains(dsn, "?") {
-			joiner = "&"
-		}
-		dsn += joiner + "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+		dsn = withParams(dsn, "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	}
+	if !strings.Contains(dsn, "_timezone") {
+		dsn = withParams(dsn, "_timezone=UTC")
 	}
 	conn, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -62,6 +64,14 @@ func (Driver) Open(_ context.Context, dsn string) (*sql.DB, error) {
 	conn.SetMaxOpenConns(1) // SQLite serializes writes — one writer.
 	db.ShareCommits(conn)
 	return conn, nil
+}
+
+// withParams adds driver parameters to a DSN that may already carry some.
+func withParams(dsn, params string) string {
+	if strings.Contains(dsn, "?") {
+		return dsn + "&" + params
+	}
+	return dsn + "?" + params
 }
 
 // NewStore returns a Store backed by the given *sql.DB.
@@ -1618,10 +1628,11 @@ func (s *Store) SetTotpPendingSecret(ctx context.Context, id int64, secret strin
 }
 
 // ActivateTotp moves the pending secret into totp_secret and flips the
-// totp_enabled flag on.
+// totp_enabled flag on. Without a pending secret it changes nothing: of two
+// confirmations at once the later one would blank the secret.
 func (s *Store) ActivateTotp(ctx context.Context, id int64) error {
 	_, err := s.conn(ctx).ExecContext(ctx,
-		`UPDATE users SET totp_secret=COALESCE(totp_pending_secret,''), totp_pending_secret=NULL, totp_enabled=1, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+		`UPDATE users SET totp_secret=COALESCE(totp_pending_secret,''), totp_pending_secret=NULL, totp_enabled=1, updated_at=CURRENT_TIMESTAMP WHERE id=? AND COALESCE(totp_pending_secret,'')<>''`,
 		id)
 	return err
 }
@@ -1629,9 +1640,69 @@ func (s *Store) ActivateTotp(ctx context.Context, id int64) error {
 // ClearTotp wipes all 2FA state.
 func (s *Store) ClearTotp(ctx context.Context, id int64) error {
 	_, err := s.conn(ctx).ExecContext(ctx,
-		`UPDATE users SET totp_secret=NULL, totp_pending_secret=NULL, totp_enabled=0, totp_recovery_codes_json='[]', updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+		`UPDATE users SET totp_secret=NULL, totp_pending_secret=NULL, totp_enabled=0, totp_recovery_codes_json='[]', totp_last_step=0, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
 		id)
 	return err
+}
+
+// UseTotpRecoveryCode implements db.Store: the list is written back without
+// the code only while it is still the list that was read, so two requests
+// cannot spend one code.
+//
+// ⚠ MySQL runs this too, where the column is JSON: CAST AS CHAR reads and
+// compares it as text on both.
+func (s *Store) UseTotpRecoveryCode(ctx context.Context, id int64, digest string) (bool, error) {
+	// A lost write means another request spent a code; an account has ten.
+	for range 20 {
+		var held sql.NullString
+		err := s.conn(ctx).QueryRowContext(ctx,
+			`SELECT CAST(totp_recovery_codes_json AS CHAR) FROM users
+			 WHERE id=? AND totp_enabled=1 AND COALESCE(totp_pending_secret,'')=''`, id).Scan(&held)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		raw := held.String
+		if raw == "" {
+			return false, nil
+		}
+		var codes []string
+		if err := json.Unmarshal([]byte(raw), &codes); err != nil {
+			return false, fmt.Errorf("recovery codes of user %d: %w", id, err)
+		}
+		i := slices.Index(codes, digest)
+		if i < 0 {
+			return false, nil
+		}
+		left, err := json.Marshal(slices.Delete(codes, i, i+1))
+		if err != nil {
+			return false, err
+		}
+		res, err := s.conn(ctx).ExecContext(ctx,
+			`UPDATE users SET totp_recovery_codes_json=?, updated_at=CURRENT_TIMESTAMP
+			 WHERE id=? AND totp_enabled=1 AND COALESCE(totp_pending_secret,'')=''
+			   AND CAST(totp_recovery_codes_json AS CHAR)=?`, string(left), id, raw)
+		if err != nil {
+			return false, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 1 {
+			return n == 1, err
+		}
+	}
+	return false, fmt.Errorf("recovery codes of user %d: changed by too many requests at once", id)
+}
+
+// UseTotpStep implements db.Store.
+func (s *Store) UseTotpStep(ctx context.Context, id int64, step int64) (bool, error) {
+	res, err := s.conn(ctx).ExecContext(ctx,
+		`UPDATE users SET totp_last_step=? WHERE id=? AND totp_last_step<?`, step, id, step)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 func (s *Store) UpdateUserLocale(ctx context.Context, id int64, locale, tz string) error {

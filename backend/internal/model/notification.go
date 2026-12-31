@@ -33,6 +33,12 @@ type Notification struct {
 	// open — the client reads a missing `target` as kind "none".
 	Target *NotificationTarget `json:"target,omitempty"`
 
+	// Panel is, at read time, the page of the administrators' panel the row
+	// is about (notify place.go), whoever reads it. Never stored and never
+	// on the wire: it takes Target's place only for a reader who can open the
+	// page, through a client that knows the kind (notify.ShowPanel).
+	Panel *NotificationTarget `json:"-"`
+
 	// UserName is the display name of the person a user-scoped row belongs
 	// to, filled on the admin list only (notify.Service.List with no user).
 	// The audit page's Scope column printed `user #2` — a database id is not
@@ -136,6 +142,11 @@ const (
 	// their API keys ("api-keys"): a notice about their account, not about a
 	// file.
 	TargetSettings NotificationTargetKind = "settings"
+	// TargetAdmin opens a page of the administrators' panel: ID is one of the
+	// closed list of notify's panel pages, Record what to open on it. ⚠ It is
+	// worked out from the event and its facts (notify place.go) and never
+	// stored, so no emitter and no app can hand one in.
+	TargetAdmin NotificationTargetKind = "admin"
 )
 
 // NotificationTarget is the typed "where does this go" of one notification.
@@ -155,8 +166,11 @@ type NotificationTarget struct {
 	Storage string                 `json:"storage,omitempty"`
 	Path    string                 `json:"path,omitempty"`
 	// ID is the opaque id of a target that is not a path — the share token
-	// for TargetShare, the pane for TargetSettings.
+	// for TargetShare, the pane for TargetSettings, the page for TargetAdmin.
 	ID string `json:"id,omitempty"`
+	// Record is what to open on the page (TargetAdmin only): an app's name, a
+	// request's or a storage's number. Absent: the page as it is.
+	Record string `json:"record,omitempty"`
 	// Open, when set, says what to do once the file is reached: start an
 	// app-plugin action or view on it (a "sign this" notification lands the
 	// reader in the signing screen, not merely on the file).
@@ -190,16 +204,17 @@ func TargetFromMeta(meta json.RawMessage) *NotificationTarget {
 	if err := json.Unmarshal(meta, &wrap); err != nil {
 		return nil
 	}
-	if wrap.Target == nil || wrap.Target.Kind == "" || wrap.Target.Kind == TargetNone {
+	// TargetAdmin is never written, so a stored one is not ours to follow.
+	if wrap.Target == nil || wrap.Target.Kind == "" || wrap.Target.Kind == TargetNone || wrap.Target.Kind == TargetAdmin {
 		return nil
 	}
 	return wrap.Target
 }
 
-// HydrateTarget fills the read-only Target field from MetaJSON. Called on
-// every row the bell hands out (notify.Service.List), so the API item carries
-// `target` as a top-level field instead of making each client dig through
-// `meta`.
+// HydrateTarget fills the read-only Target field from MetaJSON, so the API
+// item carries `target` as a top-level field instead of making each client dig
+// through `meta`. notify calls it on every row the bell hands out and then
+// fills in what the row did not store (notify place.go).
 func (n *Notification) HydrateTarget() {
 	if n == nil {
 		return

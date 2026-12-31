@@ -515,6 +515,8 @@ export interface Capabilities {
    *  demo_mode is on — the demo landing publishes these credentials. */
   demo_pass?: string;
   default_locale?: string | null;
+  /** "single" when the server's default is one click to open; else absent. */
+  default_open_trigger?: 'single' | 'double' | null;
   /** The changes this server runs as jobs of its operations queue when asked
    *  with `queued=1` (`rename`, `restore`, `purge`). Absent on an older server,
    *  which makes them inside the request. */
@@ -960,14 +962,17 @@ export type WebhookStatus = 'pending' | 'sent' | 'failed' | 'skipped';
  * whole point of the field is that one rule decides where every surface lands.
  */
 export interface NotificationTargetRef {
-  /** `trash` — the Trash view, the item deleted from `path` selected. */
-  kind: 'file' | 'dir' | 'share' | 'trash' | 'none';
+  /** `trash` — the Trash view, the item deleted from `path` selected.
+   *  `admin` — a page of this panel. */
+  kind: 'file' | 'dir' | 'share' | 'trash' | 'app' | 'settings' | 'admin' | 'none';
   /** Storage NAME, not id — the explorer addresses storages by name. */
   storage?: string;
   /** Path inside that storage, relative, no `<storage>://` prefix. */
   path?: string;
-  /** Share token, for `kind: 'share'`. */
+  /** Share token, for `kind: 'share'`; the pane or the page for `settings`, `admin`. */
   id?: string;
+  /** What to open on an `admin` page. */
+  record?: string;
 }
 
 export interface NotificationItem {

@@ -202,6 +202,8 @@ type service struct {
 	// The digest (digest.go): nil when it is off. viewer is guarded by mu.
 	dig    *digestRuntime
 	viewer Viewer
+	// onBell (SetBellNews) is guarded by mu.
+	onBell func(userID *int64)
 	now    func() time.Time
 	mail   MailFunc
 
@@ -261,6 +263,7 @@ func (s *service) Send(ctx context.Context, e Event) (int64, error) {
 		// addressee's, or for a broadcast everybody's whose bell takes it. A
 		// held row is pushed as its digest, which wakes the pass in turn.
 		s.wakePush(e.UserID)
+		s.bellNews(e.UserID)
 	}
 	if e.NoWebhook {
 		_ = s.store.UpdateWebhookStatus(db.Together(context.Background()), id, string(WebhookStatusSkipped), SkipSibling)
@@ -389,7 +392,8 @@ func (s *service) stampE2eRoot(ctx context.Context, e Event) Event {
 // persisted meta_json next to the free-form Meta map, so the in-app
 // history keeps the event context without extra columns.
 func marshalMeta(e Event) ([]byte, error) {
-	hasTarget := e.Target != nil && e.Target.Kind != "" && e.Target.Kind != TargetNone
+	// A panel page is worked out when the row is read (place.go), never stored.
+	hasTarget := e.Target != nil && e.Target.Kind != "" && e.Target.Kind != TargetNone && e.Target.Kind != TargetAdmin
 	if len(e.Meta) == 0 && e.Node == nil && e.Share == nil && e.Actor == nil && e.Mail == nil && !hasTarget {
 		return []byte("{}"), nil
 	}
@@ -443,8 +447,26 @@ func marshalMeta(e Event) ([]byte, error) {
 // An emitter that set no target at all still gets one: a share ref means the
 // share, a node means the file. That default is what stops a new emitter from
 // silently producing unclickable notifications.
+//
+// ⚠ An event with nothing to open but a page of the administrators' panel says
+// that page (panelPlace): what a webhook receiver reads. It is not stored.
 func (s *service) resolveTarget(ctx context.Context, e Event) *Target {
+	if t := s.emittedTarget(ctx, e); t.Kind != TargetNone {
+		return t
+	}
+	if p := panelPlace(e.Event, factsOfEvent(e)); p != nil {
+		return p
+	}
+	return &Target{Kind: TargetNone}
+}
+
+// emittedTarget is the target the emitter set, or the event's own place where
+// it set none (place.go).
+func (s *service) emittedTarget(ctx context.Context, e Event) *Target {
 	t := e.Target
+	if t == nil {
+		t = placeOf(e.Event, factsOfEvent(e))
+	}
 	if t == nil {
 		switch {
 		case e.Share != nil && strings.TrimSpace(e.Share.Token) != "":
@@ -1006,6 +1028,7 @@ func (s *service) read(ctx context.Context, userID *int64, onlyUnread bool, mute
 	// on one surface and missing on the other — and neither can show a row
 	// about filex's own directories, whenever it was recorded (personview.go).
 	kept := rows[:0]
+	names := map[int64]string{}
 	for _, n := range rows {
 		if !sanitizeRow(n) {
 			// Only a row the SQL filter could not recognise by its body gets
@@ -1013,7 +1036,7 @@ func (s *service) read(ctx context.Context, userID *int64, onlyUnread bool, mute
 			total--
 			continue
 		}
-		n.HydrateTarget()
+		s.hydrate(ctx, n, names)
 		kept = append(kept, n)
 	}
 	if userID == nil {
@@ -1113,6 +1136,25 @@ func (s *service) SetWebhookLang(lang string) {
 	s.mu.Lock()
 	s.webhookLang = strings.TrimSpace(lang)
 	s.mu.Unlock()
+}
+
+// SetBellNews installs what is told when a bell has a new row to show: the
+// addressee's id, or nil for a broadcast. A row held for a digest is not news;
+// its digest is. The realtime hub is made after this service (api.BuildRouter).
+// fn must not block.
+func (s *service) SetBellNews(fn func(userID *int64)) {
+	s.mu.Lock()
+	s.onBell = fn
+	s.mu.Unlock()
+}
+
+func (s *service) bellNews(userID *int64) {
+	s.mu.RLock()
+	fn := s.onBell
+	s.mu.RUnlock()
+	if fn != nil {
+		fn(userID)
+	}
 }
 
 func (s *service) WebhookConfig() (string, bool) {

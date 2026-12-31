@@ -381,8 +381,8 @@ export async function hasVideoTrack(src: string, opts: MediaFetchOptions = {}): 
 export type SourceProbe =
   /** The address answers with the file: what failed is the browser's decoding. */
   | { kind: 'ok' }
-  /** The server answered with an error status. */
-  | { kind: 'server'; status: number }
+  /** The server answered with an error status; `body` is what it said. */
+  | { kind: 'server'; status: number; body?: string }
   /** No connection (the browser says it is offline). */
   | { kind: 'network' }
   /** Not known: the request itself failed, and that can be a refused
@@ -404,8 +404,12 @@ export async function probeSource(src: string, opts: MediaFetchOptions = {}): Pr
       credentials: local ? undefined : opts.credentials,
       signal: opts.signal,
     });
-    void res.body?.cancel().catch(() => {});
-    return res.ok ? { kind: 'ok' } : { kind: 'server', status: res.status };
+    if (res.ok) {
+      void res.body?.cancel().catch(() => {});
+      return { kind: 'ok' };
+    }
+    const body = await res.text().catch(() => '');
+    return { kind: 'server', status: res.status, ...(body ? { body } : {}) };
   } catch {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return { kind: 'network' };
     return { kind: 'unknown' };

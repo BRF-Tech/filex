@@ -425,6 +425,16 @@ func (h *Manager) List(w http.ResponseWriter, r *http.Request) {
 // onto the FileNode shape the SFC expects. No driver round-trip — the
 // sync worker keeps the cache fresh.
 func (h *Manager) listVuefinder(w http.ResponseWriter, r *http.Request, action string) {
+	if action == "preview" || action == "download" {
+		// The two a browser navigates to: whatever refuses them, the path, the
+		// permissions or the storage, is a page there.
+		refusalsAsPage(w, r, h.Templates, func(w http.ResponseWriter) { h.serveVuefinder(w, r, action) })
+		return
+	}
+	h.serveVuefinder(w, r, action)
+}
+
+func (h *Manager) serveVuefinder(w http.ResponseWriter, r *http.Request, action string) {
 	q := r.URL.Query()
 	// confinedPath: a confined caller that names no `?path=` (the middleware
 	// rewrites only one that is there) lists its root, not the top of the
@@ -722,7 +732,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 	}
 	src, err := h.Body.Resolve(r.Context(), drv, s.ID, rel, nil)
 	if err != nil {
-		writeStagingGone(w, err)
+		writeStagingGone(w, r, err)
 		return
 	}
 	stat, err := src.Stat(r.Context())
@@ -852,7 +862,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 		if r.Header.Get("Range") == "" {
 			rc, err := src.Open(r.Context())
 			if err != nil {
-				writeStagingGone(w, err)
+				writeStagingGone(w, r, err)
 				return
 			}
 			seek.Adopt(rc)
@@ -867,7 +877,7 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 	// resume works.
 	rc, err := src.Open(r.Context())
 	if err != nil {
-		writeStagingGone(w, err)
+		writeStagingGone(w, r, err)
 		return
 	}
 	defer rc.Close()
@@ -992,7 +1002,10 @@ func (h *Manager) vfIndex(w http.ResponseWriter, r *http.Request, s *model.Stora
 	// storage showed the handful of entries the first scan had reached, for
 	// as long as that scan ran. Afterwards the cache is authoritative (a
 	// truly empty folder returns [] without an extra driver call).
-	if !vouched {
+	//
+	// Asked again now the rows are read: a scan may have begun on this folder
+	// in between.
+	if !vouched || !h.vouchesFor(s, rel) {
 		if h.vfIndexMerged(w, r, s, rel, dirname, storageNames, dirsOnly, set, nodes) {
 			return
 		}
@@ -1729,6 +1742,10 @@ func (h *Manager) e2eNodeRows(ctx context.Context, storageID int64, nodes []*mod
 // Auth: requires an authenticated user (route is mounted behind the auth
 // middleware). Future RBAC checks slot in here once per-storage ACLs land.
 func (h *Manager) Read(w http.ResponseWriter, r *http.Request) {
+	refusalsAsPage(w, r, h.Templates, func(w http.ResponseWriter) { h.read(w, r) })
+}
+
+func (h *Manager) read(w http.ResponseWriter, r *http.Request) {
 	if h.StorageResolver == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "no storage resolver"})
 		return
@@ -1852,7 +1869,7 @@ func (h *Manager) Read(w http.ResponseWriter, r *http.Request) {
 
 	src, err := h.Body.Resolve(r.Context(), drv, storageID, filePath, known)
 	if err != nil {
-		writeStagingGone(w, err)
+		writeStagingGone(w, r, err)
 		return
 	}
 
@@ -1876,7 +1893,7 @@ func (h *Manager) Read(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
 		}
-		writeStagingGone(w, err)
+		writeStagingGone(w, r, err)
 		return
 	}
 	defer rc.Close()
@@ -2083,6 +2100,7 @@ func projectFileNodes(adapter string, nodes []*model.Node, dirsOnly bool, set *a
 		// it does not just vanish, and flagged, so the explorer can say why
 		// nothing works on it (packages/core lib/unavailable).
 		unavailableFields(entry, n)
+		transferFields(entry, n)
 		if n.SHA256 != "" {
 			entry["sha256"] = n.SHA256
 		} else if n.SHA256State != "" {

@@ -18,16 +18,10 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
-vi.mock('@/lib/serviceWorker', async () => {
-  const { ref } = await import('vue');
-  return {
-    registerAppServiceWorker: vi.fn(() => ({
-      needRefresh: ref(false),
-      updateServiceWorker: vi.fn(async () => {}),
-    })),
-    swLocation: () => ({ url: '/admin/sw.js', scope: '/admin/' }),
-  };
-});
+vi.mock('@/lib/serviceWorker', () => ({
+  registerAppServiceWorker: vi.fn(async () => {}),
+  swLocation: () => ({ url: '/admin/sw.js', scope: '/admin/' }),
+}));
 
 // #219: the installation's name, as GET /api/branding answers it, and the
 // manifest the browser installs from, as the server writes it.

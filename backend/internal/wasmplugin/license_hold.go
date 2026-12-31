@@ -46,6 +46,7 @@ func (r *Registry) SetLicenseHold(app, reason string) {
 		if before != reason {
 			// A held app brings no office engine (OfficeEngines).
 			r.enginesChanged()
+			r.appsChanged()
 		}
 	}
 }

@@ -1501,6 +1501,13 @@ polled at the interval and judged like `poll` (`polls_instead: true`). A save
 `_update` MCP tools) answers with the same judgement for the saved interval,
 as `interval_advice`.
 
+**Opening a folder while a scan runs.** A folder the scan has not finished with -
+one that was just copied in from outside, or a very big one - is listed from the
+storage itself until all of it is in the catalogue. The server keeps those
+folders in memory: after a restart in the middle of a scan such a folder can look
+incomplete until the next scan has listed it. A file that is not in the catalogue yet has no tags, no thumbnail
+and is not found by the search until the scan reaches it.
+
 **Rescanning one folder.** `POST /api/admin/storages/{id}/sync?path=<folder>`
 rescans a single catalogued folder's subtree instead of the whole storage - for
 when you know what changed and a full scan is expensive (169,000 rows is about

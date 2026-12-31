@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, openSignedIn } from '../helpers/auth';
 import { dropStorageByName, newAuthedRequest, seedLocalStorage, storageRoot } from '../helpers/seed';
 import { readWebPrefs, restoreWebPrefs, setAccountViewMode, WEB_PREFS_URL } from '../helpers/prefs';
-import { settled } from '../helpers/stable';
+import { enterFolder, settled } from '../helpers/stable';
 
 const PW = 'correct horse battery staple';
 const PW2 = 'another horse battery staple';
@@ -62,7 +62,7 @@ function row(page: Page, name: string) {
   return page.locator('.fe-list__row[data-fe-path]').filter({ has: page.locator('.fe-list__name', { hasText: name }) }).first();
 }
 async function enter(page: Page, folder: string, password: string) {
-  await (await settled(row(page, folder))).dblclick();
+  await enterFolder(row(page, folder));
   if (!password) return;
   await unlock(page, password);
   await expect(page.locator('.fe-e2e-strip')).toBeVisible({ timeout: 20_000 });

@@ -37,7 +37,7 @@ function rule(extra: Partial<Rule> = {}): Rule {
 
 type Answers = Record<string, unknown | ((body: unknown) => unknown)>;
 let open: VueWrapper | null = null;
-async function setup(answers: Answers, o: { admin?: boolean; locale?: 'en' | 'tr'; startAt?: string } = {}) {
+async function setup(answers: Answers, o: { admin?: boolean; locale?: 'en' | 'tr'; startAt?: string; show?: { id: number } } = {}) {
   const call = vi.fn(async (method: string, path: string, body?: unknown) => {
     const key = `${method} ${path}`;
     if (!(key in answers)) throw new Error(`unexpected ${key}`);
@@ -46,7 +46,7 @@ async function setup(answers: Answers, o: { admin?: boolean; locale?: 'en' | 'tr
   });
   const w = mount(RulesPanel, {
     props: {
-      client: rulesClient(call as never, o.admin), locale: o.locale ?? 'en', startAt: o.startAt,
+      client: rulesClient(call as never, o.admin), locale: o.locale ?? 'en', startAt: o.startAt, show: o.show,
       errorText: (e: unknown, f: string) => (e as Error).message || f,
     },
     attachTo: document.body,
@@ -64,6 +64,18 @@ const id = (name: string) => `[data-testid="${name}"]`;
 const list = (rules: Rule[], extra = {}) => ({ rules, allowed: true, limits: { rules: 50, actions: 3, tags: 20, per_hour: 500 }, ...extra });
 const everybody = (rules: Rule[], waiting = 0) => ({ rules, enabled: true, waiting });
 const saves = (call: ReturnType<typeof vi.fn>) => call.mock.calls.filter(([m, p]) => m !== 'GET' && p !== '/rules/preview');
+
+describe('RulesPanel, a rule a notification named', () => {
+  it('opens its details; one that is gone leaves the list', async () => {
+    const answers = { 'GET /rules': everybody([rule()]), 'GET /rules/7/runs?before=0': { runs: [], next: 0 } };
+    const { w } = await setup(answers, { admin: true, show: { id: 7 } });
+    expect(w.find(id('rules-open-7')).exists(), 'not the list').toBe(false);
+    expect(w.text()).toContain(rule().name);
+    w.unmount();
+    const gone = await setup(answers, { admin: true, show: { id: 99 } });
+    expect(gone.w.find(id('rules-open-7')).exists()).toBe(true);
+  });
+});
 
 describe('RulesPanel, a person', () => {
   it('saves only what was previewed, after the preview', async () => {

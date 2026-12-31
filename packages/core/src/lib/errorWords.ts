@@ -86,6 +86,9 @@ export interface RequestFailure extends Error {
   code?: string;
   /** The raw body, clipped — NEVER shown to a regular user. */
   detail?: string;
+  /** What the refusal says to an administrator, read out of the body
+   *  (`adminLine`): the second line of `sayFailure`. */
+  tech?: string;
   /** Marks an Error whose `message` is already the sentence. */
   said?: true;
   /** `admin_hint` — the fix, which the SERVER sends only to a caller who can
@@ -199,6 +202,17 @@ function refusalWordsWith(status: number, body: string, t: T, whole: Pick<Reques
   return statusWordsWith(status, t);
 }
 
+/**
+ * An administrator's second line for a refusal: what the body says, not the
+ * body. A viewer drew `{"code":"STAGING_GONE","error":"…"}` where the file
+ * would have been, and a proxy's error page came out as its HTML.
+ */
+function adminLine(status: number, body: string, fields: Record<string, unknown>): string {
+  const own = [fields.detail, fields.error].find((v): v is string => typeof v === 'string' && v.trim() !== '');
+  const text = own ?? (/^\s*[<{[]/.test(body) ? '' : body.trim());
+  return text ? `${text.slice(0, 300)} (HTTP ${status})` : `HTTP ${status}`;
+}
+
 /** An HTTP refusal as an Error carrying its own sentence. */
 export function requestFailure(status: number, body: string, locale: string | undefined): RequestFailure {
   const fields = fieldsOf(body);
@@ -207,6 +221,7 @@ export function requestFailure(status: number, body: string, locale: string | un
   err.status = status;
   err.code = refusalCode(body);
   err.detail = body.slice(0, 300);
+  err.tech = adminLine(status, body, fields);
   err.said = true;
   if (server) err.server = server;
   const hint = fields.admin_hint;
@@ -309,7 +324,7 @@ export function sayFailure(
 ): SaidFailure {
   const e = err as Partial<RequestFailure> | null | undefined;
   const said = e?.said === true;
-  const raw = said ? (e?.detail ?? '') : e instanceof Error ? e.message : err ? String(err) : '';
+  const raw = said ? (e?.tech ?? e?.detail ?? '') : e instanceof Error ? e.message : err ? String(err) : '';
   const text = !said
     ? fallback
     : opts.t && typeof e?.status === 'number'

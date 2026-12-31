@@ -139,16 +139,16 @@ func SayRows(lang string, rows []*model.Notification) {
 
 // Opens reports whether a click on a row with target t goes somewhere: a
 // share with its token, an app's home page with its view, the Trash view, a
-// file or a folder with its storage. ⚠ The ONE rule: the API says it on every
-// row (`opens`) and a push carries it (`open`), so the bell, the page's pop-up
-// and a phone agree; Send already downgrades half an address to `none`
+// file or a folder with its storage, a panel page by its name. ⚠ The ONE rule:
+// the API says it on every row (`opens`) and a push carries it (`open`), so the
+// bell, the page's pop-up and a phone agree; Send already downgrades half an address to `none`
 // (resolveTarget), and this is the verdict on what is left.
 func Opens(t *model.NotificationTarget) bool {
 	if t == nil {
 		return false
 	}
 	switch t.Kind {
-	case TargetShare, TargetSettings:
+	case TargetShare, TargetSettings, TargetAdmin:
 		return strings.TrimSpace(t.ID) != ""
 	case TargetApp:
 		return t.Open != nil && strings.TrimSpace(t.Open.Plugin) != "" && strings.TrimSpace(t.Open.View) != ""

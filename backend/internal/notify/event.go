@@ -229,6 +229,9 @@ var operatorEvents = []EventType{
 // asynchronously from the API mutation handlers; webhook targets filter
 // on these names via their per-target events allow-list.
 //
+// ⚠ Every event of this file has its place in place.go: where a click on it
+// goes. place_test.go fails until a new one is decided.
+//
 // ⚠ This const block is the SINGLE SOURCE OF TRUTH for the subscribable
 // event catalogue. The rule is mechanical: an EventType whose value contains
 // a dot is a webhook-v2 event an operator can tick in the admin UI, and the
@@ -398,6 +401,7 @@ const (
 	TargetTrash    = model.TargetTrash
 	TargetApp      = model.TargetApp
 	TargetSettings = model.TargetSettings
+	TargetAdmin    = model.TargetAdmin
 )
 
 // SettingsTarget addresses a pane of the reader's own settings dialog

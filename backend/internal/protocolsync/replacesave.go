@@ -576,7 +576,7 @@ func (s *Syncer) adoptFromTrash(ctx context.Context, st *model.Storage, old *mod
 	if mime == "" {
 		mime = m.mime
 	}
-	if err := s.Store.UpdateNodeMeta(db.WithNodeDigest(ctx, m.sha), old.ID, m.size, mime, m.etag, m.mtime); err != nil {
+	if err := db.RecordWrite(db.WithNodeDigest(ctx, m.sha), s.Store, old, m.size, mime, m.etag, m.mtime); err != nil {
 		s.warn("node meta update after a save by replacement",
 			slog.Int64("node", old.ID), slog.String("path", dst), slog.String("err", err.Error()))
 	}
@@ -615,7 +615,7 @@ func (s *Syncer) adoptInPlace(ctx context.Context, st *model.Storage, srcClean, 
 	if mime == "" {
 		mime = m.mime
 	}
-	if err := s.Store.UpdateNodeMeta(db.WithNodeDigest(ctx, m.sha), doc.ID, m.size, mime, m.etag, m.mtime); err != nil {
+	if err := db.RecordWrite(db.WithNodeDigest(ctx, m.sha), s.Store, doc, m.size, mime, m.etag, m.mtime); err != nil {
 		s.warn("node meta update after a save by rename",
 			slog.Int64("node", doc.ID), slog.String("path", dstClean), slog.String("err", err.Error()))
 	}

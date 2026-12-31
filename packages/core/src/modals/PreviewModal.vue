@@ -51,6 +51,7 @@ import { fileIconTile } from '../lib/fileIcons';
 import { visibleName } from '../lib/nameRule';
 import { actionIconSvg } from '../lib/actionIcons';
 import { requestFailure, sayFailure } from '../lib/errorWords';
+import { probeSource } from '../lib/mediaTracks';
 import { inlinePdfViewer, mediaBlobType, mediaFetchWanted } from '../lib/mediaSource';
 import { createArchivePreviewCache } from '../lib/archivePreviewCache';
 import { isOfficeExt, isTextEditable, isTextualMime } from '../lib/serverRules';
@@ -869,7 +870,7 @@ function selectImageMode(mode: 'width' | 'original'): void {
   void nextTick(() => imgEl.value?.parentElement?.scrollTo({ top: 0, left: 0 }));
 }
 
-const canZoom = computed(() => showChrome.value && kind.value === 'image');
+const canZoom = computed(() => showChrome.value && kind.value === 'image' && !mediaError.value);
 
 function measureFit(): void {
   if (!imgEl.value) return;
@@ -1020,6 +1021,22 @@ async function loadMedia(url: string): Promise<void> {
     mediaError.value = f.text;
     mediaErrorDetail.value = f.detail ?? null;
   }
+}
+
+/**
+ * A picture, a sound or a PDF its element could not load. An `<img>` shows a
+ * broken picture whatever the server said, so the address is asked once more
+ * and a refusal is said in its place; a file the browser cannot decode is left
+ * to the element, as before. (A film asks for itself: VideoPreview.)
+ */
+async function onMediaError(): Promise<void> {
+  if (mediaFetched.value || !src.value) return;
+  const gen = mediaGen;
+  const probe = await probeSource(src.value, { credentials: props.authCredentials || 'same-origin' });
+  if (gen !== mediaGen || probe.kind !== 'server') return;
+  const f = said(requestFailure(probe.status, probe.body ?? '', props.locale), 'err.load_failed');
+  mediaError.value = f.text;
+  mediaErrorDetail.value = f.detail ?? null;
 }
 
 watch(
@@ -1915,13 +1932,16 @@ function officeUnconfigured(): string {
 async function officeConfigError(res: Response): Promise<string> {
   let body = '';
   try {
-    body = (await res.text()).slice(0, 200);
+    body = await res.text();
   } catch {
     /* nothing to read */
   }
-  console.warn('[filex] ONLYOFFICE config request failed', res.status, body);
+  console.warn('[filex] ONLYOFFICE config request failed', res.status, body.slice(0, 200));
   if (res.status === 503 && /not configured/i.test(body)) return officeUnconfigured();
   if (res.status === 403) return t('viewer.office_forbidden');
+  // The server's own sentence says why it was this file (lib/errorWords).
+  const failure = requestFailure(res.status, body, props.locale);
+  if (failure.server) return failure.message;
   return t('viewer.office_failed');
 }
 
@@ -3067,7 +3087,7 @@ onBeforeUnmount(() => {
           <!-- #494 - a medium being fetched (lib/mediaSource): the element
                waits for its bytes; an element with no source would paint a
                broken picture or a dead player first. -->
-          <template v-if="mediaFetched && !mediaUrl">
+          <template v-if="mediaError || (mediaFetched && !mediaUrl)">
             <div v-if="mediaError" class="fe-preview__fallback" data-testid="preview-media-error">
               <p>{{ mediaError }}</p>
               <p v-if="mediaErrorDetail" class="fe-preview__error-detail" data-testid="preview-error-detail">{{ mediaErrorDetail }}</p>
@@ -3083,6 +3103,7 @@ onBeforeUnmount(() => {
               class="fe-preview__image"
               :style="imageStyle"
               @load="measureFit"
+              @error="onMediaError"
             />
           </template>
           <template v-else-if="kind === 'video'">
@@ -3099,10 +3120,10 @@ onBeforeUnmount(() => {
             />
           </template>
           <template v-else-if="kind === 'audio'">
-            <audio :src="mediaSrc" controls class="fe-preview__audio" />
+            <audio :src="mediaSrc" controls class="fe-preview__audio" @error="onMediaError" />
           </template>
           <template v-else-if="kind === 'pdf'">
-            <object :data="mediaSrc" type="application/pdf" class="fe-preview__iframe">
+            <object :data="mediaSrc" type="application/pdf" class="fe-preview__iframe" @error="onMediaError">
               <div class="fe-preview__fallback">
                 <!-- ikon:emoji — the file's own tile, the one the row behind
                      this overlay is wearing. -->

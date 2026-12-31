@@ -23,7 +23,7 @@
  *
  * The panel is mounted with v-if by the host — closed state leaves zero DOM.
  */
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import type { FileApi, Grant, NodeVersion } from '../composables/useFileApi';
 import type { FileNode, ShareInfo } from '../types/FileNode';
 import type { LocaleCode, ThemeMode } from '../types/ExplorerConfig';
@@ -37,6 +37,7 @@ import { editingWords, lockedRefusal, lockOf, lockWords } from '../lib/appLock';
 import { linkWordsFor } from '../lib/symlink'; /* issue #34 */
 import { unavailableWordsFor } from '../lib/unavailable'; /* issue #104 */
 import { plaintextWordsFor } from '../lib/plaintextRow'; /* #630 */
+import { notSavedWordsFor } from '../lib/notSaved';
 import { ALL_SHARING, type SharingHeld } from '../lib/sharingHeld';
 import { publicLinksOff } from '../lib/e2eLinks';
 import { personInitial as initialOfPerson, personName as nameOfPerson } from '../lib/personName';
@@ -274,6 +275,8 @@ const linkNote = computed(() => linkWordsFor(single.value, { t }));
 const unavailableNote = computed(() => unavailableWordsFor(single.value, { t }));
 /* #630 - in an encrypted folder, and not encrypted. */
 const plaintextNote = computed(() => plaintextWordsFor(single.value, { t }));
+/* An upload that did not reach the storage. */
+const notSavedNote = computed(() => notSavedWordsFor(single.value, { t }));
 const isFile = computed(() => single.value?.type === 'file');
 const nodeId = computed<number | null>(() =>
   typeof single.value?.id === 'number' ? (single.value.id as number) : null,
@@ -303,6 +306,41 @@ const pluginSections = computed<PluginViewRow[]>(() => {
     (v) => v.placement === 'inspector' && appliesToNodes(v.applies, [n], v.plugin),
   );
 });
+
+/**
+ * The sections drawn: those, and one that is OPEN though its app was just
+ * switched off or removed - the list is asked for again while the panel is on
+ * screen (lib/appsNews), and somebody may be typing in it. It goes when it is
+ * closed or another item is selected. ⚠ It stays where it was among the
+ * others: moving a frame in the document loads it again.
+ */
+const sectionKey = (v: PluginViewRow) => `${v.plugin}/${v.id}`;
+const openSections = new Set<string>();
+const shownSections = shallowRef<PluginViewRow[]>([]);
+function drawSections(): void {
+  const next = [...pluginSections.value];
+  const has = (v: PluginViewRow) => next.findIndex((n) => sectionKey(n) === sectionKey(v));
+  const before = shownSections.value;
+  for (let i = before.length - 1; i >= 0; i--) {
+    if (has(before[i]) >= 0 || !openSections.has(sectionKey(before[i]))) continue;
+    const after = before.slice(i + 1).find((v) => has(v) >= 0);
+    next.splice(after ? has(after) : next.length, 0, before[i]);
+  }
+  shownSections.value = next;
+}
+watch(
+  [pluginSections, () => single.value?.path],
+  ([, path], [, was]) => {
+    if (path !== was) openSections.clear();
+    drawSections();
+  },
+  { immediate: true },
+);
+function onSectionExpanded(v: PluginViewRow, on: boolean): void {
+  if (on) openSections.add(sectionKey(v));
+  else openSections.delete(sectionKey(v));
+  drawSections();
+}
 
 /* === gorunum:v4-dialogs — what the head says =============================
  *
@@ -945,6 +983,12 @@ watch(
           <span><strong>{{ plaintextNote.badge }}</strong><br />{{ plaintextNote.why }}</span>
         </p>
 
+        <!-- An upload that did not reach the storage. -->
+        <p v-if="notSavedNote" class="fe-inspector__unavailable" role="note" data-testid="inspector-not-saved">
+          <span aria-hidden="true">&#9888;</span>
+          <span><strong>{{ notSavedNote.badge }}</strong><br />{{ notSavedNote.why }}</span>
+        </p>
+
         <!-- Multi selection → summary. The head already counts them, so this
              is the one fact the head does not carry. -->
         <dl v-if="isMulti" class="fe-inspector__meta">
@@ -1113,7 +1157,7 @@ watch(
            view. Lazy: nothing is requested until the section is opened. -->
       <template v-if="single && (!tabs || tab === 'details')">
         <PluginInspectorSection
-          v-for="v in pluginSections"
+          v-for="v in shownSections"
           :key="`${v.plugin}/${v.id}`"
           :api="api"
           :view="v"
@@ -1126,6 +1170,7 @@ watch(
           @op="(op) => emit('plugin-op', op)"
           @toast="(m) => emit('toast', m)"
           @open="(req) => emit('plugin-open', { plugin: v.plugin, req })"
+          @expanded="(on) => onSectionExpanded(v, on)"
         />
       </template>
 

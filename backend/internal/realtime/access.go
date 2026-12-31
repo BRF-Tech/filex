@@ -1,10 +1,5 @@
 package realtime
 
-import (
-	"encoding/json"
-	"time"
-)
-
 // ── "What you may do may have changed" (#196) ───────────────────────────
 //
 // An explorer keeps the answers its right-click menu depends on - which of the
@@ -38,55 +33,25 @@ import (
 // "all" frames tell the client to spread its questions over a moment instead
 // of every explorer asking at once. A burst (a group edit writes several rows,
 // each one invalidating the permissions) is one frame per socket: the first
-// change arms a short timer and everything before it fires is merged into it.
-
-// accessDelayDefault is how long a burst of access changes is gathered before
-// the frame goes out.
-const accessDelayDefault = 250 * time.Millisecond
-
-// accessPending is what has been announced since the last frame.
-type accessPending struct {
-	everywhere bool
-	tenants    map[int64]struct{}
-	users      map[int64]struct{}
-	timer      *time.Timer
-}
-
-type wireAccessChanged struct {
-	Type  string `json:"type"` // always "access.changed"
-	Scope string `json:"scope,omitempty"`
-}
+// change arms a short timer and everything before it fires is merged into it
+// (news.go).
 
 // AccessChanged tells the named accounts that what they may do may have
 // changed. Naming nobody (or only ids <= 0) tells nobody. Never blocks.
 func (h *Hub) AccessChanged(userIDs ...int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, id := range userIDs {
-		if id <= 0 {
-			continue
-		}
-		if h.access.users == nil {
-			h.access.users = make(map[int64]struct{}, len(userIDs))
-		}
-		h.access.users[id] = struct{}{}
-	}
-	h.armAccessLocked()
+	h.access.addUsers(userIDs)
+	h.access.arm(h.accessDelay, h.flushAccess)
 }
 
 // AccessChangedInTenant tells every account of one tenant (a provider id > 0).
 // Sockets of other tenants and of the platform's own accounts hear nothing.
 func (h *Hub) AccessChangedInTenant(providerID int64) {
-	if providerID <= 0 {
-		return
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.access.tenants == nil {
-		h.access.tenants = make(map[int64]struct{}, 1)
-	}
-	h.access.tenants[providerID] = struct{}{}
-	h.armAccessLocked()
+	h.access.addTenant(providerID)
+	h.access.arm(h.accessDelay, h.flushAccess)
 }
 
 // AccessChangedEverywhere tells every open socket: a change at the platform
@@ -95,17 +60,7 @@ func (h *Hub) AccessChangedEverywhere() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.access.everywhere = true
-	h.armAccessLocked()
-}
-
-// armAccessLocked starts the gathering timer when something is pending and
-// none is running. Caller holds h.mu.
-func (h *Hub) armAccessLocked() {
-	p := &h.access
-	if p.timer != nil || (!p.everywhere && len(p.tenants) == 0 && len(p.users) == 0) {
-		return
-	}
-	p.timer = time.AfterFunc(h.accessDelay, h.flushAccess)
+	h.access.arm(h.accessDelay, h.flushAccess)
 }
 
 // flushAccess sends the gathered frame to each socket once: the "all" frame
@@ -115,26 +70,17 @@ func (h *Hub) armAccessLocked() {
 func (h *Hub) flushAccess() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	p := h.access
-	h.access = accessPending{}
-	all, err := json.Marshal(wireAccessChanged{Type: "access.changed", Scope: "all"})
-	if err != nil {
-		return
-	}
-	one, err := json.Marshal(wireAccessChanged{Type: "access.changed"})
-	if err != nil {
-		return
-	}
+	p := h.access.take()
+	allFrame, oneFrame := newsFrames("access.changed")
 	told := false
 	for c := range h.connected {
-		_, tenantTold := p.tenants[c.Tenant]
-		_, named := p.users[c.UserID]
+		all, named := p.reaches(c)
 		switch {
-		case p.everywhere || (c.Tenant > 0 && tenantTold):
-			c.tellAccess(all)
+		case all:
+			c.tellAccess(allFrame)
 			c.told, told = true, true
 		case named:
-			c.tellAccess(one)
+			c.tellAccess(oneFrame)
 			c.told, told = true, true
 		}
 	}

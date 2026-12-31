@@ -201,9 +201,11 @@ describe('the desktop avatar: interface settings, no Sign out', () => {
   it('the explorer hands the dialog the host’s own rows from account.settings, and nothing for `true`', () => {
     const fe = read('packages/core/src/FileExplorer.vue');
     const host = fe.slice(fe.indexOf('const settingsHost: UserSettingsHost'), fe.indexOf('function pickThemeMode'));
-    for (const row of ['language', 'openTrigger', 'deviceNotifications']) {
+    for (const row of ['language', 'deviceNotifications']) {
       expect(host).toMatch(new RegExp(`get ${row}\\(\\) \\{\\s*return accountSettingsHooks\\(\\)\\?\\.${row};`));
     }
+    // The click row is the host's too; only its unset answer is filled in.
+    expect(host).toMatch(/get openTrigger\(\) \{\s*const row = accountSettingsHooks\(\)\?\.openTrigger;/);
     expect(fe).toMatch(/return s && typeof s === 'object' \? s : undefined;/);
     expect(read('packages/core/src/types/ExplorerConfig.ts')).toMatch(/settings\?: boolean \| ExplorerAccountSettings;/);
   });
@@ -268,6 +270,26 @@ describe('ONE feed, whoever polls', () => {
     expect(feed.unreadCount.value).toBe(3);
   });
 
+  it('asks one question at a time: a tick waits for the one running, news asks once more', async () => {
+    const api = transport();
+    const feed = createNotificationFeed({ transport: api });
+    await feed.refreshFeed();
+    const asked = async (...during: boolean[]) => {
+      api.unreadCount.mockClear();
+      let answer = (_count: number) => {};
+      api.unreadCount.mockImplementationOnce(() => new Promise<number>((resolve) => (answer = resolve)));
+      const all = [feed.syncUnread(), ...during.map((news) => feed.syncUnread(news))];
+      await flushPromises();
+      expect(api.unreadCount, 'a second question beside the first').toHaveBeenCalledTimes(1);
+      answer(feed.unreadCount.value);
+      await Promise.all(all);
+      return api.unreadCount.mock.calls.length;
+    };
+    expect(await asked(false, false), 'a slow server was asked without a pause').toBe(1);
+    expect(await asked(true, true, false)).toBe(2);
+    expect(await asked(), 'old news asked again').toBe(1);
+  });
+
   it('marking every row read tells the host too', async () => {
     const onRead = vi.fn();
     const feed = createNotificationFeed({ transport: transport(), onRead });
@@ -309,6 +331,17 @@ describe('the explorer’s own transport', () => {
     ]);
   });
 
+  it("asks for the panel's pages only for a host that opens them", async () => {
+    const urls: string[] = [];
+    const jsonFetch = vi.fn(async (url: string) => {
+      urls.push(url);
+      return { items: [], total: 0 } as never;
+    });
+    await notificationsTransport(jsonFetch, '').list({ limit: 15 });
+    await notificationsTransport(jsonFetch, '', { panel: true }).list({ limit: 15 });
+    expect(urls).toEqual(['/api/notifications?limit=15', '/api/notifications?targets=admin&limit=15']);
+  });
+
   it('names NO language to the server: the rows are said in the account language', async () => {
     // #191, translated at the last stop: the server says every row in the
     // language of the reader's ACCOUNT (backend notify PersonLang). The
@@ -331,7 +364,7 @@ describe('the explorer’s own transport', () => {
     // The explorer names none, and asks again when the host's language (the
     // account's, written by the host) changes.
     const fe = read('packages/core/src/FileExplorer.vue');
-    expect(fe).toMatch(/notificationsTransport\(api\.jsonFetch, connectionsBase\(props\.config\)\)/);
+    expect(fe).toMatch(/notificationsTransport\(api\.jsonFetch, connectionsBase\(props\.config\), \{/);
     expect(fe).toMatch(/watch\(locale, \(\) => \{\s*if \(!notifFeed\) return;\s*void notifFeed\.refreshFeed\(\);/);
     // Nor does the admin panel's own client.
     const web = read('web/src/api/notifications.ts');

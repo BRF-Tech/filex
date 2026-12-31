@@ -14,7 +14,7 @@
  * (PWA / OIDC) / CSRF (panel) / basic / none — `useFileApi` swallows
  * the difference.
  */
-import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, onScopeDispose, provide, reactive, ref, shallowReactive, watch, watchEffect } from 'vue';
+import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, onScopeDispose, provide, reactive, ref, shallowReactive, shallowRef, watch, watchEffect } from 'vue';
 import type { ExplorerAccountSettings, ExplorerConfig, HostSend, HostSendOutcome, SearchAccount, ThemeMode } from './types/ExplorerConfig';
 import type {
   FileNode,
@@ -42,6 +42,8 @@ import { useSystemDark } from './composables/useSystemDark';
 import { usePendingOps, type PendingOp } from './composables/usePendingOps';
 import { usePluginActions } from './composables/usePluginActions'; /* App plugins — docs/APP-PLUGINS-API.md */
 import { useRealtime } from './composables/useRealtime';
+import { onAppsNews } from './lib/appsNews';
+import { onBellNews } from './lib/bellNews';
 import { useThumbs } from './composables/useThumbs';
 import { useLookIcons } from './composables/useLookIcons';
 import { FOLDER_LOOK_ICONS } from './lib/folderLook';
@@ -274,7 +276,7 @@ import { lockOf, lockWords, lockedRefusal } from './lib/appLock'; /* App plugins
 import { linkWordsFor } from './lib/symlink'; /* issue #34 — a link the server will not follow */
 import { isUnavailable, unavailableWordsFor } from './lib/unavailable'; /* issue #104 - an entry the storage could not answer for */
 import { labelOf as pluginLabelOf } from './lib/pluginLabel';
-import type { PluginActionRow, PluginSurface, PluginViewRow } from './types/Plugins';
+import type { OpenRule, PluginActionRow, PluginSurface, PluginViewRow } from './types/Plugins';
 import type { NavApp } from './components/SideNav.vue';
 import { setNodeStarred } from './lib/star';
 import { emptyTrashAndFollow, TrashEmptyBusy, type TrashEmptyStatus } from './lib/trashEmpty';
@@ -1574,6 +1576,11 @@ const clipboard = ref<ClipboardState>({ mode: null, items: [], sourcePath: null 
 
 const capabilitiesData = ref<Capabilities | null>(null);
 
+/** The host's choice, else the server's default (`default_open_trigger`). */
+const openTriggerInForce = computed<'single' | 'double'>(
+  () => props.config.openTrigger ?? capabilitiesData.value?.default_open_trigger ?? 'double',
+);
+
 /**
  * `GET /api/capabilities`, asked once — RETRIED, and AWAITABLE.
  *
@@ -1629,6 +1636,33 @@ function loadCapabilities(): Promise<void> {
   return capabilitiesSettled;
 }
 
+/**
+ * The same question again, when the server says the apps changed
+ * (lib/appsNews): whether there are any, what the New menu can make, whether a
+ * link can be shortened. An answer that did not change moves nothing, no
+ * answer keeps the one there is, and while a file is open in the viewer it
+ * waits for the viewer to close: the ONLYOFFICE address in it decides what is
+ * open there.
+ */
+let capabilitiesAsked = 0;
+let heldCapabilities: Capabilities | null = null;
+async function refreshCapabilities(): Promise<void> {
+  if (!api.endpoints.capabilities) return;
+  const mine = ++capabilitiesAsked;
+  let now: Capabilities;
+  try {
+    now = await api.capabilities();
+  } catch {
+    return;
+  }
+  if (mine !== capabilitiesAsked) return;
+  heldCapabilities = null;
+  if (JSON.stringify(now) === JSON.stringify(capabilitiesData.value)) return;
+  if (showPreview.value) heldCapabilities = now;
+  else capabilitiesData.value = now;
+}
+onBeforeUnmount(onAppsNews(() => void refreshCapabilities()));
+
 /* zaman:z3 — the two clock tiers only an explorer instance can know: the zone
  * its host configured, and the account behind its credential when that
  * credential is a person's. Ranked in lib/timezone, never here. */
@@ -1679,13 +1713,18 @@ const notifFeed: NotificationFeed | null = props.config.notifications
   ? (reactive(
       createNotificationFeed({
         // The server says each row in the language on screen (`lang=`).
-        transport: notificationsTransport(api.jsonFetch, connectionsBase(props.config)),
+        // Panel pages only for a host that opens them: without one the row stays
+        // what it was, never a click that does nothing.
+        transport: notificationsTransport(api.jsonFetch, connectionsBase(props.config), {
+          panel: !!props.config.notifications.openPanel,
+        }),
         errorText: (e) => (e as Error)?.message || t('inspector.error'),
         onRead: () => props.config.notifications?.onRead?.(),
       }),
     ) as NotificationFeed)
   : null;
 let notifTimer: ReturnType<typeof setInterval> | null = null;
+let stopBellNews: (() => void) | null = null;
 onMounted(() => {
   const cfg = props.config.notifications;
   if (!notifFeed || !cfg) return;
@@ -1696,8 +1735,12 @@ onMounted(() => {
   // refreshes the list (acceptCount).
   if (cfg.poll !== false) notifTimer = setInterval(() => void notifFeed.syncUnread(), NOTIFY_POLL_MS);
   cfg.onUnread?.((n) => void notifFeed.acceptCount(n));
+  // The live socket says when there is something new, whoever polls; the loop
+  // is what is left when it is down.
+  stopBellNews = onBellNews(() => void notifFeed.syncUnread(true));
 });
 onBeforeUnmount(() => {
+  stopBellNews?.();
   if (notifTimer) clearInterval(notifTimer);
   notifTimer = null;
 });
@@ -1767,6 +1810,11 @@ async function revealNotification(dest: NotificationDestination): Promise<boolea
     await pluginActions.refresh();
     await openPluginHome(`${dest.plugin}/${dest.view}`);
     return true;
+  }
+  if (dest.kind === 'admin') {
+    const openPanel = props.config.notifications?.openPanel;
+    openPanel?.(dest.page, dest.record);
+    return !!openPanel;
   }
   if (dest.kind === 'settings') {
     if (dest.pane === API_KEYS_PLACE) {
@@ -2056,7 +2104,9 @@ const settingsHost: UserSettingsHost = {
     return accountSettingsHooks()?.language;
   },
   get openTrigger() {
-    return accountSettingsHooks()?.openTrigger;
+    const row = accountSettingsHooks()?.openTrigger;
+    // Nothing chosen on this device: the dialog shows what is in force.
+    return row && { get: () => row.get() ?? openTriggerInForce.value, set: row.set.bind(row) };
   },
   get deviceNotifications() {
     return accountSettingsHooks()?.deviceNotifications;
@@ -2314,12 +2364,17 @@ const previewAppChoice = ref<string | null>(null);
 /* wiring:e2 - an encrypted file (this listing's, a vault's - an app would ask
    the server for it by its path - or one whose row says so) gets filex's own
    viewer here: openOptsFor + lib/appViewer. */
+/* ⚠ Read off the list as it was when the file was opened. The list is asked
+   for again while the viewer is open (lib/appsNews), and an app switched off,
+   updated or put behind another one must not replace what the person is
+   working in (previewApps, below previewTarget). */
+const previewApps = shallowRef<{ views: PluginViewRow[]; rules: Record<string, OpenRule> } | null>(null);
 const previewHandler = computed<OpenHandler | null>(() =>
   pickOpenHandler(
-    pluginViewList.value,
+    previewApps.value?.views ?? pluginViewList.value,
     previewTarget.value,
     previewAppChoice.value,
-    pluginOpenRules.value,
+    previewApps.value?.rules ?? pluginOpenRules.value,
     personalOpenChoice(previewTarget.value),
     openOptsFor(previewTarget.value),
   ),
@@ -3362,6 +3417,23 @@ const { busy: deleteBusy, error: deleteError } = deleteReq;
  * to the right one.) */
 const mutationInPane = ref(false);
 const previewTarget = ref<FileNode | null>(null);
+/** Is the list of apps in: the answer came, or there is none to wait for? */
+const appsAnswered = computed(
+  () => (typeof props.config.plugins === 'boolean' || !!capabilitiesData.value) && (!pluginsEnabled.value || pluginActions.loaded.value),
+);
+watch(
+  () => [showPreview.value, previewTarget.value?.path, previewAppChoice.value, appsAnswered.value] as const,
+  ([shown, path, choice, answered], [, wasPath, wasChoice]) => {
+    if (previewApps.value && shown && path === wasPath && choice === wasChoice) return;
+    previewApps.value = shown && answered ? { views: pluginViewList.value, rules: pluginOpenRules.value } : null;
+  },
+  { flush: 'sync' },
+);
+watch(showPreview, (shown) => {
+  if (shown || !heldCapabilities) return;
+  capabilitiesData.value = heldCapabilities;
+  heldCapabilities = null;
+});
 const previewMode = ref<'edit' | 'view'>('edit');
 /* #56 — the type a document was just CREATED as, for the viewer's `openAs`:
  * `LICENSE` made as Plain text opens in the text editor although its name
@@ -14128,7 +14200,7 @@ function closeRecoveryKey() {
       :order="listingOrder"
       :view-mode="viewMode"
       :view-modes="allowedViewModes"
-      :open-trigger="props.config.openTrigger"
+      :open-trigger="openTriggerInForce"
       :show-crumbs="navView !== 'home' /* Home has no address: its cards come
              from every folder in every storage, so a trail would have to name
              one */"
@@ -14828,7 +14900,7 @@ function closeRecoveryKey() {
       :nav-offers-trash="navOffersTrash"
       :view-mode="paneViewMode"
       :view-modes="allowedViewModes"
-      :open-trigger="props.config.openTrigger"
+      :open-trigger="openTriggerInForce"
       :clipped="clippedPaths"
       :can-write="canWriteHere"
       :can-paste="!!clipboard.mode"

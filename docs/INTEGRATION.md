@@ -188,7 +188,8 @@ const config = {
   // opens. ⚠ TOUCH is not governed by this: a tap always opens (there is no
   // hover-to-select), and the checkbox always selects, in either mode. A
   // per-viewer preference; the web and desktop apps expose it as User settings →
-  // Preferences → This device → Open files with.
+  // Preferences → This device → Open files with. Leave it out to take the
+  // server's default (`default_open_trigger`), else 'double'.
   openTrigger: 'double',
 
   // Hand the OPEN of a file to the HOST. When true, opening a file emits the
@@ -1087,6 +1088,11 @@ config.notifications = {
   // The administrators' console door on the bell - drawn for an administrator
   // only (the explorer asks the server who that is). Optional.
   manage: { href: 'https://files.example.com/admin/notifications', open: () => host.openAdmin() },
+  // A notice about the admin panel (an app update, a request to install) was
+  // clicked: open that page. `page` is an id of ADMIN_PAGES, `record` what to
+  // open on it; notificationHref({ kind: 'admin', page, record }, '/admin/')
+  // is its address. Optional: without it such a row is not clickable.
+  openPanel: (page, record) => host.openAdminPage(page, record),
 };
 
 config.account = {
@@ -1104,7 +1110,8 @@ config.account = {
     language: { pick: (code) => host.setLanguage(code) },
     // Preferences → This device → Open files with. Apply it by handing the
     // explorer a new config with `openTrigger` - do not remount it, the
-    // dialog is open inside it.
+    // dialog is open inside it. `get` answers undefined when the person chose
+    // nothing: the dialog then shows the server's default.
     openTrigger: { get: () => host.openTrigger, set: (v) => host.setOpenTrigger(v) },
     // Notifications → This device → Desktop notifications: the operating
     // system's own, while the host runs.

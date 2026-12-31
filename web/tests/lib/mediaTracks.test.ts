@@ -151,6 +151,10 @@ describe('probeSource', () => {
     expect(ok.asked).toEqual(['bytes=0-0']);
     expect(await probeSource('/f', { fetchImpl: answer(new Response('', { status: 404 })) })).toEqual({ kind: 'server', status: 404 });
     expect(await probeSource('/f', { fetchImpl: answer(new Response('', { status: 500 })) })).toEqual({ kind: 'server', status: 500 });
+    // What the server said comes along: the viewer shows its sentence.
+    const refused = await probeSource('/f', { fetchImpl: answer(new Response('{"message":"m"}', { status: 503 })) });
+    expect(refused).toEqual({ kind: 'server', status: 503, body: '{"message":"m"}' });
+    expect(errorVerdict(refused)).toEqual({ load: { reason: 'server', status: 503, body: '{"message":"m"}' } });
   });
 
   it('a failed request is the connection only when the browser is offline', async () => {

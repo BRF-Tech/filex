@@ -97,14 +97,14 @@ describe('an iPhone gets the mark on its Home Screen', () => {
 });
 
 describe('the generated worker answers fetch', () => {
-  it('precaches the app shell and answers navigations from it - never the API', () => {
-    // workbox's precache route IS the worker's `fetch` listener; with nothing
-    // to precache, or no navigation fallback, there would be none to speak of.
+  it('keeps the app shell, and never answers a page from it first', () => {
     expect(PWA_WORKBOX.globPatterns?.some((g) => /\bhtml\b/.test(g))).toBe(true);
-    expect(PWA_WORKBOX.navigateFallback).toBe('index.html');
-    const deny = PWA_WORKBOX.navigateFallbackDenylist ?? [];
-    expect(deny.some((r) => r.test('/api/files/list'))).toBe(true);
-    expect(deny.some((r) => r.test('/admin/explore'))).toBe(false);
+    // ⚠ null: absent, the plugin fills in a route that answers every page
+    // from the precache, which after an update is the version before.
+    expect(PWA_WORKBOX.navigateFallback).toBeNull();
+    // nav-sw.js answers pages, and has to be asked before workbox is.
+    expect(PWA_WORKBOX.importScripts?.[0]).toBe('nav-sw.js');
+    expect(existsSync(path.join(PUBLIC, 'nav-sw.js'))).toBe(true);
   });
 
   it('pulls in the notification handlers, which exist', () => {

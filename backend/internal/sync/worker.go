@@ -368,6 +368,8 @@ type storageSyncer struct {
 	recordFolders bool
 	// synced: a full pass ended since the syncer was started (scanned).
 	synced atomic.Bool
+	// behind: folders in the catalogue whose contents are not yet (scan_listing.go).
+	behind scanBehind
 }
 
 // AbortedAtStartup is the error recorded on a sync_runs row the worker closes

@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Bell, BellRing, RefreshCcw, Send, Webhook } from 'lucide-vue-next';
-import { RouterLink } from 'vue-router';
+import { RouterLink, useRouter } from 'vue-router';
 
 import { useNotificationsStore } from '@/stores/notifications';
 import { useToastStore } from '@/stores/toast';
@@ -19,7 +19,8 @@ import InstanceSettingsCard from '@/components/settings/InstanceSettingsCard.vue
 import { useCapabilitiesStore } from '@/stores/capabilities';
 import { accountLocaleWritten } from '@/i18n';
 import Badge from '@/components/ui/Badge.vue';
-import { DataTable, foreignText, type DataColumn } from '@brftech/filex-core';
+import { DataTable, foreignText, rowOpens, type DataColumn } from '@brftech/filex-core';
+import { openNotificationTarget } from '@/lib/notificationNav';
 
 const { t, locale } = useI18n();
 const notif = useNotificationsStore();
@@ -192,6 +193,14 @@ function currentPage(): number {
 
 type NotificationRow = (typeof tableRows.value)[number];
 
+/** A row leads where the bell's would. Not to a settings pane - it is the
+ *  row's person's, not this reader's - nor to this page itself. */
+const router = useRouter();
+function leads(row: NotificationRow): boolean {
+  const to = row.target;
+  return rowOpens(row) && to?.kind !== 'settings' && !(to?.kind === 'admin' && to.id === 'notifications');
+}
+
 /* Severity sorts by how loud it is, not by the word — "critical" and "error"
  * would otherwise land at the top only by the accident of the alphabet. */
 const SEVERITY_RANK: Record<string, number> = { critical: 0, error: 1, warning: 2, info: 3 };
@@ -336,7 +345,19 @@ const columns = computed<DataColumn<NotificationRow>[]>(() => [
       <template #cell-severity="{ row }">
         <Badge :tone="severityTone(row.severity)">{{ severityLabel(row.severity) }}</Badge>
       </template>
-      <template #cell-title="{ row }">{{ row.text.title }}</template>
+      <template #cell-title="{ row }">
+        <button
+          v-if="leads(row)"
+          type="button"
+          class="truncate text-start text-brand-600 hover:underline dark:text-brand-400"
+          :title="row.text.title"
+          :data-testid="`notif-lead-${row.id}`"
+          @click="openNotificationTarget(router, row.target)"
+        >
+          {{ row.text.title }}
+        </button>
+        <template v-else>{{ row.text.title }}</template>
+      </template>
       <template #cell-body="{ row }">
         <span class="tbl-clamp" :title="row.text.body">{{ row.text.body }}</span>
       </template>

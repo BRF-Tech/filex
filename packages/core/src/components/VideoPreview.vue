@@ -38,6 +38,7 @@ import {
   type UnplayableReason,
 } from '../lib/videoPlayability';
 import { hasVideoTrack, probeSource } from '../lib/mediaTracks';
+import { requestFailure } from '../lib/errorWords';
 
 export interface VideoOpener {
   /** The handler id (lib/appViewer `OpenHandler.id`). */
@@ -172,6 +173,11 @@ const REASON_KEYS: Record<UnplayableReason, string> = {
 const loadWhy = computed(() => {
   const f = loadFailed.value;
   if (!f) return '';
+  if (f.reason === 'server') {
+    // The server's own sentence, when it sent one (lib/errorWords).
+    const failure = requestFailure(f.status, f.body ?? '', props.locale);
+    if (failure.server) return failure.message;
+  }
   return f.reason === 'server' ? t('viewer.video.reason.server', { status: f.status }) : t('viewer.video.reason.network');
 });
 </script>

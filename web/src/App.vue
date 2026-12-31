@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onMounted, ref, shallowRef, watch } from 'vue';
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterView } from 'vue-router';
 import ToastContainer from '@/components/ToastContainer.vue';
 import InstallPrompt from '@/components/InstallPrompt.vue';
+import UpdateNotice from '@/components/UpdateNotice.vue';
 import NotificationsPanel from '@/components/NotificationsPanel.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useCapabilitiesStore } from '@/stores/capabilities';
@@ -20,7 +21,8 @@ import TwoFactorGate from '@/components/TwoFactorGate.vue';
 import { applySessionLook } from '@/lib/instanceThemes';
 import { applyPrefLocale, loadOfferedLocales } from '@/i18n';
 import { applyAccountTheme } from '@/lib/theme';
-import { applyAccountDensity } from '@brftech/filex-core';
+import { applyAccountDensity, onAppsNews } from '@brftech/filex-core';
+import { useUpdateNotice } from '@/composables/useInstallPrompt';
 import { installTableEnv } from '@/lib/tableEnv';
 
 const auth = useAuthStore();
@@ -41,6 +43,18 @@ installTableEnv();
  * product has nothing to say to a visitor about ITSELF.
  */
 const isPublicLink = onPublicPageBase();
+const { partMissing, dismissUpdate } = useUpdateNotice();
+
+/* The installed apps changed (core lib/appsNews): whether there are any (the
+ * panel's "Apps" menu asks nothing while there are none), and the languages an
+ * app brings. The lists themselves are asked for by whoever draws them. */
+onBeforeUnmount(
+  onAppsNews(() => {
+    if (isPublicLink || !auth.isAuthenticated) return;
+    void caps.fetch();
+    void loadOfferedLocales();
+  }),
+);
 
 // The bell's poll, moved up to the root so it also runs on the screens that
 // have no bell — /drive/explore is the whole product for a non-admin. Same
@@ -361,8 +375,12 @@ onMounted(async () => {
        covered something: the first was fixed by making the wrapper
        pointer-events-none, which lets clicks through everywhere EXCEPT the
        card itself, and the card grew a row taller when the Windows portable
-       download was added. Guarded by 91-install-banner-login.cy.ts. -->
+       download was added. Guarded by 91-install-banner-login.cy.ts.
+
+       A visitor with a link hears of an update only when a part of the page
+       they are on is gone from the server (the second branch). -->
   <InstallPrompt v-if="!isPublicLink" />
+  <UpdateNotice v-else-if="partMissing" @dismiss="dismissUpdate" />
 </template>
 
 <style>

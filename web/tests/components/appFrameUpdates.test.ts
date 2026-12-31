@@ -130,6 +130,28 @@ describe('a newer version approved while the interface is open', () => {
   });
 });
 
+describe('the host asks for its list of apps again while the interface is open', () => {
+  // lib/appsNews: the explorer's list follows the server, and with it the
+  // `ui` it hands this frame. ⚠ Following it replaced the interface, and the
+  // unsaved work in it, the moment a new version was approved.
+  it('the open interface stays until "Reload"', async () => {
+    savePref('appsSeen', JSON.stringify({ sketch: '1.0.0' }));
+    const { w } = mountFrame();
+    await settle();
+    const before = document.querySelector('iframe');
+    await w.setProps({ ui: NEXT });
+    await settle();
+    expect(document.querySelector('iframe'), 'the very same element').toBe(before);
+    announceAppUpdated('sketch', '1.1.0');
+    await settle();
+    expect(document.querySelector('[data-testid="appframe-reload"]')).toBeTruthy();
+    // Another view of the app in the same frame is another opening.
+    await w.setProps({ view: 'other' });
+    await settle();
+    expect(document.querySelector('iframe')!.getAttribute('src')).toContain('fedcba9876543210');
+  });
+});
+
 describe('the first opening after an approval', () => {
   it('says "updated to" once per person, and never on a first use', async () => {
     savePref('appsSeen', JSON.stringify({ sketch: '0.9.0' }));

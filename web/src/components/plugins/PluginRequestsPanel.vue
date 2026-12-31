@@ -23,7 +23,7 @@
  * same pins and permissions as a magic link's; that install closes the
  * request. The review page is opened in this tab, never in a frame.
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { Check, Inbox, RefreshCcw, Store, TriangleAlert, X } from 'lucide-vue-next';
@@ -56,6 +56,11 @@ import AppPluginPermissionList from './AppPluginPermissionList.vue';
 const emit = defineEmits<{
   /** A request was approved: the page redraws the installed plugins. */
   (e: 'installed'): void;
+}>();
+
+const props = defineProps<{
+  /** A request to open the review of: a notification's click named it. */
+  asked?: { id: number } | null;
 }>();
 
 const { t, locale } = useI18n();
@@ -199,7 +204,7 @@ const failure = ref('');
  */
 const places = ref<Record<string, AppPluginPlace>>({});
 
-async function review(r: PluginRequest, reject = false) {
+async function review(r: Pick<PluginRequest, 'id'>, reject = false) {
   opening.value = true;
   failure.value = '';
   understood.value = false;
@@ -215,6 +220,14 @@ async function review(r: PluginRequest, reject = false) {
     opening.value = false;
   }
 }
+
+watch(
+  () => props.asked,
+  (r) => {
+    if (r) void review(r);
+  },
+  { immediate: true },
+);
 
 function onRowAction(key: string, r: PluginRequest) {
   if (key === 'review') void review(r);

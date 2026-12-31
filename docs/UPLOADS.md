@@ -311,6 +311,11 @@ the session are released only after the flip. If it still cannot be written the
 transfer is reported `failed`, the staging is kept, the file stays readable from
 it, and `commit` retries as above.
 
+A file whose upload did not reach the storage and whose staged copy is gone as well (the staging was
+swept, or removed by hand) is still listed, and there is nothing left to serve. Every read answers
+`503` with `error: staging_gone` (`code: STAGING_GONE`) and a sentence that says to upload it
+again; a share link's visitor is told to let whoever sent the link know.
+
 ⚠ **The `202` is not success.** It says filex holds every byte, not that the
 storage does - the transfer happens afterwards, and it can fail. So the browser
 client (`useUploadChunked`) waits for that op by default, showing a
@@ -325,7 +330,8 @@ server log while the user was looking at a finished upload (GitHub #16).
 A storage's error names its place - a bucket and a key, a share's path, the
 server's disk - and before 0.67 it reached the person word for word: the
 session's `error`, the op's error and the notification. The failure is now kept
-as a code: `storage_too_large`, `storage_unavailable` or `read_only` when the
+as a code: `storage_too_large`, `name_too_long` (a local disk's 255 bytes in one
+name, an S3 store's `KeyTooLongError`), `storage_unavailable` or `read_only` when the
 person can act on it, otherwise `upload_store_failed`, whose sentence ("The
 file was received, but it could not be saved to the storage…") carries a
 `request_id`. The server logs the storage's error under the same id
@@ -713,6 +719,15 @@ for a healthy one. It is also what the storage sync reads: a node that is not
 `stored` has never been confirmed on the backend, so the sync will not treat its
 absence from a listing as a deletion and will not move it to trash. The bytes
 stay in staging and `commit` can be called again.
+
+**A listing says it.** A file that is not `stored` carries `transfer_state`
+(`"staged"` or `"failed"`) in its folder listing and in search; a stored one has
+no such key in a folder listing, and may say `"stored"` in a search hit. The explorer marks a `failed` one **Not saved** in every view
+and in the details panel: while its staging is kept (`FILEX_UPLOAD_STAGING_TTL`) it opens
+like any other, so nothing else would show that the storage, and a backup taken
+of the storage, does not have it. Whoever has the folder open sees the mark at
+once. A file saved over it any other way (a small upload, the editor, WebDAV, a
+restored version) is `stored` again: the bytes on the storage are the file.
 
 **When the session is gone, the storage decides.** A node can still end up
 `staged` or `failed` with no session behind it - the process died between the

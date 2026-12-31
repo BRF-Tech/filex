@@ -2886,9 +2886,10 @@ func (s *Store) SetTotpPendingSecret(ctx context.Context, id int64, secret strin
 }
 
 // ActivateTotp moves the pending secret into totp_secret and flips totp_enabled.
+// Without a pending secret it changes nothing.
 func (s *Store) ActivateTotp(ctx context.Context, id int64) error {
 	_, err := s.conn(ctx).ExecContext(ctx,
-		`UPDATE users SET totp_secret=COALESCE(totp_pending_secret,''), totp_pending_secret=NULL, totp_enabled=TRUE, updated_at=NOW() WHERE id=$1`,
+		`UPDATE users SET totp_secret=COALESCE(totp_pending_secret,''), totp_pending_secret=NULL, totp_enabled=TRUE, updated_at=NOW() WHERE id=$1 AND COALESCE(totp_pending_secret,'')<>''`,
 		id)
 	return err
 }
@@ -2896,9 +2897,34 @@ func (s *Store) ActivateTotp(ctx context.Context, id int64) error {
 // ClearTotp wipes all 2FA state.
 func (s *Store) ClearTotp(ctx context.Context, id int64) error {
 	_, err := s.conn(ctx).ExecContext(ctx,
-		`UPDATE users SET totp_secret=NULL, totp_pending_secret=NULL, totp_enabled=FALSE, totp_recovery_codes_json='[]'::jsonb, updated_at=NOW() WHERE id=$1`,
+		`UPDATE users SET totp_secret=NULL, totp_pending_secret=NULL, totp_enabled=FALSE, totp_recovery_codes_json='[]'::jsonb, totp_last_step=0, updated_at=NOW() WHERE id=$1`,
 		id)
 	return err
+}
+
+// UseTotpRecoveryCode implements db.Store.
+func (s *Store) UseTotpRecoveryCode(ctx context.Context, id int64, digest string) (bool, error) {
+	res, err := s.conn(ctx).ExecContext(ctx,
+		`UPDATE users SET totp_recovery_codes_json = totp_recovery_codes_json - $2::text, updated_at=NOW()
+		 WHERE id=$1 AND totp_enabled AND COALESCE(totp_pending_secret,'')=''
+		   AND totp_recovery_codes_json ? $2::text`,
+		id, digest)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// UseTotpStep implements db.Store.
+func (s *Store) UseTotpStep(ctx context.Context, id int64, step int64) (bool, error) {
+	res, err := s.conn(ctx).ExecContext(ctx,
+		`UPDATE users SET totp_last_step=$2 WHERE id=$1 AND totp_last_step<$2`, id, step)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // ─────────────────── Counters needed by dashboard / metrics ───────────────────

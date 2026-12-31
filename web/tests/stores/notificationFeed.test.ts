@@ -20,7 +20,7 @@
 //     then is the list asked for again (it comes back said in the new one).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
@@ -97,6 +97,8 @@ function said(r: NotificationItem, lang: string): NotificationItem {
 const toasts: string[] = [];
 const toastIcons: string[] = [];
 
+let watching: VueWrapper | null = null;
+
 async function mountWatcher() {
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -119,7 +121,7 @@ async function mountWatcher() {
   });
   // ⚠ The app's OWN i18n, as main.ts installs it: the watcher watches the
   // language on screen through it. Two instances would be two languages.
-  mount(Host, { global: { plugins: [pinia, router, i18n] } });
+  watching = mount(Host, { global: { plugins: [pinia, router, i18n] } });
   await flushPromises();
   return useNotificationsStore();
 }
@@ -178,6 +180,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  watching?.unmount();
+  watching = null;
   vi.unstubAllGlobals();
   vi.useRealTimers();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -220,6 +224,20 @@ describe('the one notification feed', () => {
     listCalls.mockClear();
     await tick();
     expect(listCalls).not.toHaveBeenCalled();
+    expect(toasts).toEqual(['New file: arrived.txt - /arrived.txt']);
+  });
+
+  it('a page that comes back on screen asks at once, and asks again when more came meanwhile', async () => {
+    const notif = await mountWatcher();
+    countCalls.mockClear();
+    rows = [row(3, 'arrived.txt'), ...rows];
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange')); // while the first is on its way
+    await flushPromises();
+    // No tick has passed. The count twice, and once more beside the list.
+    expect(countCalls).toHaveBeenCalledTimes(3);
+    expect(notif.unreadCount).toBe(3);
+    expect(notif.feed.map((n) => n.id)).toEqual([3, 2, 1]);
     expect(toasts).toEqual(['New file: arrived.txt - /arrived.txt']);
   });
 

@@ -579,6 +579,7 @@ func (s *service) SettleDigest(ctx context.Context, userID int64, view View, for
 		}
 	}
 	var kept []*model.Notification
+	names := map[int64]string{}
 	for _, n := range scanned {
 		if !sanitizeRow(n) {
 			continue
@@ -586,7 +587,7 @@ func (s *service) SettleDigest(ctx context.Context, userID int64, view View, for
 		if n.UserID == nil && view.Keep != nil && !view.Keep(n) {
 			continue
 		}
-		n.HydrateTarget()
+		s.hydrate(ctx, n, names)
 		kept = append(kept, n)
 	}
 	// Oldest first: the order the digest tells them in.
@@ -676,6 +677,7 @@ func (s *service) tell(ctx context.Context, userID int64, p personDigest, from, 
 		// The digest row is the notification: it reaches the person's devices
 		// as it reaches their bell (push.go).
 		s.wakePush(&userID)
+		s.bellNews(&userID)
 	}
 	if len(kept) > 0 {
 		s.mailDigest(ctx, userID, kept, p)
@@ -855,7 +857,6 @@ func (s *service) digestEvent(ctx context.Context, userID int64, kept []*model.N
 		Meta:     meta,
 		TS:       now,
 		UserID:   &userID,
-		Target:   &Target{Kind: TargetNone},
 	}
 	if len(kept) == 1 {
 		// A digest of one says what that one says and opens what it opens.
@@ -865,10 +866,9 @@ func (s *service) digestEvent(ctx context.Context, userID int64, kept []*model.N
 			tt := *t
 			ev.Target = &tt
 		}
-	} else if len(list) == 1 && len(other) == 0 && !list[0].Encrypted {
-		// One folder: a click opens it.
-		ev.Target = &Target{Kind: TargetDir, Storage: list[0].Storage, Path: list[0].Path}
 	}
+	// More than one row: the folder most of it is about, or the page the
+	// alerts are about (place.go digestPlace, digestPanel).
 	// The row's own title and body - what a reader falls back on, and what a
 	// webhook gets - are the digest said in the instance's language, by the
 	// same code every reader's words come from (say.go).

@@ -29,6 +29,7 @@ import {
   type InstanceSettingValue,
 } from '@/api/instanceSettings';
 import { extractError } from '@/api/client';
+import { useCapabilitiesStore } from '@/stores/capabilities';
 import { useToastStore } from '@/stores/toast';
 
 import AddressListEditor from '@/components/loginSecurity/AddressListEditor.vue';
@@ -43,6 +44,7 @@ const props = defineProps<{ group: InstanceSettingGroup }>();
 
 const { t } = useI18n();
 const toast = useToastStore();
+const caps = useCapabilitiesStore();
 
 const items = ref<InstanceSettingItem[]>([]);
 const loadError = ref('');
@@ -115,6 +117,8 @@ async function send(patch: Record<string, InstanceSettingValue>) {
   try {
     apply(await InstanceSettingsApi.save(props.group, patch));
     toast.success(t('instanceSettings.savedOk'));
+    // This page's own copy of the defaults (language, one-click open).
+    void caps.fetch();
   } catch (e: unknown) {
     const r = refusal(e);
     if (r) fieldError[r.field] = r.message;

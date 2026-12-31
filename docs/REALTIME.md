@@ -104,8 +104,8 @@ subscribed or not:
 
 An administrator approved a version of an installed app - an upgrade, or
 going back to the one before ([APP-PLUGINS.md → Updates](APP-PLUGINS.md#updates)).
-The explorer drops its cached menu rows and every open interface of that app
-offers to reload (the new interface has a new address). Like every frame it is
+Every open interface of that app offers to reload (the new interface has a new
+address); nothing is replaced under it. Like every frame it is
 sent without blocking: a socket that is not reading misses it and gets the new
 version the next time it opens the app.
 
@@ -145,6 +145,70 @@ socket that missed it (it was down, or connected to another filex process on
 the same database) asks again when it reconnects, and an answer ages out after
 30 seconds in any case.
 
+### When the bell has something new
+
+The bell asks for its unread count every 15 seconds
+([NOTIFICATIONS.md → Cost](NOTIFICATIONS.md#cost)). The server says when there is
+a reason to ask now:
+
+```json
+{"type":"bell.changed"}
+{"type":"bell.changed","scope":"all"}
+```
+
+| Sent to | When |
+|---|---|
+| every socket of the person addressed (`{"type":"bell.changed"}`) | a notification to them is written: at once, or once with the digest for the kinds they hold for it |
+| every open socket (`"scope":"all"`) | a notification addressed to nobody in particular is written, on an install without tenants |
+
+⚠ With tenants the second one is not sent: its timing alone would tell one
+tenant that something happened in another. Those rows arrive with the poll, as
+before.
+
+The frame names **no event, no path and no count**. The client asks for its own
+bell with its own credential, and what it may see, what it muted and what its
+tenant hides are decided there. Notifications within 250 ms of each other are one
+frame, and a client that hears `"scope":"all"` asks within two seconds, at a
+moment of its own. A socket that missed the frame (it was down, or connected to
+another filex process on the same database) asks when it reconnects or at its
+next poll.
+
+### When the installed apps change
+
+An open page reads the list of apps once: the rows of the right-click menu, the
+*Apps* in the side menu, the sections of the details panel, which app opens a
+kind of file, what the *New* menu can make. When that list may have changed it is
+told to ask again (0.76.2):
+
+```json
+{"type":"apps.changed"}
+{"type":"apps.changed","scope":"all"}
+```
+
+| Sent to | When |
+|---|---|
+| every open socket (`"scope":"all"`) | an app is installed, upgraded, put back to the version before, switched on or off, set up or removed; an administrator changes its actions, whether it runs on share links, or which app opens or draws a kind of file; its license stops or starts holding; it fails or recovers |
+| every socket of **one tenant's** accounts (`"scope":"all"`) | an app is switched on or off, or allowed or not, for that tenant |
+
+⚠ Apps are installed for the whole instance, so the first is told to every
+tenant. The second is not: its timing alone would tell one tenant that something
+changed in another.
+
+The frame names **no app, no version and no list**. What a person is offered
+depends on their role, their permissions and their tenant, so the client asks
+`GET /api/files/plugins/actions` and the capabilities again with its own
+credential. Changes within 250 ms of each other are one frame, and a client that
+hears `"scope":"all"` asks within two seconds, at a moment of its own.
+`access.changed` makes it ask too. A page asks again when its socket comes back
+after a drop; one with no socket (the admin panel away from the files, an embed
+whose host passes no WebSocket through) asks when it comes back on screen, and
+after its own changes.
+
+⚠ What is **open** does not follow the new list. An app's window, a file open in
+an app, an open section of the details panel, the selection and unsaved changes
+stay as they are, also when the app was switched off or removed; the next opening
+uses the new list. A new version of an open interface is offered with *Reload*
+(`app.updated`, above).
 
 ## Editing together's socket
 

@@ -26,7 +26,7 @@
  * person comes to read it. A list that could not be read says so, never "no
  * request is waiting".
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Check, Inbox, RefreshCcw, X } from 'lucide-vue-next';
 import { DataTable, type ContextAction, type DataColumn } from '@brftech/filex-core';
@@ -46,8 +46,10 @@ const props = withDefaults(
     /** Tenant names by id — given to the platform operator only, whose list
      *  mixes tenants. Null draws no Tenant column. */
     tenantNames?: Record<number, string> | null;
+    /** A request to show: a notification's click named it. */
+    asked?: { id: number } | null;
   }>(),
-  { tenantNames: null },
+  { tenantNames: null, asked: null },
 );
 
 const { t, locale } = useI18n();
@@ -81,7 +83,23 @@ async function refresh(): Promise<boolean> {
     loading.value = false;
   }
 }
-onMounted(refresh);
+/** The request a notification led to, marked in the list. */
+const marked = ref(0);
+async function show(id: number): Promise<void> {
+  marked.value = id;
+  if (!(await refresh())) return;
+  // Answered meanwhile: it is in the history.
+  if (!rows.value.some((r) => r.id === id) && !answeredToo.value) await setAnsweredToo(true);
+  await nextTick();
+  document.querySelector(`[data-testid="e2e-request-${id}"]`)?.scrollIntoView?.({ block: 'center' });
+}
+onMounted(() => (props.asked ? show(props.asked.id) : refresh()));
+watch(
+  () => props.asked,
+  (r) => {
+    if (r) void show(r.id);
+  },
+);
 
 /** A list that could not be read leaves the button on the list still shown. */
 async function setAnsweredToo(on: boolean): Promise<void> {
@@ -305,6 +323,7 @@ async function sendAnswer(): Promise<void> {
       <template #cell-path="{ row }">
         <div
           class="min-w-0 py-1"
+          :class="row.id === marked ? 'rounded px-1.5 ring-2 ring-brand-500' : ''"
           :data-testid="`e2e-request-${row.id}`"
         >
           <div

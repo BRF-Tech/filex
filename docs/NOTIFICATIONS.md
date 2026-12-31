@@ -523,17 +523,19 @@ bell item, and in the row the admin list returns.
 
 | Field | Type | Notes |
 |---|---|---|
-| `kind` | string | `file` · `dir` · `share` · `trash` · `app` · `settings` · `none`. A **closed set** - clients switch on these seven and nothing else; an older client reads an unknown kind as `none`. |
+| `kind` | string | `file` · `dir` · `share` · `trash` · `app` · `settings` · `admin` · `none`. A **closed set** - clients switch on these eight and nothing else; an older client reads an unknown kind as `none`. |
 | `storage` | string | The storage **NAME**, not its numeric id. Present on `file`/`dir`. |
 | `path` | string | Path **inside that storage**, relative, never carrying a `<storage>://` prefix. The file itself for `file`, the folder for `dir`, the path the item was deleted **from** for `trash`. |
-| `id` | string | The share **token**, for `kind: "share"`; the pane of the reader's own settings dialog (`devices`), or `api-keys` for their API keys, for `kind: "settings"`. |
+| `id` | string | The share **token**, for `kind: "share"`; the pane of the reader's own settings dialog (`devices`), or `api-keys` for their API keys, for `kind: "settings"`; the page for `kind: "admin"`. |
+| `record` | string | `kind: "admin"` only, and optional: what to open on the page - an app's name, a request's or a storage's number. |
 | `open` | object | **App plugins only** (`plugin.notice`): `{plugin, action?, view?}` - one of that app's own screens to open ON the file; for `kind: "app"`, `{plugin, view, section?}` - one of the app's **home** pages, no file. The server validates the pair before storing it, so a client acts on it without re-checking. See [APP-PLUGINS-API.md](APP-PLUGINS-API.md) → *Frontend needs (v2)* §7. |
 
 Three rules the field is built on, each of which is a bug somebody would
 otherwise hit:
 
-- **`none` is an answer, not a gap.** An event about the whole instance - a
-  replica failure, an available update - has nothing to open, and says so.
+- **`none` is an answer, not a gap.** Every event has a place, but a row can
+  still have none: an app's notice that names no file and no screen, or a file
+  whose storage is gone.
   On the **webhook** the field is always there (`{"kind":"none"}`); on a **bell
   item** it is simply **absent**, because it is not stored for those rows. Treat
   an absent `target` and `{"kind":"none"}` as the same thing.
@@ -553,9 +555,33 @@ otherwise hit:
 > has to open the Trash view; `share.created` carries both a node and a
 > share while only one of them is the thing to open.
 
-> **Rows written before this field existed** have no target and read as `none`.
-> Nothing is backfilled: the target is derived from what the emitter knew at
-> the time, and there is no way to recover that afterwards.
+> **Rows written before this field existed** are followed too. A row with no
+> stored target is given one when it is **read**, from its event and what its
+> `meta` says (`backend/internal/notify/place.go`); nothing in the database is
+> rewritten.
+
+### Pages of the admin panel
+
+`kind: "admin"` names a page of the admin panel by an id from a closed list
+(`updates`, `app`, `storage-plugins`, `plugin-requests`, `storages`,
+`storage-space`, `replica`, `replica-report`, `queue`, `login-security`,
+`auth-providers`, `bot-protection`, `protection`, `users`, `roles`,
+`encryption`, `rules`, `notifications`, `my-tenant`, `tenants`), never by an
+address. The addresses are the client's, one table in
+`packages/core/src/lib/notificationTarget.ts` (`ADMIN_PAGES`).
+
+- **Only for a reader who can open the page.** The server decides it for the
+  person reading: a platform page (apps, replica, updates...) is never given to
+  a tenant's administrator, and no page to anybody who is not an administrator,
+  or to a token confined to a folder. They get the folder the row is about,
+  where there is one.
+- **Only for a client that asks.** `GET /api/notifications?targets=admin` (and
+  the administrators' history) answers with these targets. Without the parameter
+  the answer is what it was before 0.76.2, so an older app or an embed with no
+  panel shows a plain row, not a click that does nothing.
+- **Never stored, and never an app's to give.** The page is worked out from the
+  event when the row is read. An app's `notify_send` cannot name one.
+- A **webhook** body carries it for an event that has nothing else to open.
 
 ### Which events carry one
 
@@ -573,25 +599,33 @@ otherwise hit:
 | `comment.added` | `file` **or** `dir` | Read from the node row's type - a comment can hang on a folder. |
 | `e2e.escrow_used` | `dir` - the encrypted folder; `file` - a single encrypted file | |
 | `e2e.password_changed` | `dir` - the encrypted folder; `file` - a single encrypted file | |
-| `e2e.request_created` | `dir` - the folder to encrypt (for a file, its folder) | |
+| `e2e.request_created` | `admin` - `encryption`, the request; else `dir` - the folder to encrypt (for a file, its folder) | An administrator answers it there. |
 | `e2e.request_decided` | `dir` - the folder to encrypt (for a file, its folder) | |
 | `rule.notice` | `file` - the first of the files, where it is now; `settings` - `rules` when it is gone, or when some of the files could not be dealt with | |
 | `rule.paused` · `rule.approval_decided` | `settings` - `rules` | The person's rules. |
-| `rule.approval_requested` | `dir` - the folder the rule is on | |
+| `rule.approval_requested` | `admin` - `rules`, the rule; else `dir` - the folder the rule is on | An administrator answers it there. |
 | `share.created` | `share` - the token | The event is "a link now exists"; the link is the thing. |
 | `share.downloaded` | `file` **or** `dir` | The shared item. |
-| `notification.digest` | the row's own target for a digest of one row; `dir` - the folder for a digest of one folder; `none` for several | A digest of several folders has no one place; the rows it carries are in the list under it. |
-| `admin_test` · `webhook_test` | `none` | |
-| `update_available` · `update_applied` | `none` | Not about a file. |
-| `auth_provider_down` · `ldap_legacy_account_elsewhere` · `captcha_fallback` · `captcha_misconfigured` | `none` | About sign-in and the public forms, not a file. |
-| `tenant_domain_suspended` · `tenant_domain_restored` | `none` | About a tenant's address, not a file. |
-| `file_damaged` | `none` | About one file or many, which Admin → Data protection lists. |
+| `notification.digest` | the row's own target for a digest of one row; `dir` - the folder most of it is about; for alerts alone, `admin` - the page they are all about, or `notifications`; else `settings` - `notifications` | |
+| `plugin.notice` | what the app named: a file, one of its screens; else the file it is about; else `none` | Never a page of the admin panel: the words are the app's. |
+| `admin_test` | `admin` - `notifications`; else `settings` - `notifications` | |
+| `webhook_test` | `none` | Sent to one webhook, never a row in a bell. |
+| `update_available` · `update_applied` | `admin` - `updates` | |
+| `auth_provider_down` | `admin` - `auth-providers`, the provider | |
+| `ldap_legacy_account_elsewhere` | `admin` - `users` | |
+| `captcha_fallback` · `captcha_misconfigured` | `admin` - `bot-protection` | |
+| `tenant_domain_suspended` · `tenant_domain_restored` | `admin` - `my-tenant` (the platform operator: `tenants`) | |
+| `file_damaged` | `file` - when it is one; else `admin` - `protection` | The page lists the files. |
 | `device_connected` | `settings` - `devices`; `api-keys` for an app allowed by redirect | Where the device is disconnected. |
 | `two_factor_reset` | `settings` - `security` | Where it is turned on again. |
-| `permission_gaps` | `none` | About roles, which Admin → Roles lists. |
-| `app_updated` · `app_update_available` · `app_update_needs_approval` · `app_update_failed` | `none` | About an app, which is managed on the admin Apps tab. |
-| `replica_fail` · `replica_fail_spike` · `replica_reconcile_done` · `replica_status_report` · `primary_read_fail` | **`none` - honestly cannot** | These carry a path and nothing else (`internal/replica/`): a bare path does not name a storage, and guessing which storage it belongs to would send a click into another tenant's folder whenever two storages share a folder name. |
-| `quota_near_full` · `quota_full` · `queue_stuck` · `auth_fail_spike` · `disk_full` | `none` | Declared but **not emitted** by any code - see the Emitted column above. |
+| `permission_gaps` | `admin` - `roles` | |
+| `app_updated` · `app_update_available` · `app_update_needs_approval` · `app_update_failed` | `admin` - `app`, the app | The app's own page. |
+| `plugin_update_available` | `admin` - `storage-plugins` | |
+| `plugin_requested` | `admin` - `plugin-requests`, the request | Its review opens. |
+| `replica_fail` · `replica_fail_spike` | `admin` - `replica` | The list of failed files. Never a guess at the file: a bare path does not name a storage. |
+| `replica_reconcile_done` · `replica_status_report` | `admin` - `replica-report` | |
+| `primary_read_fail` | `admin` - `storages`, the storage; `replica` when it names none | |
+| `quota_near_full` · `quota_full` · `queue_stuck` · `auth_fail_spike` · `disk_full` | `admin` - `storages` (the storage) or `storage-space`, `queue`, `login-security`, `storage-space` | Declared but **not emitted** by any code - see the Emitted column above. |
 
 ### filex's own directories
 
@@ -633,6 +667,7 @@ same file** - so the three cannot disagree about where a click lands.
 | `app` | `/{base}app/<plugin>/<view>?section=<section>` - the app's home page, in the same tab | the explorer opens the app's home view |
 | `settings` | the user settings dialog on that pane (`?settings=<pane>`), over the page on screen; `api-keys` opens the explorer's API keys | the same dialog in the window |
 | `share` | the public `/s/<token>` page | opened in the **system browser** - a public page is not something to load into a window holding a bearer token |
+| `admin` | the page, with the record open: `/admin/plugins/apps/<app>`, `/admin/plugins?request=<id>`, `/admin/rules?rule=<id>`... | opened in the **system browser**, where the panel is |
 | `none` | **nowhere - the row is not clickable** | the bell's row is not clickable; a native notification brings the window to the front |
 
 On the desktop both the bell's row and a clicked native notification land
@@ -895,6 +930,12 @@ count goes up**, so a quiet instance costs exactly what it cost before. On the
 web the loop lives at the root of the SPA rather than in the bell component, so
 the screens that draw no bell (an app's full page, the standalone editor,
 **My shares**) are covered by the same loop rather than by a second one.
+
+Where an explorer is open, its live socket says when there is something new
+([`bell.changed`](REALTIME.md#when-the-bell-has-something-new)) and the same call
+is made at once; it is also made when the page comes back on screen. The poll
+stays for every other case: a screen without an explorer, a socket that is down,
+a broadcast on an install with tenants.
 
 ⚠ **A baseline is taken before anything is announced.** A reload, or an app
 start, must not replay every unread row the user already had as toasts.
@@ -1197,7 +1238,7 @@ as before.
 
 | Method & path | Purpose |
 |---|---|
-| `GET /api/notifications?unread=&limit=&offset=` | Paginated history → `{items, total, limit, offset}`. `unread=true` returns only unread rows. Each row's `title` and `body` are said in the reader's account language - see [Which language](#which-language); a `lang=` is not read. |
+| `GET /api/notifications?unread=&limit=&offset=&targets=` | Paginated history → `{items, total, limit, offset}`. `targets=admin`: the client can open [pages of the admin panel](#pages-of-the-admin-panel). `unread=true` returns only unread rows. Each row's `title` and `body` are said in the reader's account language - see [Which language](#which-language); a `lang=` is not read. |
 | `GET /api/notifications/unread-count` | Bell badge number → `{count}`. |
 | `POST /api/notifications/{id}/read` | Mark one notification read for the caller → `204` (also for an id the caller's bell does not show; nothing changes then). |
 | `POST /api/notifications/read-all` | Mark everything up to now read, for the caller → `204`. |

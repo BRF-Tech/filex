@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute, useRouter } from 'vue-router';
 import { GitBranch, RefreshCcw, Wrench, Plus, Save, Trash2, FileText, Settings as SettingsIcon, ListTree, ArrowRightLeft, Database, X } from 'lucide-vue-next';
 
 import { useReplicaStore } from '@/stores/replica';
@@ -37,7 +38,18 @@ const { t, te, locale } = useI18n();
 const replica = useReplicaStore();
 const toast = useToastStore();
 
+/** The tab is in the address (`?tab=failures`): a notification leads to one. */
+const TABS: Tab[] = ['rules', 'failures', 'report', 'settings'];
+const route = useRoute();
+const router = useRouter();
 const activeTab = ref<Tab>('rules');
+watch(
+  () => route?.query.tab as Tab,
+  (tab) => {
+    if (TABS.includes(tab)) activeTab.value = tab;
+  },
+  { immediate: true },
+);
 const refreshing = ref(false);
 
 // Replica targets — separate entity in the new `replication_targets`
@@ -221,6 +233,7 @@ onMounted(loadAll);
 
 function setTab(t: Tab) {
   activeTab.value = t;
+  void router?.replace({ query: { ...route.query, tab: t } });
 }
 
 // ── Rules ──────────────────────────────────────────────
@@ -492,7 +505,7 @@ function storageNameById(id: number | undefined): string {
     <!-- Tab switcher -->
     <nav class="flex gap-1 border-b border-zinc-200 dark:border-zinc-800">
       <button
-        v-for="tab in (['rules', 'failures', 'report', 'settings'] as Tab[])"
+        v-for="tab in TABS"
         :key="tab"
         type="button"
         class="-mb-px border-b-2 px-3 py-2 text-sm font-medium transition"

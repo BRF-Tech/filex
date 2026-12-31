@@ -49,11 +49,14 @@ const emit = defineEmits<{
   (e: 'toast', message: string): void;
   /** v3 §3.0 — the answer says "go to this file"; the explorer navigates. */
   (e: 'open', req: SurfaceOpenRequest): void;
+  /** Opened or closed: the panel keeps an open section where it is. */
+  (e: 'expanded', on: boolean): void;
 }>();
 
 const { t } = useLocale(() => props.locale);
 
 const expanded = ref(false);
+watch(expanded, (on) => emit('expanded', on));
 const loading = ref(false);
 const loadError = ref('');
 

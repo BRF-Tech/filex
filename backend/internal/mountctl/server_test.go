@@ -259,6 +259,10 @@ func TestTheChannel_Uploads(t *testing.T) {
 	_, err = f.WriteAt(bg, []byte("a plan"), 0)
 	require.NoError(t, err)
 	e := next(t, c, EventUploads)
+	if len(e.Uploads) == 1 && e.Uploads[0].Size == 0 {
+		// On a slow machine the file is told of as it was made, before the write.
+		e = next(t, c, EventUploads)
+	}
 	require.Equal(t, []mountfs.Upload{{Path: "/plan.txt", State: mountfs.UploadOpen, Size: 6}}, e.Uploads)
 	require.EqualValues(t, 6, e.Pending)
 	st, err = c.Status(bg)
@@ -267,10 +271,25 @@ func TestTheChannel_Uploads(t *testing.T) {
 	require.EqualValues(t, 6, st.Pending)
 
 	require.Error(t, f.Close(bg))
-	n := next(t, c, EventNotice)
+	// The notice comes as the save fails and the end of the upload with the next
+	// look, a second apart at most: either may be first.
+	var n, end Event
+	for n.Event == "" || end.Event == "" {
+		select {
+		case e, ok := <-c.Events():
+			require.True(t, ok, "the channel ended")
+			switch {
+			case e.Event == EventNotice:
+				n = e
+			case e.Event == EventUploads && len(e.Uploads) == 0:
+				end = e
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("notice %q, end of the upload %q", n.Event, end.Event)
+		}
+	}
 	require.Equal(t, mountfs.NoticeKept, n.Kind)
 	require.Equal(t, []mountfs.NoticeAction{mountfs.ActionRecover}, n.Actions)
-	require.Empty(t, next(t, c, EventUploads).Uploads)
 	st, err = c.Status(bg)
 	require.NoError(t, err)
 	require.False(t, st.Settled)

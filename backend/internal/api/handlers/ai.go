@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/brf-tech/filex/backend/internal/acl"
+	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e"
@@ -500,6 +501,11 @@ func aiErrTextID(err error) (text, requestID string) {
 	if storage.IsTooLarge(err) {
 		return "the file is larger than this storage takes; upload a smaller file, or to another storage", ""
 	}
+	if errors.Is(err, filebody.ErrStagingGone) {
+		// Which staging session it was names the server's disk: the log.
+		slog.Warn("the staged copy is gone", slog.String("op", "agent api"), slog.String("err", err.Error()))
+		return apierr.Text("", "staging_gone", nil), ""
+	}
 	if errors.Is(err, e2e.ErrUnknown) {
 		// The cause can name the server's disk: it goes to the log.
 		slog.Warn("encrypted folder lookup failed", slog.String("op", "agent api"), slog.String("err", err.Error()))
@@ -543,6 +549,10 @@ func aiStatus(err error) int {
 	// caller can see and wait out, not a fault (writeAIError adds the code).
 	if errors.Is(err, errEntryUnavailable) {
 		return http.StatusConflict
+	}
+	// The explorer's answer for the same file (writeStagingGone).
+	if errors.Is(err, filebody.ErrStagingGone) {
+		return stagingGoneStatus
 	}
 	// writegate's vault rule (docs/E2E-VAULT-FORMAT.md): inside a vault only
 	// the vault API writes (403, VAULT_PATH), and a vault's key file keeps

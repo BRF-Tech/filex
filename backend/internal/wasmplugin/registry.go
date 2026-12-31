@@ -228,11 +228,15 @@ func (p *Installed) State() (string, string) {
 
 func (p *Installed) setState(state, err string) {
 	p.mu.Lock()
+	was := p.state
 	p.state, p.stateErr, p.stateCode = state, err, ""
 	reg := p.reg
 	p.mu.Unlock()
 	if reg != nil {
 		reg.routesChanged()
+		if was != state {
+			reg.appsChanged()
+		}
 	}
 	if err != "" {
 		p.logs.add("error", state+": "+err)
@@ -356,6 +360,8 @@ type Registry struct {
 	uiOriginURL string
 	// upgraded hears every approved version change (versions.go).
 	upgraded UpgradeListener
+	// appsNews hears that what the apps offer changed (news.go).
+	appsNews atomic.Pointer[AppsListener]
 	// The stream sessions (media.go), made on first use.
 	mediaRegistryState
 	// shareCalls counts the calls each share link's viewer has in flight
@@ -709,6 +715,7 @@ func (r *Registry) put(p *Installed) {
 	r.byID[p.Row.ID] = p
 	r.byName[p.Row.Name] = p
 	r.routesChanged()
+	r.appsChanged()
 }
 
 func (r *Registry) drop(p *Installed) {
@@ -717,6 +724,7 @@ func (r *Registry) drop(p *Installed) {
 	delete(r.byName, p.Row.Name)
 	r.mu.Unlock()
 	r.routesChanged()
+	r.appsChanged()
 }
 
 // entryFor turns a row into an Installed (manifest + grant parsed).
@@ -2274,7 +2282,11 @@ func (r *Registry) PutOverrides(ctx context.Context, id int64, rows []OverrideRo
 		}
 		list = append(list, o)
 	}
-	return r.opts.Store.PutAppPluginOverrides(ctx, p.Row.ID, list)
+	if err := r.opts.Store.PutAppPluginOverrides(ctx, p.Row.ID, list); err != nil {
+		return err
+	}
+	r.appsChanged()
+	return nil
 }
 
 // effective is an action with the admin's override applied.

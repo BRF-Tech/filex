@@ -1,10 +1,11 @@
-import axios, { AxiosError, AxiosInstance } from 'axios';
+import axios, { AxiosError, AxiosInstance, AxiosResponse } from 'axios';
 import type { Router } from 'vue-router';
 import {
   foreignText,
   kindOfMethod,
   noteRequestFailed,
   noteRequestSucceeded,
+  noteServerBuild,
   serverSaid,
   statusIsTelling,
   statusWords,
@@ -63,6 +64,12 @@ interface InterceptorOpts {
 
 let interceptorsInstalled = false;
 
+/** One header of an axios answer (it keeps the names in lower case). */
+function said(r: AxiosResponse, name: string): string | null {
+  const v: unknown = r.headers?.[name.toLowerCase()];
+  return typeof v === 'string' ? v : null;
+}
+
 export function installAxiosInterceptors(opts: InterceptorOpts): void {
   if (interceptorsInstalled) return;
   interceptorsInstalled = true;
@@ -99,6 +106,8 @@ export function installAxiosInterceptors(opts: InterceptorOpts): void {
       // over (core lib/connection). Recovery costs no request of its own —
       // it rides on the next call the page was going to make anyway.
       noteRequestSucceeded();
+      // …and its answer says which filex it is now (core lib/serverBuild).
+      noteServerBuild((name) => said(r, name));
       return r;
     },
     (err: AxiosError<{ error?: string; message?: string }>) => {
@@ -116,7 +125,10 @@ export function installAxiosInterceptors(opts: InterceptorOpts): void {
 
       // An answer arrived — even a refusal. See the success branch: the
       // connection is not what is wrong, so the shared notice must go.
-      if (err.response) noteRequestSucceeded();
+      if (err.response) {
+        noteRequestSucceeded();
+        noteServerBuild((name) => said(err.response!, name));
+      }
 
       if (status === 401 && !onLogin && !navigating) {
         opts.onUnauthorized?.();

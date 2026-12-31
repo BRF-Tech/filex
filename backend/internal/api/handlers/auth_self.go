@@ -25,15 +25,12 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/pquerna/otp/totp"
-
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/identity"
 	"github.com/brf-tech/filex/backend/internal/protocolauth"
-	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/tenant"
 )
 
@@ -428,6 +425,17 @@ func (h *AuthSelf) TotpEnroll(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
+	// ⚠ Not while it is on: the new recovery codes would take the place of the
+	// ones in use before anybody proved the new secret.
+	cur, err := h.Store.GetUser(r.Context(), u.ID)
+	if err != nil {
+		writeInternal(w, r, "TotpEnroll", err)
+		return
+	}
+	if cur.TOTPEnabled {
+		refuseTwoFactor(w, r, http.StatusConflict, reasonAlreadyOn, "", "")
+		return
+	}
 	secret, err := generateTotpSecret()
 	if err != nil {
 		writeInternal(w, r, "TotpEnroll", err)
@@ -475,7 +483,12 @@ func (h *AuthSelf) TotpVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no pending TOTP enrollment"})
 		return
 	}
-	if !verifyTOTP(sealstore.OpenTOTP(h.Store, cur.TOTPPendingSecret), req.Code) {
+	ok, err := spendTOTP(r.Context(), h.Store, u.ID, cur.TOTPPendingSecret, req.Code)
+	if err != nil {
+		writeInternal(w, r, "TotpVerify", err)
+		return
+	}
+	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid code"})
 		return
 	}
@@ -497,30 +510,17 @@ func generateTotpSecret() (string, error) {
 
 // generateRecoveryCodes produces n random 10-char alphanumeric codes.
 func generateRecoveryCodes(n int) []string {
-	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	out := make([]string, n)
 	for i := range out {
-		buf := make([]byte, 10)
+		buf := make([]byte, recoveryCodeLen)
 		_, _ = rand.Read(buf)
-		s := make([]byte, 10)
+		s := make([]byte, recoveryCodeLen)
 		for j := range s {
-			s[j] = alphabet[int(buf[j])%len(alphabet)]
+			s[j] = recoveryCodeAlphabet[int(buf[j])%len(recoveryCodeAlphabet)]
 		}
 		out[i] = string(s[:5]) + "-" + string(s[5:])
 	}
 	return out
-}
-
-// verifyTOTP validates a user-supplied one-time code against the stored
-// base32 secret using RFC 6238 (SHA1, 6 digits, 30s period). pquerna's
-// totp.Validate applies a ±1 period skew to tolerate clock drift and
-// decodes no-padding base32 secrets (matching generateTotpSecret above).
-func verifyTOTP(secret, code string) bool {
-	code = strings.TrimSpace(code)
-	if secret == "" || code == "" {
-		return false
-	}
-	return totp.Validate(code, secret)
 }
 
 // renderQRSVG renders the otpauth:// URI as a self-contained SVG QR code so

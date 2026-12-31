@@ -81,6 +81,9 @@ vi.mock('@/api/notifications', () => ({
 // own. It is not what this file tests.
 vi.mock('@/components/settings/InstanceSettingsCard.vue', () => ({ default: { template: '<div />' } }));
 
+const opened = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/notificationNav', () => ({ openNotificationTarget: (_r: unknown, target: unknown) => opened(target) }));
+
 import Notifications from '@/views/Notifications.vue';
 
 function mountPage(locale = 'tr') {
@@ -121,6 +124,23 @@ describe('admin Notifications — the shared table, saying the words', () => {
     expect(text).not.toContain('share.created');
     expect(text).toContain('Ayşe Yılmaz');
     expect(text).toContain(tr.notifications.scopeEveryone);
+    w.unmount();
+  });
+
+  it('opens what a row is about, and offers nothing for a pane of somebody else or this page', async () => {
+    const app = { kind: 'admin', id: 'app', record: 'sign' };
+    rows = [
+      { ...items[0], id: 21, target: app, opens: true },
+      { ...items[0], id: 22, target: { kind: 'settings', id: 'devices' }, opens: true },
+      { ...items[0], id: 23, target: { kind: 'admin', id: 'notifications' }, opens: true },
+      { ...items[0], id: 24, opens: false },
+    ];
+    const w = mountPage();
+    await flushPromises();
+    rows = items;
+    expect(w.findAll('[data-testid^="notif-lead-"]').length).toBe(1);
+    await w.get('[data-testid="notif-lead-21"]').trigger('click');
+    expect(opened).toHaveBeenCalledWith(app);
     w.unmount();
   });
 

@@ -46,6 +46,9 @@ type FileTypesAdmin struct {
 	// EnginesChanged is told after an engine's order changed (the server runs
 	// the engine of the app now first).
 	EnginesChanged func()
+	// RulesChanged is told after a rule was written: which app opens a kind of
+	// file is part of what every open page keeps (apps.changed).
+	RulesChanged func()
 }
 
 // EngineBackendState is one back end of an engine as Default apps shows it:
@@ -151,6 +154,7 @@ func (h *FileTypesAdmin) PutEngine(w http.ResponseWriter, r *http.Request) {
 	if h.EnginesChanged != nil {
 		h.EnginesChanged()
 	}
+	h.rulesChanged()
 	auth.SetAuditTarget(ctx, engine, engine)
 	auth.AddAuditDetail(ctx, "engine", engine)
 	auth.AddAuditDetail(ctx, "before", before)
@@ -178,6 +182,7 @@ func (h *FileTypesAdmin) ResetEngine(w http.ResponseWriter, r *http.Request) {
 	if h.EnginesChanged != nil {
 		h.EnginesChanged()
 	}
+	h.rulesChanged()
 	auth.SetAuditTarget(ctx, engine, engine)
 	auth.AddAuditDetail(ctx, "engine", engine)
 	auth.AddAuditDetail(ctx, "before", before)
@@ -289,6 +294,7 @@ func (h *FileTypesAdmin) Put(w http.ResponseWriter, r *http.Request) {
 		}
 		after[c.capability] = stored
 	}
+	h.rulesChanged()
 	auth.SetAuditTarget(ctx, ext, "."+ext)
 	auth.AddAuditDetail(ctx, "ext", ext)
 	auth.AddAuditDetail(ctx, "before", before)
@@ -316,10 +322,17 @@ func (h *FileTypesAdmin) Reset(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	h.rulesChanged()
 	auth.SetAuditTarget(ctx, ext, "."+ext)
 	auth.AddAuditDetail(ctx, "ext", ext)
 	auth.AddAuditDetail(ctx, "before", before)
 	writeJSON(w, http.StatusOK, h.body(r))
+}
+
+func (h *FileTypesAdmin) rulesChanged() {
+	if h.RulesChanged != nil {
+		h.RulesChanged()
+	}
 }
 
 func ruleOrDefault(r *assoc.Rule) any {

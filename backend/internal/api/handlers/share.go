@@ -1233,7 +1233,7 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 	// bytes, which is what the cap depends on.
 	src, err := h.Body.Resolve(r.Context(), drv, node.StorageID, node.Path, node)
 	if err != nil {
-		stagingGoneText(w, err)
+		h.writeStagingGone(w, r, err)
 		return
 	}
 
@@ -1291,7 +1291,7 @@ func (h *Share) HandleDownload(w http.ResponseWriter, r *http.Request) {
 		// Nothing was served — give the slot back rather than charge the
 		// visitor for our storage error.
 		_ = h.Service.ReleaseDownload(r.Context(), resolved.ID)
-		stagingGoneText(w, err)
+		h.writeStagingGone(w, r, err)
 		return
 	}
 	defer rc.Close()

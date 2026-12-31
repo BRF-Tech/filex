@@ -437,6 +437,9 @@ func (s *storageSyncer) walk(ctx context.Context, p string, parent *int64, c *wa
 	if errors.Is(err, errDirGone) {
 		return 0, nil
 	}
+	if err == nil {
+		s.behind.settle(p, c.unlisted)
+	}
 	return n, err
 }
 
@@ -543,10 +546,14 @@ func (s *storageSyncer) listDir(ctx context.Context, p string, parent *int64, c 
 	objs = fencedOut(fences, p, objs, c)
 	s.respell(ctx, p, parent, objs)
 	markerFirst(objs)
-	return s.applyListing(ctx, p, parent, objs, c, func(ctx context.Context, _ []listedEntry, _ *entryBatch) error {
+	listed, err := s.applyListing(ctx, p, parent, objs, c, func(ctx context.Context, _ []listedEntry, _ *entryBatch) error {
 		s.dirListed(ctx, p, len(objs))
 		return nil
 	})
+	if err == nil {
+		s.behind.remove(p)
+	}
+	return listed, err
 }
 
 // catalogueTxEntries bounds one transaction of applyListing. A directory of
@@ -637,6 +644,9 @@ func (s *storageSyncer) applyListing(ctx context.Context, p string, parent *int6
 		)
 		apply := func(ctx context.Context, inTx bool) error {
 			b, cc, got = &entryBatch{inTx: inTx}, *c, nil
+			if !inTx {
+				s.noteBehind(p) // each row is seen as it is written
+			}
 			for _, obj := range chunk {
 				if err := ctx.Err(); err != nil {
 					return err
@@ -672,6 +682,9 @@ func (s *storageSyncer) applyListing(ctx context.Context, p string, parent *int6
 					return err
 				}
 				got = append(got, listedEntry{obj: obj, node: n, descend: descend})
+			}
+			if !last && cc.added > c.added {
+				s.noteBehind(p)
 			}
 			if last && finish != nil {
 				return finish(ctx, append(listed[:len(listed):len(listed)], got...), b)
@@ -937,6 +950,9 @@ func (s *storageSyncer) catalogueEntry(ctx context.Context, p string, parent *in
 	// time. This — not the drift branch below — is the first import
 	// of an existing storage, and the reason the hook exists.
 	b.scan = append(b.scan, created)
+	if obj.Kind == storage.KindDirectory && !wasRepair {
+		s.noteBehind(obj.Path)
+	}
 	return created, obj.Kind == storage.KindDirectory, nil
 }
 

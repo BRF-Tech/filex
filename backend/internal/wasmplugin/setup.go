@@ -139,6 +139,7 @@ func (r *Registry) saveSetup(ctx context.Context, p *Installed, rec *SetupRecord
 	p.setup = rec
 	p.mu.Unlock()
 	r.routesChanged()
+	r.appsChanged()
 	return nil
 }
 

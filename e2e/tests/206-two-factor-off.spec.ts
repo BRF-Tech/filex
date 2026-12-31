@@ -65,7 +65,8 @@ test.describe('Two-factor authentication turned off', () => {
     await expect(page.getByText('The password is not right.')).toBeVisible();
 
     await page.getByTestId('user-settings-totp-password').fill(PASSWORD);
-    await page.getByTestId('user-settings-totp-code').fill(codeFor(secret));
+    // The code that turned it on is used up.
+    await page.getByTestId('user-settings-totp-code').fill(codeFor(secret, 1));
     await page.getByTestId('user-settings-totp-disable-confirm').click();
     await expect(page.getByTestId('user-settings-totp-enable')).toBeVisible();
 

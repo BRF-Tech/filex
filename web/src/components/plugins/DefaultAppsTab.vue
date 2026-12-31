@@ -23,10 +23,10 @@
  * converts office documents and draws their thumbnails - an app's engine or
  * the Document Server - and how each stands.
  */
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { FileCog, RefreshCcw } from 'lucide-vue-next';
-import { DataTable, invalidatePluginActions, type ContextAction, type DataColumn } from '@brftech/filex-core';
+import { DataTable, invalidatePluginActions, onAppsNews, type ContextAction, type DataColumn } from '@brftech/filex-core';
 
 import {
   FileTypesApi,
@@ -96,6 +96,14 @@ watch(
     if (on) void load();
   },
   { immediate: true },
+);
+
+// An app was installed, switched or removed. ⚠ Not under an open editor: the
+// new list would put its rows back to what the server has.
+onBeforeUnmount(
+  onAppsNews(() => {
+    if (props.active && !editorOpen.value) void load();
+  }),
 );
 
 /** The office engine's row (filex 0.57); none with apps off. */

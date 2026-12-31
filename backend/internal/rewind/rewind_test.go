@@ -734,6 +734,26 @@ func TestRewind_ChangedOnTheDisk(t *testing.T) {
 // ─── Certainty ───
 
 func TestRewind_BeforeTheRecordNothingIsCertain(t *testing.T) {
+	testBeforeTheRecord(t, func(*world) int64 { return time.Now().UnixMilli() })
+}
+
+// The record began in the millisecond the version of the unrecorded save was
+// made, which a fast machine does by itself now and then.
+//
+// Break: `<` in place of `<=` in planner.target (judge.go) - the file comes
+// back as the unrecorded save left it.
+func TestRewind_TheRecordBeganInTheMillisecondOfAVersion(t *testing.T) {
+	testBeforeTheRecord(t, func(w *world) int64 {
+		n, err := w.store.GetNodeByPath(context.Background(), w.st.ID, pathkey.Hash(w.st.ID, "/a.txt"))
+		require.NoError(w.t, err)
+		vs, err := w.store.ListNodeVersions(context.Background(), n.ID)
+		require.NoError(w.t, err)
+		require.Len(w.t, vs, 1)
+		return vs[0].CreatedAt.UnixMilli()
+	})
+}
+
+func testBeforeTheRecord(t *testing.T, since func(*world) int64) {
 	each(t, func(t *testing.T, w *world) {
 		ctx := context.Background()
 		w.write(5, "/a.txt", "then")
@@ -741,7 +761,7 @@ func TestRewind_BeforeTheRecordNothingIsCertain(t *testing.T) {
 		w.write(5, "/a.txt", "in between, unrecorded")
 		_, err := w.db.Exec(`DELETE FROM file_changes`)
 		require.NoError(t, err)
-		require.NoError(t, w.store.UpsertSetting(ctx, recovery.SettingKeySince, strconv.FormatInt(time.Now().UnixMilli(), 10)))
+		require.NoError(t, w.store.UpsertSetting(ctx, recovery.SettingKeySince, strconv.FormatInt(since(w), 10)))
 		moment()
 		w.write(5, "/a.txt", "recorded")
 		x := w.preview(&model.Rewind{AtMs: at.UnixMilli()})

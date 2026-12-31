@@ -2,11 +2,12 @@
 // page, nothing at all while the feature is off, and the run body the
 // contract names (adapter-qualified paths).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick, ref } from 'vue';
+import { effectScope, nextTick, ref } from 'vue';
 
 import {
-  usePluginActions,
+  __resetPluginActions,
   invalidatePluginActions,
+  usePluginActions,
 } from '@brftech/filex-core/src/composables/usePluginActions';
 import type { FileApi } from '@brftech/filex-core/src/composables/useFileApi';
 import type { FileNode } from '@brftech/filex-core/src/types/FileNode';
@@ -28,7 +29,7 @@ function fakeApi(url = 'https://x/api/files/plugins/actions') {
 const pdf = { type: 'file', path: 'docs://nda.pdf', basename: 'nda.pdf', extension: 'pdf' } as FileNode;
 
 describe('usePluginActions', () => {
-  beforeEach(() => invalidatePluginActions());
+  beforeEach(() => __resetPluginActions());
 
   it('makes no request while disabled, and asks once enabled', async () => {
     const { api, pluginActions } = fakeApi();
@@ -83,5 +84,64 @@ describe('usePluginActions', () => {
     await store.refresh();
     expect(store.actions.value).toEqual([]);
     expect(store.error.value).toBe('boom');
+  });
+
+  // The apps changed under an open explorer (lib/appsNews). ⚠ It used to keep
+  // the list it was mounted with until the page was reloaded.
+  describe('when the apps change while it is on screen', () => {
+    const row = (id: string) => ({ ...listing.actions[0], id, key: `plugin:sign/${id}` });
+    /** Mounted: a composable's own scope, as a component gives it. */
+    function mounted(api: FileApi) {
+      const scope = effectScope();
+      const store = scope.run(() => usePluginActions(api, () => true))!;
+      return { store, stop: () => scope.stop() };
+    }
+    const ids = (s: ReturnType<typeof usePluginActions>) => s.actions.value.map((a) => a.id);
+
+    it('gets the new rows in place, asking once for everybody', async () => {
+      const { api, pluginActions } = fakeApi();
+      const a = mounted(api);
+      const b = mounted(api);
+      await a.store.refresh();
+      pluginActions.mockResolvedValue({ actions: [row('sign'), row('verify')], views: [] } as never);
+      invalidatePluginActions();
+      expect(ids(a.store), 'the old rows stay until the new ones are in').toEqual(['sign']);
+      await a.store.refresh();
+      expect(ids(a.store)).toEqual(['sign', 'verify']);
+      expect(ids(b.store)).toEqual(['sign', 'verify']);
+      expect(pluginActions).toHaveBeenCalledTimes(2);
+      a.stop();
+      b.stop();
+      invalidatePluginActions();
+      expect(pluginActions, 'nobody is listening any more').toHaveBeenCalledTimes(2);
+    });
+
+    it('does not take an answer asked for before the change', async () => {
+      const { api, pluginActions } = fakeApi();
+      const slow: Array<(v: unknown) => void> = [];
+      pluginActions.mockImplementation(() => new Promise((r) => slow.push(r)) as never);
+      const a = mounted(api);
+      invalidatePluginActions();
+      expect(slow).toHaveLength(2);
+      slow[1]({ actions: [row('new')], views: [] });
+      await a.store.refresh();
+      slow[0]({ actions: [row('old')], views: [] });
+      await nextTick();
+      expect(ids(a.store)).toEqual(['new']);
+      a.stop();
+    });
+
+    it('keeps the list when the question fails, and asks again next time', async () => {
+      const { api, pluginActions } = fakeApi();
+      const a = mounted(api);
+      await a.store.refresh();
+      pluginActions.mockRejectedValueOnce(new Error('restarting'));
+      invalidatePluginActions();
+      await a.store.refresh();
+      expect(ids(a.store)).toEqual(['sign']);
+      await a.store.refresh();
+      expect(pluginActions).toHaveBeenCalledTimes(3);
+      a.stop();
+    });
   });
 });

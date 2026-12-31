@@ -528,7 +528,10 @@ func (f *FS) missed(ctx context.Context, root string, since map[string][2]string
 	at := f.mountPath(root, "")
 	f.outdateUnder(at)
 	if err == nil && last == "" {
-		return // the first time: the mount has only just come up
+		// The first time there is no mark to ask with, and a folder may have been
+		// shown before the stream was up: what changed in between is said now.
+		f.Changed(f.shown(at)...)
+		return
 	}
 	if err == nil {
 		since[root] = [2]string{mark, mark}

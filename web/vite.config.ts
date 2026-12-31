@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { createHash } from 'node:crypto';
+import { defineConfig, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
@@ -30,6 +31,29 @@ function i18nCatalogue() {
       for (const [name, source] of Object.entries(files)) {
         this.emitFile({ type: 'asset', fileName: `i18n/${name}`, source });
       }
+    },
+  };
+}
+
+/**
+ * The build's stamp in its own page: `<meta name="filex-build" content="…">`,
+ * a hash of every file the build made (their names carry their content's hash)
+ * and of the page itself. The server names the stamp it carries on its answers
+ * (backend/internal/api/web_build.go), and a page with another one knows that
+ * filex was updated under it (core lib/serverBuild). The same sources give the
+ * same stamp, so a release that changes no page asks nobody to reload.
+ */
+function webBuildStamp(): Plugin {
+  return {
+    name: 'filex-web-build-stamp',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        const files = Object.keys(ctx.bundle ?? {}).sort().join('\n');
+        const stamp = createHash('sha256').update(`${files}\n${html}`).digest('hex').slice(0, 16);
+        return html.replace('</head>', `  <meta name="filex-build" content="${stamp}" />\n  </head>`);
+      },
     },
   };
 }
@@ -73,6 +97,7 @@ const devApi = process.env.FILEX_DEV_API || 'http://localhost:5212';
 export default defineConfig({
   plugins: [
     i18nCatalogue(),
+    webBuildStamp(),
     viewerLicences(),
     vue({
       template: {
@@ -85,12 +110,12 @@ export default defineConfig({
       },
     }),
     VitePWA({
-      // We drive the update flow ourselves (see useInstallPrompt →
-      // useRegisterSW) so a new deploy prompts "reload" instead of silently
-      // serving a stale bundle from the SW cache — the fishapp cache trap.
+      // The worker neither decides nor says which version is on screen
+      // (public/nav-sw.js, src/lib/serviceWorker.ts), and nothing reloads a
+      // page by itself: no `autoUpdate`.
       registerType: 'prompt',
-      // The Vue `useRegisterSW` composable registers the SW itself; don't also
-      // auto-inject a registration script or the SW registers twice.
+      // src/lib/serviceWorker.ts registers it; a second registration script
+      // would register it twice.
       injectRegister: false,
       // Service-worker registration scope. Deliberately narrower than the
       // manifest scope (pwa.config.ts): the SW owns the offline shell for the panel and
@@ -114,10 +139,6 @@ export default defineConfig({
         // `/admin/admin/favicon.svg`: the manifest path is relative to the
         // build's outDir and the worker resolves it against its own `/admin/`
         // scope, doubling the base.
-        //
-        // ⚠ Worse than the noise: `navigateFallback` lets it answer a
-        // NAVIGATION from a precache that does not match the running dev
-        // build, which is a blank page that looks like an application bug.
         //
         // Set FILEX_DEV_SW=1 to turn it on when you are actually working on
         // the install/update flow. Production is untouched — the block above

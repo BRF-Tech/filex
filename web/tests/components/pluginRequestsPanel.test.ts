@@ -91,9 +91,9 @@ function pending(): Record<string, unknown> {
   };
 }
 
-function mountPanel(locale = 'en') {
+function mountPanel(locale = 'en', props: Record<string, unknown> = {}) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, tr } });
-  return mount(PluginRequestsPanel, { global: { plugins: [i18n] }, attachTo: document.body });
+  return mount(PluginRequestsPanel, { props, global: { plugins: [i18n] }, attachTo: document.body });
 }
 
 describe('PluginRequestsPanel', () => {
@@ -118,6 +118,14 @@ describe('PluginRequestsPanel', () => {
     expect(text).toContain('Sözleşmeleri imzalamak için gerekiyor');
     expect(w.find('[data-testid="plugin-requests-count"]').text()).toBe('1 bekliyor');
     expect(w.find('[data-testid="plugin-request-status-7"]').text()).toBe('Bekliyor');
+    w.unmount();
+  });
+
+  it('opens the review of the request a notification named', async () => {
+    const w = mountPanel('en', { asked: { id: 7 } });
+    await flushPromises();
+    expect(w.find('[data-testid="plugin-request-review"]').exists()).toBe(true);
+    expect(posted).toEqual([]);
     w.unmount();
   });
 

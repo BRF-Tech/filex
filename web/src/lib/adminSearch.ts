@@ -86,7 +86,7 @@ export interface AdminSearchSetting {
 const INSTANCE_SETTING_PAGES: Record<string, { route: string; query?: Record<string, string>; keys: string[] }> = {
   general: {
     route: 'settings',
-    keys: ['instance.default_locale', 'sync.default_interval_minutes', 'upload.staging_ttl_hours', 'cache.max_gb', 'thumbs.sweep', 'thumbs.sweep_interval_minutes', 'import.enabled', 'import.allow_private', 'rules.enabled', 'file_locks.enabled', 'file_locks.per_user', 'file_locks.release_seconds'],
+    keys: ['instance.default_locale', 'explorer.single_click_open', 'sync.default_interval_minutes', 'upload.staging_ttl_hours', 'cache.max_gb', 'thumbs.sweep', 'thumbs.sweep_interval_minutes', 'import.enabled', 'import.allow_private', 'rules.enabled', 'file_locks.enabled', 'file_locks.per_user', 'file_locks.release_seconds'],
   },
   protection: { route: 'protection', keys: ['versions.on_overwrite'] },
   apps: {

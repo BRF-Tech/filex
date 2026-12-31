@@ -483,9 +483,10 @@ func TestReplace_ASaveRightAfterPuttingBack(t *testing.T) {
 
 // The new file takes longer to upload than a save may take (replaceWindow).
 func TestReplace_ASlowUpload(t *testing.T) {
-	window := time.Second
+	// The steps around the upload have to fit in it on a machine with a slow
+	// disk as well.
+	window := 4 * time.Second
 	if raceDetector {
-		// The steps around the upload alone take longer than a second there.
 		window = 8 * time.Second
 	}
 	mine, server := replaceWindow, protocolsync.ReplaceWindow

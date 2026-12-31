@@ -309,7 +309,7 @@ func (h *Share) HandleBrowseFile(w http.ResponseWriter, r *http.Request) {
 	// spending one of the link's downloads.
 	src, err := h.Body.Resolve(r.Context(), drv, node.StorageID, full, nil)
 	if err != nil {
-		stagingGoneText(w, err)
+		h.writeStagingGone(w, r, err)
 		return
 	}
 	obj, err := src.Stat(r.Context())
@@ -352,7 +352,7 @@ func (h *Share) HandleBrowseFile(w http.ResponseWriter, r *http.Request) {
 		if !thumb {
 			_ = h.Service.ReleaseDownload(r.Context(), resolved.ID)
 		}
-		stagingGoneText(w, err)
+		h.writeStagingGone(w, r, err)
 		return
 	}
 	defer rc.Close()

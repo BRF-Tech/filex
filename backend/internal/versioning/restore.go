@@ -233,7 +233,7 @@ func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, stil
 		etag, mtime = obj.Etag, obj.Mtime
 		ctx = db.WithNodeDigest(ctx, v.SHA256)
 	}
-	if err := s.Store.UpdateNodeMeta(ctx, nodeID, v.Size, node.Mime, etag, mtime); err != nil {
+	if err := db.RecordWrite(ctx, s.Store, node, v.Size, node.Mime, etag, mtime); err != nil {
 		return fmt.Errorf("versioning: update node meta: %w", err)
 	}
 	return nil

@@ -855,6 +855,8 @@ export interface ExplorerConfig {
    *                        first click; the checkbox is still the one click
    *                        that selects).
    *
+   * Absent: the server's default (`default_open_trigger`), else 'double'.
+   *
    * ⚠ TOUCH is not governed by this: a finger tap always opens (the mobile
    * convention, and there is no hover-to-select on a touchscreen). The
    * checkbox always selects, on every device and in either mode. See
@@ -1285,7 +1287,9 @@ export interface ExplorerConfig {
      * host that already polls the bell and hands the count over through
      * `onUnread` — the desktop app's main process does, for its OS
      * notifications and dock badge, and a second loop would be a second
-     * request every 15 s for a number it already has.
+     * request every 15 s for a number it already has. Either way the bell asks
+     * when the live socket says there is something new, and when the page comes
+     * back on screen.
      */
     poll?: boolean;
     /** Register for counts the host learned itself. Called once, at mount;
@@ -1297,6 +1301,14 @@ export interface ExplorerConfig {
     /** The administrators' console for notifications — drawn as the bell's
      *  smaller second door only when given (so only to an administrator). */
     manage?: { href: string; open: () => void };
+    /**
+     * Opens a page of the administrators' panel: `page` is an id of
+     * lib/notificationTarget's ADMIN_PAGES, `record` what to open on it. Given,
+     * a notice about the panel (an app update, a request to install) leads
+     * there, for a reader the server says can open the page; without it such a
+     * row opens nothing.
+     */
+    openPanel?: (page: string, record?: string) => void;
   };
 
   /**
@@ -1371,8 +1383,9 @@ export interface ExplorerAccountSettings {
   language?: { pick(code: string): void };
   /** One click or two to open a file, on this device (Preferences → This
    *  device). `set` must take effect on this explorer (a new `config` with
-   *  `openTrigger`), not remount it: the dialog is open inside it. */
-  openTrigger?: { get(): 'single' | 'double'; set(v: 'single' | 'double'): void };
+   *  `openTrigger`), not remount it: the dialog is open inside it. `get`
+   *  answers undefined when nothing was chosen: the server's default shows. */
+  openTrigger?: { get(): 'single' | 'double' | undefined; set(v: 'single' | 'double'): void };
   /** The operating system's own notifications while the app runs - the
    *  desktop app's toasts (Notifications → This device). */
   deviceNotifications?: { enabled(): boolean; setEnabled(on: boolean): void | Promise<void> };

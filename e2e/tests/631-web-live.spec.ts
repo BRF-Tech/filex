@@ -14,7 +14,7 @@ import { test, expect, type APIRequestContext, type Browser, type Page } from '@
 import { ADMIN_EMAIL, ADMIN_PASSWORD, apiLogin, openSignedIn } from '../helpers/auth';
 import { dropStorageByName, newAuthedRequest, seedLocalStorage } from '../helpers/seed';
 import { readWebPrefs, restoreWebPrefs, setAccountViewMode, WEB_PREFS_URL } from '../helpers/prefs';
-import { settled } from '../helpers/stable';
+import { enterFolder, settled } from '../helpers/stable';
 import { createEncryptedFolder, encryptFile, type CreatedFolder } from '../../packages/core/src/lib/e2ecrypto';
 
 const PW = 'correct horse battery staple';
@@ -56,7 +56,7 @@ async function enter(page: Page, folder: string, who = ADMIN) {
   expect(signedIn.ok(), `sign-in as ${who.email}`).toBe(true);
   await setAccountViewMode(page.request, 'list');
   await openSignedIn(page, `/drive/explore?storage=${encodeURIComponent(store)}`, who);
-  await (await settled(row(page, folder))).dblclick();
+  await enterFolder(row(page, folder));
   if (folder === 'Kasa') await unlock(page, PW);
 }
 const show = async (page: Page, name: string) => (await settled(row(page, name))).dblclick();
@@ -69,6 +69,9 @@ test.beforeAll(async ({ playwright, baseURL }, info) => {
   await seedLocalStorage(api, store, `/tmp/filex-${store}`, { rbac_enabled: true });
   prefsBefore = await readWebPrefs(api);
   expect((await api.put(WEB_PREFS_URL, { data: { prefs: { ...prefsBefore, locale: 'en' } } })).ok()).toBe(true);
+  // filex's own table for a .csv: where a Document Server is connected the
+  // file would open in ONLYOFFICE (199), which shows the version it opened.
+  expect((await api.put('/api/me/open-with/csv', { data: { handler: 'builtin' } })).ok()).toBe(true);
   made = await createEncryptedFolder(PW);
   for (const name of ['Plain', 'Kasa']) {
     expect((await api.post('/api/files/manager?action=newfolder', { data: { path: `${store}://`, name } })).ok()).toBe(true);
@@ -88,6 +91,7 @@ test.beforeAll(async ({ playwright, baseURL }, info) => {
   await apiLogin(bora, BORA.email, BORA.password);
 });
 test.afterAll(async () => {
+  await api.delete('/api/me/open-with/csv');
   await restoreWebPrefs(api, prefsBefore);
   await dropStorageByName(api, store);
   await bora.dispose();

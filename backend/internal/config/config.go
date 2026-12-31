@@ -298,6 +298,8 @@ type Config struct {
 	Import ImportConfig `yaml:"import"`
 	// Rules is "what happens to files by itself" (docs/RULES.md).
 	Rules RulesConfig `yaml:"rules"`
+	// Explorer is the server's defaults for the file list.
+	Explorer ExplorerConfig `yaml:"explorer"`
 	// VersionsOnOverwrite installs the pre-write versioning guard. Default on.
 	// FILEX_VERSIONS_ON_OVERWRITE=0 turns it off -- the escape hatch for a
 	// deployment where a broken or full object store would otherwise refuse
@@ -1156,6 +1158,13 @@ type ImportConfig struct {
 	AllowPrivate bool `yaml:"allow_private"`
 }
 
+// ExplorerConfig is how the file list behaves for people who chose nothing.
+type ExplorerConfig struct {
+	// SingleClickOpen makes one mouse click open a file instead of selecting
+	// it (FILEX_SINGLE_CLICK_OPEN). Default off: double click.
+	SingleClickOpen bool `yaml:"single_click_open"`
+}
+
 // RulesConfig is whether people's rules run.
 type RulesConfig struct {
 	// Enabled lets people make rules, and runs them (FILEX_RULES_ENABLED).
@@ -1805,6 +1814,9 @@ func applyEnv(c *Config) {
 	}
 	if b, ok := envBool("FILEX_RULES_ENABLED"); ok {
 		c.Rules.Enabled = b
+	}
+	if b, ok := envBool("FILEX_SINGLE_CLICK_OPEN"); ok {
+		c.Explorer.SingleClickOpen = b
 	}
 	// Both directions, like every other boolean here: an operator who set
 	// `versions_on_overwrite: false` in config.yaml must be able to turn it

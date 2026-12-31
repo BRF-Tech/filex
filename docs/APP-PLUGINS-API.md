@@ -5037,10 +5037,12 @@ did not pin down. Each is what the frontend sends or expects today.
    is absent, `manifest.permission_reasons[id]` - in the caller's locale, and
    says "no reason given" when neither has one. ⚠ Printed as it arrives, it
    shows as raw JSON (it did, until v0.43.0 was about to ship).
-7. **Client cache invalidation:** the explorer forgets its cached
-   `/api/files/plugins/actions` answer when the admin installs, removes,
-   enables/disables or saves overrides for an app (same tab) - a server that
-   changes the set out of band is picked up on the next 5-minute refresh.
+7. **Client cache invalidation:** the explorer asks
+   `/api/files/plugins/actions` again, and replaces its rows in place, when the
+   server says `apps.changed` or `access.changed` on the live socket
+   ([REALTIME.md](REALTIME.md#when-the-installed-apps-change)), after a change made
+   in the same tab, and when a page without a socket comes back on screen. An
+   interface that is open keeps the version it was opened with.
 8. **Ops `cancel` on a finished job** should answer `409` (or `204` as a
    no-op); the tray only offers Cancel on `pending`/`running` rows and polls
    right after.

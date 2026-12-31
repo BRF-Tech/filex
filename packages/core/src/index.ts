@@ -118,6 +118,9 @@ export {
   type NotificationRowData,
   type NotificationsTransport,
 } from './composables/useNotificationFeed';
+export { onBellNews } from './lib/bellNews';
+export { onAppsNews } from './lib/appsNews';
+export { followMissingParts, noteServerBuild, pagePartMissing, serverMoved } from './lib/serverBuild';
 export { useNotificationText } from './composables/useNotificationText';
 export {
   TRASH_VIEW_PATH,
@@ -126,6 +129,9 @@ export {
   explorerPathOf,
   isNotificationClickable,
   rowOpens,
+  ADMIN_PAGES,
+  KNOWN_TARGETS,
+  adminPage,
   notificationHref,
   notificationRoute,
   settingsPane,
@@ -134,6 +140,7 @@ export {
   resolveNotificationTarget,
   sameRowPath,
   shareHref,
+  type AdminPage,
   type NotificationDestination,
   type NotificationOpen,
   type SettingsPane,
@@ -694,6 +701,8 @@ export type { AppLock, LockedRefusal, LockWordsHost, RowMark } from './lib/appLo
 export { linkStateOf, linkWords, linkWordsFor, isUnopenableLink } from './lib/symlink';
 export { isUnavailable, unavailableWordsFor } from './lib/unavailable';
 export type { UnavailableWords, UnavailableWordsHost } from './lib/unavailable';
+export { notSavedWordsFor } from './lib/notSaved';
+export type { NotSavedWords, NotSavedWordsHost } from './lib/notSaved';
 export type { LinkState, LinkWords, LinkWordsHost } from './lib/symlink';
 /* v2 — where a `page` view lives and how a host opens it. */
 export { pluginPagePath, pluginPageUrl, isPagePlacement, PLUGIN_PAGE_SEGMENT } from './lib/pluginPage';

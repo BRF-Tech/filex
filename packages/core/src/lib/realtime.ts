@@ -82,6 +82,27 @@ export interface AccessChangedMessage {
   scope?: 'all';
 }
 
+/**
+ * This person's bell has something new: ask for it now rather than at the next
+ * poll. It names no event and no count; `scope: 'all'` says everybody connected
+ * was told, so the bells spread their questions over a moment.
+ */
+export interface BellChangedMessage {
+  type: 'bell.changed';
+  scope?: 'all';
+}
+
+/**
+ * What the installed apps offer may have changed (one was installed, updated,
+ * switched or removed, its actions or which app opens a kind of file were
+ * changed). It names no app and no version; `scope: 'all'` says everybody
+ * connected was told, so the pages spread their questions over a moment.
+ */
+export interface AppsChangedMessage {
+  type: 'apps.changed';
+  scope?: 'all';
+}
+
 /** One connection in an encrypted folder, as the SERVER knows it. */
 export interface E2eMember {
   conn: number;
@@ -132,6 +153,10 @@ export interface RealtimeHandlers {
   onVault?: (msg: VaultMessage) => void;
   /** #196 - `all`: everybody connected heard it, not only this person. */
   onAccessChanged?: (ev: { all: boolean }) => void;
+  /** `all` as in onAccessChanged. */
+  onBellChanged?: (ev: { all: boolean }) => void;
+  /** What the installed apps offer may have changed. `all` as above. */
+  onAppsChanged?: (ev: { all: boolean }) => void;
   onE2eJoined?: (msg: E2eJoinedMessage) => void;
   onE2eLeft?: (msg: E2eLeftMessage) => void;
   onE2eNote?: (msg: E2eNoteMessage) => void;
@@ -285,6 +310,10 @@ export class RealtimeClient {
         if (typeof v.path === 'string') this.opts.handlers.onVault?.(v as VaultMessage);
       } else if (m?.type === 'access.changed') {
         this.opts.handlers.onAccessChanged?.({ all: (msg as Partial<AccessChangedMessage>).scope === 'all' });
+      } else if (m?.type === 'bell.changed') {
+        this.opts.handlers.onBellChanged?.({ all: (msg as Partial<BellChangedMessage>).scope === 'all' });
+      } else if (m?.type === 'apps.changed') {
+        this.opts.handlers.onAppsChanged?.({ all: (msg as Partial<AppsChangedMessage>).scope === 'all' });
       } else if (m?.type === 'e2e.joined') {
         const j = msg as E2eJoinedMessage;
         if (this.e2eFolders.has(j.path)) this.opts.handlers.onE2eJoined?.(j);

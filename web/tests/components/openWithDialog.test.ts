@@ -99,7 +99,7 @@ describe('the explorer’s file menu', () => {
 
   it('opens a file with the person’s choice, the administrator’s order and the Open with pick - one rule', () => {
     expect(src).toMatch(
-      /pickOpenHandler\(\s*pluginViewList\.value,\s*previewTarget\.value,\s*previewAppChoice\.value,\s*pluginOpenRules\.value,\s*personalOpenChoice\(previewTarget\.value\),\s*openOptsFor\(previewTarget\.value\),\s*\)/,
+      /pickOpenHandler\(\s*previewApps\.value\?\.views \?\? pluginViewList\.value,\s*previewTarget\.value,\s*previewAppChoice\.value,\s*previewApps\.value\?\.rules \?\? pluginOpenRules\.value,\s*personalOpenChoice\(previewTarget\.value\),\s*openOptsFor\(previewTarget\.value\),\s*\)/,
     );
     expect(src).toMatch(/<OpenWithDialog[\s\S]*?@open="openWithChosen"/);
     const chosen = src.slice(src.indexOf('function openWithChosen'), src.indexOf('const stopFollowingOpenWith'));

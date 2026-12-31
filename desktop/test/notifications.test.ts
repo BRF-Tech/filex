@@ -273,6 +273,7 @@ test('the window carries out folders, the Trash view and an app home view — no
   // lands where the in-window row does.
   assert.equal(opensInWindow({ kind: 'app', plugin: 'sign', view: 'envelopes' }), true);
   assert.equal(opensInWindow({ kind: 'settings', pane: 'devices' }), true);
+  assert.equal(opensInWindow({ kind: 'admin', page: 'app', record: 'sign' }), false, 'the panel goes to the system browser');
   assert.equal(opensInWindow({ kind: 'none' }), false);
 });
 

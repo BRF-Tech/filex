@@ -46,3 +46,47 @@ func (h *Hub) AppUpdated(app, version string) {
 		}
 	}
 }
+
+// ── "The apps here changed" ─────────────────────────────────────────────
+//
+// `app.updated` is for an interface that is open: this app, that version.
+// `apps.changed` is for everything that LISTS apps - the right-click menu, the
+// New menu, the side menu, the details panel, which app opens a kind of file,
+// the panel's own list: an app was installed, upgraded, switched on or off or
+// removed, an administrator changed its actions or which app opens what, a
+// license stopped holding. An open page read that list once and kept it.
+//
+// It carries NOTHING else (news.go): no app, no version, no list. What an
+// account is offered depends on its role, its permissions and its tenant, so
+// each client asks for its own list with its own credential.
+
+// AppsChanged tells every open socket. Apps are installed for the whole
+// instance: a change of one is every tenant's.
+func (h *Hub) AppsChanged() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.apps.everywhere = true
+	h.apps.arm(h.appsDelay, h.flushApps)
+}
+
+// AppsChangedInTenant tells every account of one tenant (a provider id > 0):
+// an app switched on or off for that tenant alone. ⚠ Never another tenant's
+// sockets, nor the platform's own: the timing alone would tell them.
+func (h *Hub) AppsChangedInTenant(providerID int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.apps.addTenant(providerID)
+	h.apps.arm(h.appsDelay, h.flushApps)
+}
+
+func (h *Hub) flushApps() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p := h.apps.take()
+	frame, _ := newsFrames("apps.changed")
+	for c := range h.connected {
+		if all, _ := p.reaches(c); all {
+			trySend(c, frame)
+		}
+	}
+}

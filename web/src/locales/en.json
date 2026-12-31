@@ -14,7 +14,7 @@
     "install": "Install",
     "menuInstructions": "Open your browser's menu and choose “Install app” or “Add to Home screen”.",
     "iosInstructions": "Tap Share (on iOS 26: ⋯, then Share), then “Add to Home Screen” and Add.",
-    "updateAvailable": "A new version is available.",
+    "updated": "{name} was updated.",
     "reload": "Reload",
     "desktopTitle": "Get the filex desktop app",
     "desktopSubtitle": "Sync folders to this computer and keep them up to date in the background. Available for {platform}.",
@@ -266,7 +266,7 @@
     "recovery": "Administrator recovery sign-in",
     "recoveryNote": "Password sign-in is off on this server. Only the administrator created at installation can sign in here, for recovery.",
     "redirecting": "Redirecting to SSO sign-in…",
-    "totpHint": "Enter the 6-digit code from your authenticator app",
+    "totpHint": "Enter the 6-digit code from your authenticator app, or one of your recovery codes. Each code works once: if you just used it, wait for the next one",
     "use2fa": "Use 2FA code",
     "hide2fa": "Hide 2FA code",
     "totpLabel": "2FA code",
@@ -1014,6 +1014,10 @@
         "label": "Default language",
         "hint": "What a person who has not chosen a language reads filex in, and the language of the server's emails to an address that has no account.",
         "none": "The browser's language"
+      },
+      "explorer_single_click_open": {
+        "label": "Open files with a single click",
+        "hint": "For people who have not chosen for themselves: one mouse click opens a file instead of selecting it. Each person can still change this in their own settings. On a touchscreen a tap always opens."
       },
       "sync_default_interval_minutes": {
         "label": "Scan storages every",

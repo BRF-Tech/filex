@@ -9,8 +9,11 @@ import { Workflow } from 'lucide-vue-next';
 import { RulesPanel, rulesClient } from '@brftech/filex-core';
 
 import { api, extractError } from '@/api/client';
+import { useAskedRecord } from '@/composables/useAskedRecord';
 
 const { t, locale } = useI18n();
+/** A rule a notification named (`?rule=`). */
+const asked = useAskedRecord('rule');
 const client = rulesClient(async (method, path, body) => (await api.request({ method, url: `/admin${path}`, data: body })).data, true);
 </script>
 
@@ -32,6 +35,7 @@ const client = rulesClient(async (method, path, body) => (await api.request({ me
     </div>
     <RulesPanel
       :client="client"
+      :show="asked"
       :locale="locale"
       :error-text="(err: unknown, fallback: string) => extractError(err, fallback)"
     />

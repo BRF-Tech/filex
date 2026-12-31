@@ -163,11 +163,21 @@ type Hub struct {
 	// access gathers the "what you may do may have changed" announcements of
 	// one burst (access.go); accessDelay is how long. A field so the tests can
 	// shrink it.
-	access      accessPending
+	access      newsPending
 	accessDelay time.Duration
 	// news is signalled when somebody was sent such an announcement
 	// (AccessNews).
 	news chan struct{}
+
+	// bell gathers the "your bell has something new" announcements of one burst
+	// (bell.go); bellDelay is how long, a field for the tests like accessDelay.
+	bell      newsPending
+	bellDelay time.Duration
+
+	// apps gathers the "the apps here changed" announcements of one burst
+	// (apps.go), appsDelay for how long.
+	apps      newsPending
+	appsDelay time.Duration
 }
 
 // Default coalescing bounds.
@@ -198,8 +208,10 @@ func NewHub() *Hub {
 		coalesceMin: defaultCoalesceMin,
 		coalesceMax: defaultCoalesceMax,
 		now:         time.Now,
-		accessDelay: accessDelayDefault,
+		accessDelay: newsDelayDefault,
 		news:        make(chan struct{}, 1),
+		bellDelay:   newsDelayDefault,
+		appsDelay:   newsDelayDefault,
 	}
 }
 

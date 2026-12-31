@@ -73,7 +73,10 @@ export const PWA_WORKBOX: VitePWAOptions['workbox'] = {
   // worker (the only kind Android Chrome allows) has a click that does
   // nothing, and a future push would show the browser's "site updated
   // in the background" placeholder instead of the app's own toast.
-  importScripts: ['notify-sw.js'],
+  //
+  // ⚠ `nav-sw.js` is first: it answers a page being opened, network first,
+  // before the generated worker's own listener does (see the file).
+  importScripts: ['nav-sw.js', 'notify-sw.js'],
   // ⚠ No map for the generated service worker. workbox builds it from a
   // temp copy, so its map's only source was the builder's temp path —
   // `C:/Users/<account>/AppData/Local/Temp/…/sw.js`, account name
@@ -81,9 +84,8 @@ export const PWA_WORKBOX: VitePWAOptions['workbox'] = {
   // describes generated code nobody debugs; scripts/check-embed.mjs
   // refuses any shipped map that names an absolute path.
   sourcemap: false,
-  // Precache the built app shell + assets. navigateFallback keeps the
-  // Vue history-mode routes (createWebHistory('/admin/')) working
-  // offline by serving index.html for unmatched navigations.
+  // Precache the built app shell + assets, so the app opens with no
+  // connection (nav-sw.js answers every route with the kept index.html then).
   globPatterns: ['**/*.{js,css,html,svg,woff2}'],
   // Keep the heavy lazy-loaded chunks OUT of the precache. Monaco's
   // editor core (~3.8 MB) and its TypeScript worker (~7 MB) are only
@@ -110,13 +112,9 @@ export const PWA_WORKBOX: VitePWAOptions['workbox'] = {
   // chunk of their own (vite.config.ts `strings`). `pnpm -C web size` prints
   // the room left after a build (web/scripts/size.mjs reads the number below).
   maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
-  // ⚠ RELATIVE, resolved against the worker's own URL: `/admin/index.html`
-  // at the root, `/filex/admin/index.html` under a base path. The
-  // absolute '/admin/index.html' is not in the precache under a base, and
-  // workbox then refuses every navigation ("non-precached-url").
-  navigateFallback: 'index.html',
-  // Never let the SW intercept the API — those must always hit the
-  // network (and, in Electron, a remote origin).
-  navigateFallbackDenylist: [/^\/api\//],
+  // ⚠ null, not absent: the plugin's own default is 'index.html', a route
+  // that answers every page from the precache FIRST - the version before,
+  // after an update. nav-sw.js answers pages.
+  navigateFallback: null,
   cleanupOutdatedCaches: true,
 };

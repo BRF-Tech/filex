@@ -95,7 +95,7 @@ func storeAnswer(r *http.Request, status int, body string) *http.Response {
 
 // sizeLimitedDriver is a driver over store with the middlewares Init installs
 // (policy.apiOption), so the error a caller sees is the one production sees.
-func sizeLimitedDriver(t *testing.T, store *sizeLimitedStore) *Driver {
+func sizeLimitedDriver(t *testing.T, store http.RoundTripper) *Driver {
 	t.Helper()
 	p := defaultPolicy()
 	awsCfg, err := awsconfig.LoadDefaultConfig(context.Background(),

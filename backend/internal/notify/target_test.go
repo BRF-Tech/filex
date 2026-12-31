@@ -112,16 +112,17 @@ func TestTarget_ShareAndNoneAndWirePayload(t *testing.T) {
 	require.NoError(t, err)
 	svc.Wait()
 
-	var got struct {
+	type payload struct {
 		Target *model.NotificationTarget `json:"target"`
 	}
+	var got payload
 	require.NoError(t, json.Unmarshal(<-bodies, &got))
 	require.NotNil(t, got.Target, "the webhook payload carries target too")
 	assert.Equal(t, model.TargetShare, got.Target.Kind)
 	assert.Equal(t, "tok123", got.Target.ID)
 	assert.Empty(t, got.Target.Path, "a share target is a token, never a path")
 
-	// An instance-wide alert has nothing to open and says so on the wire.
+	// An alert about the instance names the panel's page.
 	_, err = svc.Send(context.Background(), notify.Event{
 		Event:    notify.EventReplicaFail,
 		Severity: notify.SeverityWarning,
@@ -129,9 +130,10 @@ func TestTarget_ShareAndNoneAndWirePayload(t *testing.T) {
 	})
 	require.NoError(t, err)
 	svc.Wait()
+	got = payload{}
 	require.NoError(t, json.Unmarshal(<-bodies, &got))
 	require.NotNil(t, got.Target)
-	assert.Equal(t, model.TargetNone, got.Target.Kind)
+	assert.Equal(t, model.NotificationTarget{Kind: model.TargetAdmin, ID: "replica"}, *got.Target)
 }
 
 // writehook is where five of the file events are born; these pin the two

@@ -29,6 +29,41 @@ you should read about before taking.
 
 ---
 
+## Pages that are open during an update
+
+A page of filex in a browser keeps running the files it was loaded with. Since
+0.76.2 it says so and one reload is enough:
+
+- **An open page tells you.** Every answer of the server names the build of the
+  web app it carries (`X-Filex-Web-Build`). When that is not the build the page
+  was loaded as, the page shows *filex was updated* with a **Reload** button, at
+  the next thing you do or within 15 seconds. It blocks nothing and can be
+  closed. filex never reloads a page by itself, and a page with unsaved changes
+  asks before it is left, as for any reload.
+- **One ordinary reload brings the new version**, on `/admin/` and `/drive/`. The
+  installed app's service worker asks the server for a page first and uses the
+  copy it keeps only when the server cannot be reached.
+- **A part of the page that is gone** (a dialog opened for the first time after the
+  update) brings the same notice instead of nothing happening. A visitor of a
+  share link sees it only then.
+
+A release that changes nothing in the web app shows no notice: there is nothing to
+reload for. While two versions run behind one address (a rolling update), a page can
+show it before the last server is replaced.
+
+⚠ **Updating from 0.76.1 or older takes two reloads of `/admin/`, once.** The
+service worker of those versions is in the browser already and answers the first
+reload with the page it keeps, while the new worker is fetched. That takes a few
+seconds, more on a slow connection: reloading faster than that brings the old page
+again. `/drive/` needs one.
+
+An explorer [embedded in another application](INTEGRATION.md) and the desktop app
+show no notice: they run the copy of the explorer their host or the installed app
+brought, and a reload would bring the same one. The desktop app's editor window is
+a page of the server and shows it.
+
+---
+
 ## Quick start
 
 ```bash

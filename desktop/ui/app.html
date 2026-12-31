@@ -1447,13 +1447,15 @@
         document.title = (b && b.name) ? b.name : 'filex';
       }
 
-      /** Per-machine open gesture: 'single' or 'double' (default). Touch is
+      /** Per-machine open gesture: 'single' or 'double', undefined when nothing
+       *  was chosen (the server's default applies, else 'double'). Touch is
        *  never governed by this — a tap always opens. Set in User settings →
        *  Preferences → This device (task #258). */
       function openTriggerPref() {
         try {
-          return localStorage.getItem('filex.openTrigger') === 'single' ? 'single' : 'double';
-        } catch { return 'double'; }
+          const v = localStorage.getItem('filex.openTrigger');
+          return v === 'single' || v === 'double' ? v : undefined;
+        } catch { return undefined; }
       }
 
       /** The open gesture picked in User settings. ⚠ The explorer is NOT
@@ -1798,6 +1800,8 @@
               href: account.serverUrl.replace(/[/]+$/, '') + '/admin/notifications',
               open: () => window.filexApp.openAdmin(account.id, 'notifications'),
             },
+            // A row about the panel (an app update, a request): that page.
+            openPanel: (page, record) => { void window.filexApp.openAdmin(account.id, page, record); },
           },
           // ⚠ The avatar holds the person's INTERFACE settings; this window's
           // own ⚙ (App settings) holds the APP's (owner, 2026-09-27). So:

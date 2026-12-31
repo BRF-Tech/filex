@@ -8,6 +8,7 @@ import { i18n, applyStoredLocale } from './i18n';
 import { applyStoredTheme } from './lib/theme';
 import { applyPalette } from './lib/palette';
 import {
+  followMissingParts,
   configurePrefs,
   hasSession,
   isolateLtrRuns,
@@ -24,6 +25,7 @@ import { useAuthStore } from './stores/auth';
 import { installAxiosInterceptors } from './api/client';
 import { initRuntimeConfig } from './api/runtimeConfig';
 import { captureInstallPrompt } from './composables/useInstallPrompt';
+import { CapabilitiesApi } from './api/capabilities';
 
 import './styles/main.css';
 // ⚠ The admin table's stylesheet used to be `./styles/table.css`, imported
@@ -134,6 +136,11 @@ void AppearanceApi.boot().then(applyInstanceThemes).catch(() => {
 // somebody is signed in — which is exactly the point. The login page must
 // never wear a sheet that could hide the form on it.
 void loadCustomCss();
+
+// A part of the page that is loaded when first used and is not there: the
+// server's next answer says whether filex was updated under the page (core
+// lib/serverBuild; the notice is App.vue's).
+followMissingParts(() => CapabilitiesApi.fetch());
 
 const app = createApp(App);
 const pinia = createPinia();

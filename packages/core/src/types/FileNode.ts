@@ -190,6 +190,12 @@ export interface FileNode {
   unavailable?: boolean;
   /** What the storage answered (its own words, usually English). */
   unavailable_reason?: string;
+  /** Where an upload's bytes are when they are NOT on the storage: `'staged'`
+   *  on their way there, `'failed'` when they did not arrive. The file opens
+   *  from the server's staging area meanwhile. A folder listing leaves it out
+   *  for a stored file; a raw node row says `'stored'`. Read through
+   *  `lib/notSaved`. */
+  transfer_state?: string;
   /** Generic — any additional fields the backend wants to inline. */
   [k: string]: unknown;
 }
@@ -277,6 +283,9 @@ export interface NewDocType {
 export type ArchiveCreateFormat = 'zip' | '7z' | 'tar' | 'tar.gz' | 'tar.bz2' | 'tar.xz';
 
 export interface Capabilities {
+  /** The server's open gesture for people who chose none: 'single' when the
+   *  administrator set it. Absent: 'double'. */
+  default_open_trigger?: 'single' | 'double';
   /** The AI assistant (task #269): its state for this caller and whether the
    *  explorer draws its button. Absent (an older server, an anonymous
    *  caller): no button. */

@@ -23,7 +23,7 @@
  * until the State badge read "Runnin" and a pack's "Language pack" badge was
  * cut (measured by e2e 171). The update is a fact about the version.
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { ArrowUpFromLine, Blocks, CloudDownload, Info, Plus, RefreshCcw, Trash2, TriangleAlert } from 'lucide-vue-next';
@@ -33,7 +33,7 @@ import { extractError } from '@/api/client';
 import { updateRank, updateView } from '@/lib/appPluginUpdates';
 import { formatDate } from '@/lib/format';
 import { useToastStore } from '@/stores/toast';
-import { pluginLabelOf, invalidatePluginActions } from '@brftech/filex-core';
+import { pluginLabelOf, invalidatePluginActions, onAppsNews } from '@brftech/filex-core';
 
 import Button from '@/components/ui/Button.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -78,7 +78,9 @@ const setupOf = ref<AppPlugin | null>(null);
  *  typed before anything goes (AppEraseDialog). */
 const eraseOf = ref<AppPlugin | null>(null);
 
-async function load() {
+/** @param news asked because the server said the apps changed: a failure is not
+ *  the person's, and the list on screen stays. */
+async function load(news = false) {
   loading.value = true;
   forbidden.value = false;
   try {
@@ -87,6 +89,7 @@ async function load() {
     runtime.value = res.runtime;
     emit('loaded', { enabled: res.runtime.enabled, count: res.plugins.length });
   } catch (e: unknown) {
+    if (news) return;
     const err = e as { response?: { status?: number } };
     if (err?.response?.status === 403) forbidden.value = true;
     else toast.error(extractError(e, t('errors.loadFailed')));
@@ -96,11 +99,21 @@ async function load() {
   }
 }
 
-onMounted(load);
+onMounted(() => load());
+
+/** This page's own change, being told to the rest of it. */
+let telling = false;
+onBeforeUnmount(
+  onAppsNews(() => {
+    if (!telling) void load(true);
+  }),
+);
 
 /** The list changed: the explorer's cached menu rows are stale too. */
 async function reload() {
+  telling = true;
   invalidatePluginActions();
+  telling = false;
   // An app may add (or take away) a LANGUAGE: re-read the offered list so
   // every picker on the page follows at once, not after a reload.
   void loadOfferedLocales();
@@ -359,7 +372,7 @@ function onRowAction(key: string, row: AppPlugin) {
         <h1 class="text-xl font-semibold">{{ t('appPlugins.title') }}</h1>
       </div>
       <div v-if="!forbidden" class="flex items-center gap-2">
-        <Button variant="outline" size="sm" :loading="loading" @click="load">
+        <Button variant="outline" size="sm" :loading="loading" @click="load()">
           <RefreshCcw class="h-4 w-4" />
           {{ t('common.refresh') }}
         </Button>

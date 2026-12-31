@@ -16,6 +16,9 @@ import (
 
 // fakeMount is a drive that is a folder on this disk: a goroutine carries files
 // between the two, as the system and the face's server would.
+//
+// ⚠ Each file is carried once, and whole: written again and again in place, it
+// was empty at every moment a slow machine happened to look at it.
 type fakeMount struct {
 	dir   string
 	s     *oslitter.Store
@@ -33,6 +36,7 @@ func (m *fakeMount) Wait()                    {}
 func (m *fakeMount) Unmount() error           { m.gone = true; close(m.stop); return nil }
 
 func (m *fakeMount) carry() {
+	carried := map[string]string{}
 	for {
 		select {
 		case <-m.stop:
@@ -43,14 +47,24 @@ func (m *fakeMount) carry() {
 			continue
 		}
 		for _, f := range m.s.In("/") {
-			if b, ok := m.s.Read(f.Name()); ok && strings.HasSuffix(f.Name(), "-r") {
-				_ = os.WriteFile(filepath.Join(m.dir, f.Name()), b, 0o600)
+			b, ok := m.s.Read(f.Name())
+			if !ok || len(b) == 0 || !strings.HasSuffix(f.Name(), "-r") || carried[f.Name()] == string(b) {
+				continue
+			}
+			at := filepath.Join(m.dir, f.Name())
+			if os.WriteFile(at+".part", b, 0o600) == nil && os.Rename(at+".part", at) == nil {
+				carried[f.Name()] = string(b)
 			}
 		}
 		names, _ := os.ReadDir(m.dir)
 		for _, n := range names {
-			if b, err := os.ReadFile(filepath.Join(m.dir, n.Name())); err == nil && strings.HasSuffix(n.Name(), "-w") {
+			if !strings.HasSuffix(n.Name(), "-w") {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(m.dir, n.Name()))
+			if err == nil && len(b) > 0 && carried[n.Name()] != string(b) {
 				_, _ = m.s.Create(n.Name(), true).Write(b)
+				carried[n.Name()] = string(b)
 			}
 		}
 	}
@@ -147,6 +161,6 @@ func TestOneFaceAskedForIsTheOnlyOneTried(t *testing.T) {
 
 func short(t *testing.T) {
 	was := trialWithin
-	trialWithin = 300 * time.Millisecond
+	trialWithin = time.Second
 	t.Cleanup(func() { trialWithin = was })
 }

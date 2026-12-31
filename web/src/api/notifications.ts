@@ -1,4 +1,4 @@
-import type { WebPushDevice, WebPushStatus, WebPushSubscriptionBody } from '@brftech/filex-core';
+import { KNOWN_TARGETS, type WebPushDevice, type WebPushStatus, type WebPushSubscriptionBody } from '@brftech/filex-core';
 import { api } from './client';
 import type {
   DigestPolicy,
@@ -21,6 +21,9 @@ export interface PushAdminInfo {
 // language IS the account's (changing it on screen writes the account), so a
 // list asked again after a change (useNotificationWatcher) is said in it.
 
+// `targets`: this client opens the administrators' panel too, so a row about
+// one of its pages comes with it as its target (core lib/notificationTarget).
+
 // NotificationsApi covers both user-scope (/api/notifications/...)
 // and admin-scope (/admin/api/notifications/...) endpoints. The
 // shared `api` axios baseURL is `/api`, so the admin paths reach
@@ -29,7 +32,7 @@ export const NotificationsApi = {
   // User scope
   async list(params: { unread?: boolean; limit?: number; offset?: number } = {}): Promise<NotificationListResponse> {
     const { data } = await api.get<NotificationListResponse>('/notifications', {
-      params: { ...params, unread: params.unread ? 'true' : undefined },
+      params: { ...params, targets: KNOWN_TARGETS, unread: params.unread ? 'true' : undefined },
     });
     return data;
   },
@@ -85,7 +88,7 @@ export const NotificationsApi = {
   // Admin scope
   async adminList(params: { unread?: boolean; limit?: number; offset?: number } = {}): Promise<NotificationListResponse> {
     const { data } = await api.get<NotificationListResponse>('/admin/notifications', {
-      params: { ...params, unread: params.unread ? 'true' : undefined },
+      params: { ...params, targets: KNOWN_TARGETS, unread: params.unread ? 'true' : undefined },
     });
     return data;
   },

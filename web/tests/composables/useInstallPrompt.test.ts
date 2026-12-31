@@ -23,16 +23,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { __flushViewPrefs, __resetViewPrefs, attachViewPrefsStore } from '@brftech/filex-core';
 
-vi.mock('@/lib/serviceWorker', async () => {
-  const { ref } = await import('vue');
-  return {
-    registerAppServiceWorker: vi.fn(() => ({
-      needRefresh: ref(false),
-      updateServiceWorker: vi.fn(async () => {}),
-    })),
-    swLocation: () => ({ url: '/admin/sw.js', scope: '/admin/' }),
-  };
-});
+vi.mock('@/lib/serviceWorker', () => ({
+  registerAppServiceWorker: vi.fn(async () => {}),
+  swLocation: () => ({ url: '/admin/sw.js', scope: '/admin/' }),
+}));
 
 import {
   __resetInstallPrompt,

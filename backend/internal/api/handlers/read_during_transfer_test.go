@@ -663,7 +663,8 @@ func TestReadDuringTransfer_MissingStagingFailsCleanly(t *testing.T) {
 		"a file whose staged copy is gone must fail with a real error, not a body: %s", got)
 	require.NotContains(t, string(got), string(body[:64]),
 		"not one byte of the file may be served once its staged copy is gone")
-	require.Contains(t, string(got), "staged", "the error must say what happened")
+	require.Contains(t, string(got), "did not reach the storage", "the error must say what happened")
+	require.Contains(t, string(got), "STAGING_GONE")
 
 	// And the same on the public surfaces, which must not 200 either.
 	tok := f.shareToken(t, nodeID)

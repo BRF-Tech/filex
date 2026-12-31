@@ -48,6 +48,8 @@ const props = defineProps<{
   errorText: (err: unknown, fallback: string) => string;
   /** A folder a new rule is offered for: the form opens on it. */
   startAt?: string;
+  /** A rule to open the details of; a new object asks again. */
+  show?: { id: number } | null;
   /** The explorer's own lister, which knows open vaults. Default: the client's. */
   lister?: Pick<FileApi, 'index'>;
 }>();
@@ -271,6 +273,18 @@ function details(r: Rule) {
   step.value = 'details';
   void loadRuns();
 }
+
+// One that is gone, or not this reader's, leaves the list on screen.
+watch(
+  () => props.show,
+  async (asked) => {
+    if (!asked) return;
+    await load();
+    const r = state.value?.rules.find((x) => x.id === asked.id);
+    if (alive && r && props.show === asked) details(r);
+  },
+  { immediate: true },
+);
 
 /** What an administrator is asked to say yes to, as files: worked out by the
  *  server as the rule's owner sees them, for the version on screen. The answer

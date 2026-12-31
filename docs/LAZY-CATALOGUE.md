@@ -230,7 +230,13 @@ catalogue cannot vouch for it:
 - the storage is `lazy` and the folder is not currently watched, or its last
   reconcile held deletions back;
 - **any** storage whose first scan has not finished (`last_sync_at` unset) - a
-  partly catalogued folder used to show only what had been catalogued so far.
+  partly catalogued folder used to show only what had been catalogued so far;
+- **any** storage while a later scan is part-way through that folder: a folder
+  copied in from outside whose row is there and whose contents are not, or one
+  too big for a single transaction. The scan keeps those folders in memory
+  (`sync/scan_listing.go`, `Worker.CatalogueBehind`), so a restart or a
+  change to the storage's settings in the middle of a scan forgets them, and so
+  does renaming such a folder, until the next scan has listed it.
 
 The overlay keeps what only the catalogue knows - id, owner, thumbnail, tags,
 app badges - for every entry that has a row. An entry whose row has drifted

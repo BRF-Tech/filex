@@ -261,7 +261,7 @@ func (s *Syncer) WriteRows(ctx context.Context, st *model.Storage, rel string, s
 		// this write just replaced, and every consumer of the etag (content
 		// search, client change detection, the scan) reads it as "unchanged".
 		size, etag, mtime := s.landed(ctx, st.ID, rel, size)
-		if err := s.Store.UpdateNodeMeta(ctx, existing.ID, size, mime, etag, mtime); err != nil {
+		if err := db.RecordWrite(ctx, s.Store, existing, size, mime, etag, mtime); err != nil {
 			s.warn("node meta update", slog.String("path", clean), slog.String("err", err.Error()))
 			return nil, writehook.Replaced, false
 		}

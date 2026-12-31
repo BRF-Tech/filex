@@ -437,6 +437,11 @@ replaced interface keeps loading its files until it is reloaded - the address
 carries the interface's hash, so an approval never swaps files under an open
 page.
 
+Everything that lists apps follows without a reload (0.76.2): when an app is
+installed, updated, switched or removed, or its actions change, the menus, the
+side menu, the details panel and *Default apps* of every open page are asked for
+again ([`apps.changed`](REALTIME.md#when-the-installed-apps-change)).
+
 ### What you are told
 
 - **The Version cell**, under the version: *Update available* (and the

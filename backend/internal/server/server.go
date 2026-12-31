@@ -662,6 +662,7 @@ func New(ctx context.Context, cfg config.Config, embedFS embed.FS) (*Server, err
 	// Capability service.
 	caps := capability.New(store)
 	caps.SetRecoveryLogin(recoveryLogin)
+	wireOpenTrigger(caps, cfg.Explorer.SingleClickOpen)
 	caps.SetStaticInventory(
 		authSet.Names(),
 		storage.Names(),

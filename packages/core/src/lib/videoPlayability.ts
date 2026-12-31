@@ -51,7 +51,7 @@ export function hasNoPicture(v: Pick<HTMLVideoElement, 'videoWidth' | 'videoHeig
 }
 
 /** Why a video did not load: the connection, or the server's answer. */
-export type LoadFailure = { reason: 'network' } | { reason: 'server'; status: number };
+export type LoadFailure = { reason: 'network' } | { reason: 'server'; status: number; body?: string };
 
 /** What a media error comes to: a codec verdict, a failed load, or - for
  *  MEDIA_ERR_SRC_NOT_SUPPORTED - a question for the address first. An
@@ -72,8 +72,8 @@ export function readMediaError(code: number | null | undefined): ErrorReading {
  * that could not be asked - a refused cross-origin read looks like a dropped
  * connection) leaves the format verdict.
  */
-export function errorVerdict(probe: { kind: 'ok' } | { kind: 'server'; status: number } | { kind: 'network' } | { kind: 'unknown' }): { verdict: UnplayableReason } | { load: LoadFailure } {
-  if (probe.kind === 'server') return { load: { reason: 'server', status: probe.status } };
+export function errorVerdict(probe: { kind: 'ok' } | { kind: 'server'; status: number; body?: string } | { kind: 'network' } | { kind: 'unknown' }): { verdict: UnplayableReason } | { load: LoadFailure } {
+  if (probe.kind === 'server') return { load: { reason: 'server', status: probe.status, ...(probe.body ? { body: probe.body } : {}) } };
   if (probe.kind === 'network') return { load: { reason: 'network' } };
   return { verdict: 'format' };
 }

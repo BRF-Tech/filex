@@ -291,6 +291,9 @@ func (r *Registry) afterUpgrade(ctx context.Context, p *Installed, old *model.Ap
 			r.log.Warn("app-plugins: update notice not sent", slog.String("plugin", p.Row.Name), slog.Any("err", err))
 		}
 	}
+	// The entry was swapped in before what it replaced was kept: said again
+	// now, so a list that shows both reads both.
+	r.appsChanged()
 	if r.upgraded != nil {
 		r.upgraded(p.Row.Name, p.Row.Version)
 	}
