@@ -15867,9 +15867,10 @@ filex-explorer {
   cursor: help;
 }
 
-/* #630 - a file of an encrypted folder that is not encrypted. The link badge's
- * chip with the warning border; the words stay in the text colour, which the
- * amber would not be readable in on a light page. */
+/* #630 - a file of an encrypted folder that is not encrypted, and an upload that
+ * did not reach the storage (lib/notSaved). The link badge's chip with the
+ * warning border; the words stay in the text colour, which the amber would not
+ * be readable in on a light page. */
 .fe-plainmark {
   flex: 0 0 auto;
   display: inline-flex;

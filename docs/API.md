@@ -1009,6 +1009,10 @@ export interface FileNode {
   unavailable?: boolean;
   /** What the storage answered (its own words). */
   unavailable_reason?: string;
+  /** A file whose bytes are not on the storage: `staged` while an upload is
+   *  being written there, `failed` when that did not work. Absent once stored.
+   *  See docs/UPLOADS.md → transfer_state. */
+  transfer_state?: 'staged' | 'failed';
   [k: string]: unknown;
 }
 

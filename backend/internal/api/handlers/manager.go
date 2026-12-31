@@ -2083,6 +2083,7 @@ func projectFileNodes(adapter string, nodes []*model.Node, dirsOnly bool, set *a
 		// it does not just vanish, and flagged, so the explorer can say why
 		// nothing works on it (packages/core lib/unavailable).
 		unavailableFields(entry, n)
+		transferFields(entry, n)
 		if n.SHA256 != "" {
 			entry["sha256"] = n.SHA256
 		} else if n.SHA256State != "" {

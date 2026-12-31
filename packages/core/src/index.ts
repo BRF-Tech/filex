@@ -694,6 +694,8 @@ export type { AppLock, LockedRefusal, LockWordsHost, RowMark } from './lib/appLo
 export { linkStateOf, linkWords, linkWordsFor, isUnopenableLink } from './lib/symlink';
 export { isUnavailable, unavailableWordsFor } from './lib/unavailable';
 export type { UnavailableWords, UnavailableWordsHost } from './lib/unavailable';
+export { notSavedWordsFor } from './lib/notSaved';
+export type { NotSavedWords, NotSavedWordsHost } from './lib/notSaved';
 export type { LinkState, LinkWords, LinkWordsHost } from './lib/symlink';
 /* v2 — where a `page` view lives and how a host opens it. */
 export { pluginPagePath, pluginPageUrl, isPagePlacement, PLUGIN_PAGE_SEGMENT } from './lib/pluginPage';

@@ -946,7 +946,7 @@ func (s *Service) HandleCallback(r *http.Request, nodeID int64) (map[string]any,
 	// backend's own mtime is available.
 	size, mime := node.Size, node.Mime
 	if obj, err := drv.Stat(r.Context(), node.Path); err == nil {
-		_ = s.Store.UpdateNodeMeta(wctx, node.ID, obj.Size, obj.Mime, obj.Etag, obj.Mtime)
+		_ = db.RecordWrite(wctx, s.Store, node, obj.Size, obj.Mime, obj.Etag, obj.Mtime)
 		size, mime = obj.Size, obj.Mime
 		// The session's own save is the version it stands on now: a second
 		// save of it (a force save, then the last) is not "stale".

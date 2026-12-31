@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file that did not reach the storage says so.** When filex had received an upload and the
+  storage then refused it, the file stayed in the folder and opened like any other, from the
+  server's own disk; only the notification told. It is now marked **Not saved** in the list, the
+  grid, the gallery and the details panel, and the listing carries `transfer_state`
+  ([UPLOADS.md](docs/UPLOADS.md#transfer_state)).
+- **A file saved over a failed upload is the file.** After an upload that did not reach the storage,
+  a small upload, an editor save or a restored version of the same file was written, but filex went
+  on opening the bytes of the failed upload.
+- **A name an S3 store refuses for its length is called too long.** The upload's failure said that
+  the file could not be saved, with an id to report; it now says to choose a shorter name.
+
 ## [0.76.1] - 2026-12-30
 
 ### Changed

@@ -160,6 +160,8 @@ export function nodeRowToFileNode(
     ...(isEncryptedKind(row.encrypted) ? { encrypted: row.encrypted } : {}),
     /* #630 - in an encrypted folder, and not encrypted (lib/plaintextRow). */
     ...(row.plaintext === true ? { plaintext: true } : {}),
+    /* An upload that did not reach the storage (lib/notSaved). */
+    ...(row.transfer_state === 'failed' ? { transfer_state: 'failed' } : {}),
     extra_metadata: {},
   } as unknown as FileNode;
 }

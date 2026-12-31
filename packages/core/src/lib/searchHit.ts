@@ -98,6 +98,8 @@ export function hitToNode(h: GlobalSearchHit, storageName: string): FileNode {
     ...(isEncryptedKind(h.encrypted) ? { encrypted: h.encrypted } : {}),
     /* #630 - in an encrypted folder, and not encrypted (lib/plaintextRow). */
     ...(h.plaintext === true ? { plaintext: true } : {}),
+    /* An upload that did not reach the storage (lib/notSaved). */
+    ...(h.transfer_state === 'failed' ? { transfer_state: 'failed' } : {}),
   };
 }
 

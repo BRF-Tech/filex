@@ -1088,6 +1088,10 @@ export const en: Record<string, string> = {
   'plaintext.badge': 'Not encrypted',
   'plaintext.why':
     'This file is in an encrypted folder but is not encrypted: anyone who can read the server’s storage can read it. Upload it here again with the folder unlocked to encrypt it.',
+  /* An upload that did not reach the storage (lib/notSaved). */
+  'notSaved.badge': 'Not saved',
+  'notSaved.why':
+    'filex received this file, but it did not reach the storage. The notification about the upload says why.',
   /* 0.50 - why a file has no thumbnail, on the file itself (lib/thumbNote):
      the marker's name and the sentence a resting pointer or a tap shows. */
   'thumbNote.corrupt': 'Damaged',

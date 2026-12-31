@@ -37,6 +37,7 @@ import { editingWords, lockedRefusal, lockOf, lockWords } from '../lib/appLock';
 import { linkWordsFor } from '../lib/symlink'; /* issue #34 */
 import { unavailableWordsFor } from '../lib/unavailable'; /* issue #104 */
 import { plaintextWordsFor } from '../lib/plaintextRow'; /* #630 */
+import { notSavedWordsFor } from '../lib/notSaved';
 import { ALL_SHARING, type SharingHeld } from '../lib/sharingHeld';
 import { publicLinksOff } from '../lib/e2eLinks';
 import { personInitial as initialOfPerson, personName as nameOfPerson } from '../lib/personName';
@@ -274,6 +275,8 @@ const linkNote = computed(() => linkWordsFor(single.value, { t }));
 const unavailableNote = computed(() => unavailableWordsFor(single.value, { t }));
 /* #630 - in an encrypted folder, and not encrypted. */
 const plaintextNote = computed(() => plaintextWordsFor(single.value, { t }));
+/* An upload that did not reach the storage. */
+const notSavedNote = computed(() => notSavedWordsFor(single.value, { t }));
 const isFile = computed(() => single.value?.type === 'file');
 const nodeId = computed<number | null>(() =>
   typeof single.value?.id === 'number' ? (single.value.id as number) : null,
@@ -943,6 +946,12 @@ watch(
         <p v-if="plaintextNote" class="fe-inspector__unavailable" role="note" data-testid="inspector-plaintext">
           <span aria-hidden="true">&#128275;</span>
           <span><strong>{{ plaintextNote.badge }}</strong><br />{{ plaintextNote.why }}</span>
+        </p>
+
+        <!-- An upload that did not reach the storage. -->
+        <p v-if="notSavedNote" class="fe-inspector__unavailable" role="note" data-testid="inspector-not-saved">
+          <span aria-hidden="true">&#9888;</span>
+          <span><strong>{{ notSavedNote.badge }}</strong><br />{{ notSavedNote.why }}</span>
         </p>
 
         <!-- Multi selection → summary. The head already counts them, so this

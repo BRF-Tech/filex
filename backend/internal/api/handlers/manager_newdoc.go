@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/newdoc"
@@ -484,7 +485,7 @@ func (h *Manager) mirrorNewDocNode(ctx context.Context, drv storage.Driver, stor
 
 	if existing, _ := h.Store.GetNodeByPath(ctx, storageID, hash); existing != nil {
 		lsize, etag, mtime := storage.Landed(ctx, drv, rel, size)
-		_ = h.Store.UpdateNodeMeta(ctx, existing.ID, lsize, mime, etag, mtime)
+		_ = db.RecordWrite(ctx, h.Store, existing, lsize, mime, etag, mtime)
 		if fresh, _ := h.Store.GetNode(ctx, existing.ID); fresh != nil {
 			h.indexNode(ctx, fresh)
 			h.dispatchThumb(fresh)

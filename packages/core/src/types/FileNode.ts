@@ -190,6 +190,12 @@ export interface FileNode {
   unavailable?: boolean;
   /** What the storage answered (its own words, usually English). */
   unavailable_reason?: string;
+  /** Where an upload's bytes are when they are NOT on the storage: `'staged'`
+   *  on their way there, `'failed'` when they did not arrive. The file opens
+   *  from the server's staging area meanwhile. A folder listing leaves it out
+   *  for a stored file; a raw node row says `'stored'`. Read through
+   *  `lib/notSaved`. */
+  transfer_state?: string;
   /** Generic — any additional fields the backend wants to inline. */
   [k: string]: unknown;
 }

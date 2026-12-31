@@ -944,6 +944,11 @@ type Store interface {
 	// are in filex's staging area, "stored" once they are on the driver, and
 	// "failed" when the transfer to the driver did not succeed.
 	SetNodeTransferState(ctx context.Context, nodeID int64, state string) error
+	// MoveNodeTransferState and OtherUploadCommitting (transfer_state_sql.go)
+	// are what a failed transfer goes by: the row as it is now, and whether
+	// another upload to the same file is still on its way.
+	MoveNodeTransferState(ctx context.Context, nodeID int64, from, to string) (bool, error)
+	OtherUploadCommitting(ctx context.Context, nodeID int64, id string) (bool, error)
 	// ListUnstoredNodes pages through every LIVE row whose transfer_state is
 	// "staged" or "failed" — bytes a staged upload committed that were never
 	// confirmed on the storage — in id order, after afterID. The staged-upload

@@ -18,6 +18,7 @@ import (
 
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
+	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e" /* wiring:e2 */
 	"github.com/brf-tech/filex/backend/internal/filesum"
 	"github.com/brf-tech/filex/backend/internal/leafname"
@@ -1176,7 +1177,7 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 			// What landed — never `existing.Etag`, the etag of the file this
 			// upload just replaced (see storage.Landed).
 			size, etag, mtime := storage.Landed(r.Context(), drv, fullRel, fh.Size)
-			_ = h.Store.UpdateNodeMeta(wctx, existing.ID, size, mime, etag, mtime)
+			_ = db.RecordWrite(wctx, h.Store, existing, size, mime, etag, mtime)
 			// Refresh the row pointer so the index entry carries the
 			// new size/mime — IndexNode keys off node fields.
 			if fresh, _ := h.Store.GetNode(r.Context(), existing.ID); fresh != nil {
@@ -1779,7 +1780,7 @@ func (h *Manager) ingestFile(ctx context.Context, st *model.Storage, destRel, fi
 	if existing, _ := h.Store.GetNodeByPath(ctx, st.ID, hash); existing != nil {
 		// What landed, not the replaced file's etag (see storage.Landed).
 		lsize, etag, mtime := storage.Landed(ctx, drv, fullRel, size)
-		_ = h.Store.UpdateNodeMeta(ctx, existing.ID, lsize, mime, etag, mtime)
+		_ = db.RecordWrite(ctx, h.Store, existing, lsize, mime, etag, mtime)
 		if fresh, _ := h.Store.GetNode(ctx, existing.ID); fresh != nil {
 			h.indexNode(ctx, fresh)
 			h.dispatchThumb(fresh)
