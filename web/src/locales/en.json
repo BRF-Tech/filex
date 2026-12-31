@@ -1015,6 +1015,10 @@
         "hint": "What a person who has not chosen a language reads filex in, and the language of the server's emails to an address that has no account.",
         "none": "The browser's language"
       },
+      "explorer_single_click_open": {
+        "label": "Open files with a single click",
+        "hint": "For people who have not chosen for themselves: one mouse click opens a file instead of selecting it. Each person can still change this in their own settings. On a touchscreen a tap always opens."
+      },
       "sync_default_interval_minutes": {
         "label": "Scan storages every",
         "hint": "How often a storage with no interval of its own is checked for changes made outside filex."

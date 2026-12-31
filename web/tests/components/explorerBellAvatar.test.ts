@@ -201,9 +201,11 @@ describe('the desktop avatar: interface settings, no Sign out', () => {
   it('the explorer hands the dialog the host’s own rows from account.settings, and nothing for `true`', () => {
     const fe = read('packages/core/src/FileExplorer.vue');
     const host = fe.slice(fe.indexOf('const settingsHost: UserSettingsHost'), fe.indexOf('function pickThemeMode'));
-    for (const row of ['language', 'openTrigger', 'deviceNotifications']) {
+    for (const row of ['language', 'deviceNotifications']) {
       expect(host).toMatch(new RegExp(`get ${row}\\(\\) \\{\\s*return accountSettingsHooks\\(\\)\\?\\.${row};`));
     }
+    // The click row is the host's too; only its unset answer is filled in.
+    expect(host).toMatch(/get openTrigger\(\) \{\s*const row = accountSettingsHooks\(\)\?\.openTrigger;/);
     expect(fe).toMatch(/return s && typeof s === 'object' \? s : undefined;/);
     expect(read('packages/core/src/types/ExplorerConfig.ts')).toMatch(/settings\?: boolean \| ExplorerAccountSettings;/);
   });

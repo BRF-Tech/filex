@@ -11,12 +11,13 @@ import { personName, type AuthConfig } from '@brftech/filex-core';
 
 /**
  * The mouse open gesture, a per-viewer preference stored in localStorage
- * (`filex.openTrigger`) and written by UserSettingsModal. Default `'double'` —
- * a single click selects, a double click opens; `'single'` restores one-click
- * open. Touch is never governed by this (a tap always opens). Kept here so the
- * explorer page and the embedded web component read the same answer. ⚠ e2e and
- * Cypress pin this to `'single'` so their single-click "open" steps keep
- * working — see the suites' setup.
+ * (`filex.openTrigger`) and written by UserSettingsModal. A viewer who chose
+ * nothing gets the server's default, else `'double'` — a single click selects,
+ * a double click opens; `'single'` restores one-click open. Touch is never
+ * governed by this (a tap always opens). Kept here so the explorer page and
+ * the embedded web component read the same answer. ⚠ e2e and Cypress pin this
+ * to `'single'` so their single-click "open" steps keep working — see the
+ * suites' setup.
  *
  * `openTriggerSignal` makes a `computed` that calls `openTriggerPref()` re-run
  * when the setting changes, so flipping the toggle re-applies live (the config
@@ -25,13 +26,23 @@ import { personName, type AuthConfig } from '@brftech/filex-core';
  */
 export const openTriggerSignal = ref(0);
 
+const serverOpenTrigger = ref<'single' | 'double'>('double');
+
+/** The administrator's default (capabilities `default_open_trigger`). */
+export function applyServerDefaultOpenTrigger(def?: string | null): void {
+  serverOpenTrigger.value = def === 'single' ? 'single' : 'double';
+}
+
 export function openTriggerPref(): 'single' | 'double' {
   void openTriggerSignal.value; // reactive dependency — see setOpenTriggerPref
   try {
-    return localStorage.getItem('filex.openTrigger') === 'single' ? 'single' : 'double';
+    const stored = localStorage.getItem('filex.openTrigger');
+    // A stored 'double' is a choice too: it holds against a 'single' default.
+    if (stored === 'single' || stored === 'double') return stored;
   } catch {
-    return 'double';
+    /* blocked storage: nothing chosen here */
   }
+  return serverOpenTrigger.value;
 }
 
 export function setOpenTriggerPref(value: 'single' | 'double'): void {

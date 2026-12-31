@@ -515,6 +515,8 @@ export interface Capabilities {
    *  demo_mode is on — the demo landing publishes these credentials. */
   demo_pass?: string;
   default_locale?: string | null;
+  /** "single" when the server's default is one click to open; else absent. */
+  default_open_trigger?: 'single' | 'double' | null;
   /** The changes this server runs as jobs of its operations queue when asked
    *  with `queued=1` (`rename`, `restore`, `purge`). Absent on an older server,
    *  which makes them inside the request. */

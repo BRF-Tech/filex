@@ -810,7 +810,9 @@ export interface ExplorerConfig {
    *  and a double click opens (Enter opens the selection); `'single'` - the
    *  first click opens. Touch is unaffected: a tap always opens, the checkbox
    *  always selects. A per-viewer preference (the web and desktop apps expose it
-   *  as User settings → Preferences → This device → Open files with). */
+   *  as User settings → Preferences → This device → Open files with). Left
+   *  out, the server's default applies (`default_open_trigger` in the
+   *  capabilities), else `'double'`. */
   openTrigger?: 'single' | 'double';
 
   /** Hand the OPEN of a file to the host: opening a file emits `file-opened`

@@ -265,8 +265,9 @@ export interface UserSettingsHost {
   readonly language?: { pick(code: string): void };
   /** Where the app lands after sign-in (the admin app's router). */
   readonly startPage?: { readonly options: string[]; get(): string | null; set(page: string): void };
-  /** Whether one click or two opens a file. */
-  readonly openTrigger?: { get(): 'single' | 'double'; set(v: 'single' | 'double'): void };
+  /** Whether one click or two opens a file. `get` answers undefined when
+   *  nothing was chosen here; the explorer fills in the gesture in force. */
+  readonly openTrigger?: { get(): 'single' | 'double' | undefined; set(v: 'single' | 'double'): void };
   /** Where to download the desktop app for this machine. */
   readonly desktopApp?: {
     readonly platform: string | null;

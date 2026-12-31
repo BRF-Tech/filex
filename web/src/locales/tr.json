@@ -1015,6 +1015,10 @@
         "hint": "Dil seçmemiş bir kişinin filex'i okuduğu dil ve sunucunun hesabı olmayan bir adrese yazdığı e-postaların dili.",
         "none": "Tarayıcının dili"
       },
+      "explorer_single_click_open": {
+        "label": "Dosyaları tek tıkla aç",
+        "hint": "Kendisi seçim yapmamış kişiler için: farenin tek tıklaması dosyayı seçmek yerine açar. Herkes bunu kendi ayarlarından değiştirebilir. Dokunmatik ekranda tek dokunuş her zaman açar."
+      },
       "sync_default_interval_minutes": {
         "label": "Depoları tarama sıklığı",
         "hint": "Kendi aralığı olmayan bir deponun, filex dışında yapılan değişiklikler için ne sıklıkla kontrol edildiği."

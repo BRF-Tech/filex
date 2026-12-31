@@ -225,6 +225,12 @@ var all = []Setting{
 		fromConfig: func(c *config.Config) (any, bool) { v := strings.TrimSpace(c.DefaultLocale); return v, v != "" },
 		toConfig:   func(c *config.Config, v any) { c.DefaultLocale = v.(string) },
 	}, "instance.default_locale", "FILEX_DEFAULT_LOCALE"),
+	// Live: capability.Service (SetLive in server/open_trigger.go).
+	boolSetting(Setting{
+		Key: "explorer.single_click_open", Group: GroupGeneral, EnvVar: "FILEX_SINGLE_CLICK_OPEN", ConfigKey: "explorer.single_click_open", Restart: true,
+		fromConfig: func(c *config.Config) (any, bool) { return c.Explorer.SingleClickOpen, c.Explorer.SingleClickOpen },
+		toConfig:   func(c *config.Config, v any) { c.Explorer.SingleClickOpen = v.(bool) },
+	}, dbsetting.BoolSpec{Key: "explorer.single_click_open", EnvVar: "FILEX_SINGLE_CLICK_OPEN", Default: false}),
 	intSetting(Setting{
 		Key: "sync.default_interval_minutes", Group: GroupGeneral, EnvVar: "FILEX_SYNC_INTERVAL", ConfigKey: "sync.default_interval", Unit: "minutes", Restart: true,
 		fromConfig: func(c *config.Config) (any, bool) {

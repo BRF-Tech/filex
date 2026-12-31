@@ -855,6 +855,8 @@ export interface ExplorerConfig {
    *                        first click; the checkbox is still the one click
    *                        that selects).
    *
+   * Absent: the server's default (`default_open_trigger`), else 'double'.
+   *
    * ⚠ TOUCH is not governed by this: a finger tap always opens (the mobile
    * convention, and there is no hover-to-select on a touchscreen). The
    * checkbox always selects, on every device and in either mode. See
@@ -1371,8 +1373,9 @@ export interface ExplorerAccountSettings {
   language?: { pick(code: string): void };
   /** One click or two to open a file, on this device (Preferences → This
    *  device). `set` must take effect on this explorer (a new `config` with
-   *  `openTrigger`), not remount it: the dialog is open inside it. */
-  openTrigger?: { get(): 'single' | 'double'; set(v: 'single' | 'double'): void };
+   *  `openTrigger`), not remount it: the dialog is open inside it. `get`
+   *  answers undefined when nothing was chosen: the server's default shows. */
+  openTrigger?: { get(): 'single' | 'double' | undefined; set(v: 'single' | 'double'): void };
   /** The operating system's own notifications while the app runs - the
    *  desktop app's toasts (Notifications → This device). */
   deviceNotifications?: { enabled(): boolean; setEnabled(on: boolean): void | Promise<void> };

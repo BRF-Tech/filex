@@ -188,7 +188,8 @@ const config = {
   // opens. ⚠ TOUCH is not governed by this: a tap always opens (there is no
   // hover-to-select), and the checkbox always selects, in either mode. A
   // per-viewer preference; the web and desktop apps expose it as User settings →
-  // Preferences → This device → Open files with.
+  // Preferences → This device → Open files with. Leave it out to take the
+  // server's default (`default_open_trigger`), else 'double'.
   openTrigger: 'double',
 
   // Hand the OPEN of a file to the HOST. When true, opening a file emits the
@@ -1104,7 +1105,8 @@ config.account = {
     language: { pick: (code) => host.setLanguage(code) },
     // Preferences → This device → Open files with. Apply it by handing the
     // explorer a new config with `openTrigger` - do not remount it, the
-    // dialog is open inside it.
+    // dialog is open inside it. `get` answers undefined when the person chose
+    // nothing: the dialog then shows the server's default.
     openTrigger: { get: () => host.openTrigger, set: (v) => host.setOpenTrigger(v) },
     // Notifications → This device → Desktop notifications: the operating
     // system's own, while the host runs.

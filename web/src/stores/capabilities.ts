@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { CapabilitiesApi } from '@/api/capabilities';
 import type { Capabilities } from '@/api/types';
 import { applyServerDefaultLocale } from '@/i18n';
+import { applyServerDefaultOpenTrigger } from '@/lib/explorerConfig';
 import { takeServerRules } from '@brftech/filex-core';
 
 const EMPTY: Capabilities = {
@@ -44,6 +45,7 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
       takeServerRules(res);
       loaded.value = true;
       applyServerDefaultLocale(data.value.default_locale);
+      applyServerDefaultOpenTrigger(data.value.default_open_trigger);
     } catch {
       // Capabilities are best-effort. Keep defaults if backend isn't ready yet.
     } finally {

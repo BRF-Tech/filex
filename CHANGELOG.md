@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An administrator can make one click open a file for the whole server.** The new switch
+  *Admin → General → Open files with a single click* is the default for everyone who has not
+  chosen for themselves under *User settings → Preferences → This device*; a person's own choice
+  still wins. It is off unless you turn it on (double click, as before), applies without a restart,
+  and can be seeded with `FILEX_SINGLE_CLICK_OPEN` or `explorer.single_click_open`.
+
 ## [0.76.1] - 2026-12-30
 
 ### Changed

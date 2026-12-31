@@ -62,6 +62,7 @@ type Service struct {
 	defaultLocale    string
 	oidcAutoRedirect bool
 	recoveryLogin    bool
+	singleClickOpen  bool
 	appPlugins       model.AppPluginsCapabilities
 	// appPluginEngines answers AppPlugins.Engines at every refresh: the
 	// office engine comes and goes with the document server's configuration
@@ -309,6 +310,9 @@ func (s *Service) refresh(ctx context.Context) (*model.Capabilities, error) {
 		caps.DemoPass = s.demoPass
 	}
 	caps.DefaultLocale = s.defaultLocale
+	if s.singleClickOpen {
+		caps.DefaultOpenTrigger = "single"
+	}
 	caps.OIDCAutoRedirect = s.oidcAutoRedirect
 	caps.AuthRecoveryLogin = s.recoveryLogin
 	caps.AppPlugins = s.appPlugins

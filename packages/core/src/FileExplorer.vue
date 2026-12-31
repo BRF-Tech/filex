@@ -1574,6 +1574,11 @@ const clipboard = ref<ClipboardState>({ mode: null, items: [], sourcePath: null 
 
 const capabilitiesData = ref<Capabilities | null>(null);
 
+/** The host's choice, else the server's default (`default_open_trigger`). */
+const openTriggerInForce = computed<'single' | 'double'>(
+  () => props.config.openTrigger ?? capabilitiesData.value?.default_open_trigger ?? 'double',
+);
+
 /**
  * `GET /api/capabilities`, asked once — RETRIED, and AWAITABLE.
  *
@@ -2056,7 +2061,9 @@ const settingsHost: UserSettingsHost = {
     return accountSettingsHooks()?.language;
   },
   get openTrigger() {
-    return accountSettingsHooks()?.openTrigger;
+    const row = accountSettingsHooks()?.openTrigger;
+    // Nothing chosen on this device: the dialog shows what is in force.
+    return row && { get: () => row.get() ?? openTriggerInForce.value, set: row.set.bind(row) };
   },
   get deviceNotifications() {
     return accountSettingsHooks()?.deviceNotifications;
@@ -14128,7 +14135,7 @@ function closeRecoveryKey() {
       :order="listingOrder"
       :view-mode="viewMode"
       :view-modes="allowedViewModes"
-      :open-trigger="props.config.openTrigger"
+      :open-trigger="openTriggerInForce"
       :show-crumbs="navView !== 'home' /* Home has no address: its cards come
              from every folder in every storage, so a trail would have to name
              one */"
@@ -14828,7 +14835,7 @@ function closeRecoveryKey() {
       :nav-offers-trash="navOffersTrash"
       :view-mode="paneViewMode"
       :view-modes="allowedViewModes"
-      :open-trigger="props.config.openTrigger"
+      :open-trigger="openTriggerInForce"
       :clipped="clippedPaths"
       :can-write="canWriteHere"
       :can-paste="!!clipboard.mode"

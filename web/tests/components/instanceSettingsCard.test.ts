@@ -29,6 +29,9 @@ vi.mock('@/api/instanceSettings', async (orig) => ({
   },
 }));
 
+const capabilities = vi.fn(async () => ({}));
+vi.mock('@/api/capabilities', () => ({ CapabilitiesApi: { fetch: () => capabilities() } }));
+
 async function card(locale: 'en' | 'tr' = 'en') {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, tr } });
   const m = await import('@/components/settings/InstanceSettingsCard.vue');
@@ -70,6 +73,15 @@ describe('the server defaults card', () => {
     await w.get('[data-testid="instance-setting-thumbs.sweep"] [role="switch"]').trigger('click');
     await flushPromises();
     expect(save).toHaveBeenCalledWith('general', { 'thumbs.sweep': false });
+    w.unmount();
+  });
+
+  it('a saved change is asked for again, so this page goes by it without a reload', async () => {
+    const w = await card();
+    capabilities.mockClear();
+    await w.get('[data-testid="instance-setting-thumbs.sweep"] [role="switch"]').trigger('click');
+    await flushPromises();
+    expect(capabilities).toHaveBeenCalledTimes(1);
     w.unmount();
   });
 

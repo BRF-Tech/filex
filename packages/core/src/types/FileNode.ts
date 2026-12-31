@@ -277,6 +277,9 @@ export interface NewDocType {
 export type ArchiveCreateFormat = 'zip' | '7z' | 'tar' | 'tar.gz' | 'tar.bz2' | 'tar.xz';
 
 export interface Capabilities {
+  /** The server's open gesture for people who chose none: 'single' when the
+   *  administrator set it. Absent: 'double'. */
+  default_open_trigger?: 'single' | 'double';
   /** The AI assistant (task #269): its state for this caller and whether the
    *  explorer draws its button. Absent (an older server, an anonymous
    *  caller): no button. */
