@@ -136,6 +136,9 @@ export function createNotificationFeed<T extends NotificationRowData>(opts: Noti
   /** Only the newest refresh may write — an open racing a poll must not let the
    *  slower, older answer land last. */
   let feedSeq = 0;
+  /** The `syncUnread` on its way, and whether news came meanwhile. */
+  let syncing: Promise<void> | null = null;
+  let askAgain = false;
   const unreadCount = ref(0);
   const hasUnread = computed(() => unreadCount.value > 0);
 
@@ -176,10 +179,29 @@ export function createNotificationFeed<T extends NotificationRowData>(opts: Noti
    * The poll's one call: read the count, and bring the list up to date when
    * the count no longer matches the one the list was fetched with. A quiet
    * instance therefore costs one small request per tick.
+   *
+   * One at a time: a caller that finds one running waits for it. `news` says
+   * the server has something new, so the answer on its way may be the older
+   * one and the question is asked once more. A tick is no news: on a slow
+   * server that would be asking without a pause.
    */
-  async function syncUnread(): Promise<void> {
-    await fetchUnread();
-    if (feedCount !== unreadCount.value) await refreshFeed();
+  function syncUnread(news = false): Promise<void> {
+    if (syncing) {
+      askAgain ||= news;
+      return syncing;
+    }
+    syncing = syncOnce().finally(() => {
+      syncing = null;
+    });
+    return syncing;
+  }
+
+  async function syncOnce(): Promise<void> {
+    do {
+      askAgain = false;
+      await fetchUnread();
+      if (feedCount !== unreadCount.value) await refreshFeed();
+    } while (askAgain);
   }
 
   /**
@@ -327,7 +349,7 @@ export interface NotificationFeed<T extends NotificationRowData = NotificationRo
   readonly panelOpen: boolean;
   refreshFeed(): Promise<boolean>;
   fetchUnread(): Promise<void>;
-  syncUnread(): Promise<void>;
+  syncUnread(news?: boolean): Promise<void>;
   acceptCount(count: number): Promise<void>;
   fetchMine(): Promise<void>;
   setMinePage(p: number): void;

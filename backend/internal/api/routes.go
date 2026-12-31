@@ -1788,6 +1788,21 @@ func BuildRouter(d *Deps) http.Handler {
 	perm.SetInvalidateHook(func(ctx context.Context, userIDs []int64) {
 		handlers.EmitAccessChangedFor(ctx, userIDs...)
 	})
+	// A new row in somebody's bell is said on the live socket too, so the bell
+	// asks at once instead of at its next poll (realtime/bell.go). ⚠ With
+	// tenants a broadcast is left to the poll: the frame's timing alone would
+	// tell one tenant that something happened in another.
+	if bn, ok := d.Notify.(interface{ SetBellNews(func(*int64)) }); ok {
+		multiTenant := d.Cfg.MultiTenant
+		bn.SetBellNews(func(userID *int64) {
+			switch {
+			case userID != nil:
+				hub.BellChanged(*userID)
+			case !multiTenant:
+				hub.BellChangedEverywhere()
+			}
+		})
+	}
 	// The lazy catalogue announces what its folder reconciles find through
 	// the same chain: a change made outside filex reaches open explorers,
 	// the size refresher and the desktop's tree_change watchers.

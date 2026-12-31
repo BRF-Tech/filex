@@ -1285,7 +1285,9 @@ export interface ExplorerConfig {
      * host that already polls the bell and hands the count over through
      * `onUnread` — the desktop app's main process does, for its OS
      * notifications and dock badge, and a second loop would be a second
-     * request every 15 s for a number it already has.
+     * request every 15 s for a number it already has. Either way the bell asks
+     * when the live socket says there is something new, and when the page comes
+     * back on screen.
      */
     poll?: boolean;
     /** Register for counts the host learned itself. Called once, at mount;

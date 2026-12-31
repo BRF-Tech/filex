@@ -168,6 +168,11 @@ type Hub struct {
 	// news is signalled when somebody was sent such an announcement
 	// (AccessNews).
 	news chan struct{}
+
+	// bell gathers the "your bell has something new" announcements of one burst
+	// (bell.go); bellDelay is how long, a field for the tests like accessDelay.
+	bell      bellPending
+	bellDelay time.Duration
 }
 
 // Default coalescing bounds.
@@ -200,6 +205,7 @@ func NewHub() *Hub {
 		now:         time.Now,
 		accessDelay: accessDelayDefault,
 		news:        make(chan struct{}, 1),
+		bellDelay:   bellDelayDefault,
 	}
 }
 

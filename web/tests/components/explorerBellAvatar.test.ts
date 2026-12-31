@@ -268,6 +268,26 @@ describe('ONE feed, whoever polls', () => {
     expect(feed.unreadCount.value).toBe(3);
   });
 
+  it('asks one question at a time: a tick waits for the one running, news asks once more', async () => {
+    const api = transport();
+    const feed = createNotificationFeed({ transport: api });
+    await feed.refreshFeed();
+    const asked = async (...during: boolean[]) => {
+      api.unreadCount.mockClear();
+      let answer = (_count: number) => {};
+      api.unreadCount.mockImplementationOnce(() => new Promise<number>((resolve) => (answer = resolve)));
+      const all = [feed.syncUnread(), ...during.map((news) => feed.syncUnread(news))];
+      await flushPromises();
+      expect(api.unreadCount, 'a second question beside the first').toHaveBeenCalledTimes(1);
+      answer(feed.unreadCount.value);
+      await Promise.all(all);
+      return api.unreadCount.mock.calls.length;
+    };
+    expect(await asked(false, false), 'a slow server was asked without a pause').toBe(1);
+    expect(await asked(true, true, false)).toBe(2);
+    expect(await asked(), 'old news asked again').toBe(1);
+  });
+
   it('marking every row read tells the host too', async () => {
     const onRead = vi.fn();
     const feed = createNotificationFeed({ transport: transport(), onRead });

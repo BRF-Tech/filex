@@ -118,6 +118,7 @@ export {
   type NotificationRowData,
   type NotificationsTransport,
 } from './composables/useNotificationFeed';
+export { onBellNews } from './lib/bellNews';
 export { useNotificationText } from './composables/useNotificationText';
 export {
   TRASH_VIEW_PATH,

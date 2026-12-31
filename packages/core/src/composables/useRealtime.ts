@@ -11,6 +11,7 @@ import { RealtimeClient, type PresenceUser, type PresenceMessage, type AppUpdate
 import { E2eLive, type E2eLiveEvents } from '../lib/e2eLive';
 import { burstDebounce } from '../lib/burstDebounce';
 import { announceAppUpdated } from '../lib/appUpdates';
+import { announceBellNews } from '../lib/bellNews';
 import { invalidatePluginActions } from './usePluginActions';
 
 const RELOAD_DEBOUNCE_MS = 200;
@@ -58,7 +59,7 @@ export function useRealtime(
   let client: RealtimeClient | null = null;
   let pendingSubscribe: string | null = null;
   // #196 - a socket that comes back after a drop may have missed an
-  // access.changed frame: the explorer is told to ask again.
+  // access.changed or a bell.changed frame: both are asked again.
   let everConnected = false;
   const debouncedReload = burstDebounce(() => opts.reload(), {
     wait: RELOAD_DEBOUNCE_MS,
@@ -109,6 +110,7 @@ export function useRealtime(
         onAppUpdated,
         onVault: (msg) => opts.onVault?.(msg) /* wiring:e2 vault */,
         onAccessChanged: (ev) => opts.onAccess?.({ all: ev.all, resync: false }) /* #196 */,
+        onBellChanged: (ev) => announceBellNews(ev.all),
         onE2eJoined: (msg) => e2e.joined(msg),
         onE2eLeft: (msg) => e2e.left(msg),
         onE2eNote: (msg) => void e2e.take(msg),
@@ -116,7 +118,11 @@ export function useRealtime(
         onStatus: (c) => {
           connected.value = c;
           if (!c) e2e.offline();
-          if (c && everConnected) opts.onAccess?.({ all: false, resync: true });
+          if (c && everConnected) {
+            opts.onAccess?.({ all: false, resync: true });
+            // Spread: a server that restarted has everybody back at once.
+            announceBellNews(true);
+          }
           if (c) everConnected = true;
         },
       },

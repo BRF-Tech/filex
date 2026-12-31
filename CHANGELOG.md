@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The bell shows a new notification at once.** It asked every 15 seconds, so what you
+  had just done could be missing from it for that long. The live connection of an open
+  explorer now says that there is something new (`bell.changed`: no event, no path, no
+  count) and the bell asks right away; it also asks when you come back to the tab. The
+  15-second question stays for when that connection is down. The bell in the desktop app's
+  window does the same. With tenants, a notification addressed to nobody in particular
+  still arrives with the question, so that one tenant learns nothing of another
+  ([docs](docs/REALTIME.md#when-the-bell-has-something-new)).
+
 ## [0.76.1] - 2026-12-30
 
 ### Changed

@@ -202,6 +202,8 @@ type service struct {
 	// The digest (digest.go): nil when it is off. viewer is guarded by mu.
 	dig    *digestRuntime
 	viewer Viewer
+	// onBell (SetBellNews) is guarded by mu.
+	onBell func(userID *int64)
 	now    func() time.Time
 	mail   MailFunc
 
@@ -261,6 +263,7 @@ func (s *service) Send(ctx context.Context, e Event) (int64, error) {
 		// addressee's, or for a broadcast everybody's whose bell takes it. A
 		// held row is pushed as its digest, which wakes the pass in turn.
 		s.wakePush(e.UserID)
+		s.bellNews(e.UserID)
 	}
 	if e.NoWebhook {
 		_ = s.store.UpdateWebhookStatus(db.Together(context.Background()), id, string(WebhookStatusSkipped), SkipSibling)
@@ -1113,6 +1116,25 @@ func (s *service) SetWebhookLang(lang string) {
 	s.mu.Lock()
 	s.webhookLang = strings.TrimSpace(lang)
 	s.mu.Unlock()
+}
+
+// SetBellNews installs what is told when a bell has a new row to show: the
+// addressee's id, or nil for a broadcast. A row held for a digest is not news;
+// its digest is. The realtime hub is made after this service (api.BuildRouter).
+// fn must not block.
+func (s *service) SetBellNews(fn func(userID *int64)) {
+	s.mu.Lock()
+	s.onBell = fn
+	s.mu.Unlock()
+}
+
+func (s *service) bellNews(userID *int64) {
+	s.mu.RLock()
+	fn := s.onBell
+	s.mu.RUnlock()
+	if fn != nil {
+		fn(userID)
+	}
 }
 
 func (s *service) WebhookConfig() (string, bool) {

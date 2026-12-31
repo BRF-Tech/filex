@@ -896,6 +896,12 @@ web the loop lives at the root of the SPA rather than in the bell component, so
 the screens that draw no bell (an app's full page, the standalone editor,
 **My shares**) are covered by the same loop rather than by a second one.
 
+Where an explorer is open, its live socket says when there is something new
+([`bell.changed`](REALTIME.md#when-the-bell-has-something-new)) and the same call
+is made at once; it is also made when the page comes back on screen. The poll
+stays for every other case: a screen without an explorer, a socket that is down,
+a broadcast on an install with tenants.
+
 ⚠ **A baseline is taken before anything is announced.** A reload, or an app
 start, must not replay every unread row the user already had as toasts.
 

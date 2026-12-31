@@ -468,7 +468,8 @@ New here? Start with [Installation](INSTALLATION.md), then add a storage
 - [Realtime updates & presence](REALTIME.md) - the WebSocket an open explorer
   runs on: the ticket, the change and presence frames, how a burst is
   coalesced (and why a plain trailing debounce starves), the 12 s polling
-  fallback, and [`access.changed`](REALTIME.md#when-access-changes), sent when a
+  fallback, [`bell.changed`](REALTIME.md#when-the-bell-has-something-new), sent when a
+  notification arrives, and [`access.changed`](REALTIME.md#when-access-changes), sent when a
   grant, a role or an encryption policy changes (0.54), and
   [editing together's socket](REALTIME.md#editing-togethers-socket) (0.56)
 - [Notifications](NOTIFICATIONS.md) - webhook + in-app bell: the unread badge,

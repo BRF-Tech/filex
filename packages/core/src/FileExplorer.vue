@@ -42,6 +42,7 @@ import { useSystemDark } from './composables/useSystemDark';
 import { usePendingOps, type PendingOp } from './composables/usePendingOps';
 import { usePluginActions } from './composables/usePluginActions'; /* App plugins — docs/APP-PLUGINS-API.md */
 import { useRealtime } from './composables/useRealtime';
+import { onBellNews } from './lib/bellNews';
 import { useThumbs } from './composables/useThumbs';
 import { useLookIcons } from './composables/useLookIcons';
 import { FOLDER_LOOK_ICONS } from './lib/folderLook';
@@ -1686,6 +1687,7 @@ const notifFeed: NotificationFeed | null = props.config.notifications
     ) as NotificationFeed)
   : null;
 let notifTimer: ReturnType<typeof setInterval> | null = null;
+let stopBellNews: (() => void) | null = null;
 onMounted(() => {
   const cfg = props.config.notifications;
   if (!notifFeed || !cfg) return;
@@ -1696,8 +1698,12 @@ onMounted(() => {
   // refreshes the list (acceptCount).
   if (cfg.poll !== false) notifTimer = setInterval(() => void notifFeed.syncUnread(), NOTIFY_POLL_MS);
   cfg.onUnread?.((n) => void notifFeed.acceptCount(n));
+  // The live socket says when there is something new, whoever polls; the loop
+  // is what is left when it is down.
+  stopBellNews = onBellNews(() => void notifFeed.syncUnread(true));
 });
 onBeforeUnmount(() => {
+  stopBellNews?.();
   if (notifTimer) clearInterval(notifTimer);
   notifTimer = null;
 });

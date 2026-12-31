@@ -145,6 +145,33 @@ socket that missed it (it was down, or connected to another filex process on
 the same database) asks again when it reconnects, and an answer ages out after
 30 seconds in any case.
 
+### When the bell has something new
+
+The bell asks for its unread count every 15 seconds
+([NOTIFICATIONS.md → Cost](NOTIFICATIONS.md#cost)). The server says when there is
+a reason to ask now:
+
+```json
+{"type":"bell.changed"}
+{"type":"bell.changed","scope":"all"}
+```
+
+| Sent to | When |
+|---|---|
+| every socket of the person addressed (`{"type":"bell.changed"}`) | a notification to them is written: at once, or once with the digest for the kinds they hold for it |
+| every open socket (`"scope":"all"`) | a notification addressed to nobody in particular is written, on an install without tenants |
+
+⚠ With tenants the second one is not sent: its timing alone would tell one
+tenant that something happened in another. Those rows arrive with the poll, as
+before.
+
+The frame names **no event, no path and no count**. The client asks for its own
+bell with its own credential, and what it may see, what it muted and what its
+tenant hides are decided there. Notifications within 250 ms of each other are one
+frame, and a client that hears `"scope":"all"` asks within two seconds, at a
+moment of its own. A socket that missed the frame (it was down, or connected to
+another filex process on the same database) asks when it reconnects or at its
+next poll.
 
 ## Editing together's socket
 

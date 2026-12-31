@@ -676,6 +676,7 @@ func (s *service) tell(ctx context.Context, userID int64, p personDigest, from, 
 		// The digest row is the notification: it reaches the person's devices
 		// as it reaches their bell (push.go).
 		s.wakePush(&userID)
+		s.bellNews(&userID)
 	}
 	if len(kept) > 0 {
 		s.mailDigest(ctx, userID, kept, p)
