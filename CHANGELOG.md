@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A two-factor recovery code signs you in.** The ten codes shown when two-factor is
+  turned on were stored but never accepted, so a lost authenticator needed an administrator.
+  Each now works once in place of the 6-digit code, at sign-in or to turn two-factor off
+  under User settings → Security, and the audit log says that one was used. A wrong one
+  counts towards the sign-in limit like a wrong code. Setting two-factor up again while it is
+  on is refused (`409 already_on`): it replaced the codes in use before the new
+  authenticator was proven.
+
 ## [0.76.1] - 2026-12-30
 
 ### Changed

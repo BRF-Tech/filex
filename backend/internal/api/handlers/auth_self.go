@@ -428,6 +428,17 @@ func (h *AuthSelf) TotpEnroll(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
+	// ⚠ Not while it is on: the new recovery codes would take the place of the
+	// ones in use before anybody proved the new secret.
+	cur, err := h.Store.GetUser(r.Context(), u.ID)
+	if err != nil {
+		writeInternal(w, r, "TotpEnroll", err)
+		return
+	}
+	if cur.TOTPEnabled {
+		refuseTwoFactor(w, r, http.StatusConflict, reasonAlreadyOn, "", "")
+		return
+	}
 	secret, err := generateTotpSecret()
 	if err != nil {
 		writeInternal(w, r, "TotpEnroll", err)
@@ -497,14 +508,13 @@ func generateTotpSecret() (string, error) {
 
 // generateRecoveryCodes produces n random 10-char alphanumeric codes.
 func generateRecoveryCodes(n int) []string {
-	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	out := make([]string, n)
 	for i := range out {
-		buf := make([]byte, 10)
+		buf := make([]byte, recoveryCodeLen)
 		_, _ = rand.Read(buf)
-		s := make([]byte, 10)
+		s := make([]byte, recoveryCodeLen)
 		for j := range s {
-			s[j] = alphabet[int(buf[j])%len(alphabet)]
+			s[j] = recoveryCodeAlphabet[int(buf[j])%len(recoveryCodeAlphabet)]
 		}
 		out[i] = string(s[:5]) + "-" + string(s[5:])
 	}

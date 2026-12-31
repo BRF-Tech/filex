@@ -2928,6 +2928,7 @@ export const en: Record<string, string> = {
   'profile.passwordChanged': "Password changed",
   'profile.saved': "Profile saved",
   'profile.totp.code': "Verification code",
+  'profile.totp.codeOrRecovery': "From your authenticator app, or a recovery code you have not used yet.",
   'profile.totp.disable': "Disable 2FA",
   'profile.totp.disabled': "Disabled",
   'profile.totp.enable': "Enable 2FA",

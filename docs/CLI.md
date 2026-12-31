@@ -178,7 +178,8 @@ Token saved to /home/you/.filex/cli.yaml (0600)
 - The password prompt never echoes. Piped stdin also works
   (`printf 'pass\n' | filex client login --url … --email you@example.com`),
   which is handy for provisioning scripts.
-- Accounts with TOTP enabled pass the second factor via `--totp 123456`.
+- Accounts with TOTP enabled pass the second factor via `--totp 123456`; a
+  recovery code works there too, once.
 - The config file is written with owner-only permissions (`0600`) because it
   carries your token. A re-login also tightens a pre-existing looser mode.
 - `--email` takes a user name too, as the web sign-in form does.

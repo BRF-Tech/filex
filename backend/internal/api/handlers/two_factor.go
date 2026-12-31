@@ -27,6 +27,7 @@ import (
 const (
 	reasonCodeWrong  = "code_wrong"
 	reasonNotOn      = "not_on"
+	reasonAlreadyOn  = "already_on"
 	reasonOwnAccount = "own_account"
 	// reasonAdminTarget: a tenant's administrator and another administrator.
 	reasonAdminTarget = "admin_target"
@@ -58,7 +59,8 @@ type totpDisableReq struct {
 	Code     string `json:"code"`
 }
 
-// TotpDisable clears the user's TOTP secret if both password + code match. An
+// TotpDisable clears the user's TOTP secret if both password + code match; the
+// code is the authenticator's or a recovery code. An
 // account without a password here (SSO) gives the code alone, in a browser
 // session (EmailChanges.unproven).
 func (h *AuthSelf) TotpDisable(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +96,19 @@ func (h *AuthSelf) TotpDisable(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, "TotpDisable", err)
 		return
 	}
-	if !cur.TOTPEnabled || !verifyTOTP(sealstore.OpenTOTP(h.Store, cur.TOTPSecret), req.Code) {
+	proven := cur.TOTPEnabled && verifyTOTP(sealstore.OpenTOTP(h.Store, cur.TOTPSecret), req.Code)
+	if !proven {
+		// Somebody who lost the authenticator has only these to turn it off
+		// with, and to enrol a new one.
+		if proven, err = spendRecoveryCode(r.Context(), h.Store, u.ID, req.Code); err != nil {
+			writeInternal(w, r, "TotpDisable", err)
+			return
+		}
+		if proven {
+			auth.AddAuditDetail(r.Context(), "recovery_code", true)
+		}
+	}
+	if !proven {
 		refuseTwoFactor(w, r, http.StatusUnauthorized, reasonCodeWrong, "code", "invalid code")
 		return
 	}

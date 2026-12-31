@@ -82,6 +82,95 @@ func TestLoginTOTPEnforcement(t *testing.T) {
 	}
 }
 
+// A recovery code signs in once in place of the authenticator's.
+func TestLoginRecoveryCode(t *testing.T) {
+	e := newThrottleEnv(t)
+	ctx := context.Background()
+	ada := seedUser(t, e.store, "ada@example.com", "RightPass!1")
+	bob := seedUser(t, e.store, "bob@example.com", "RightPass!1")
+	enrol := func(id int64, codes ...string) {
+		require.NoError(t, e.store.SetTotpPendingSecret(ctx, id, twoFactorSecret, codes))
+		require.NoError(t, e.store.ActivateTotp(ctx, id))
+	}
+	enrol(ada.ID, "AAAAA-BBBBB", "CCCCC-DDDDD", "EEEEE-FFFFF")
+	enrol(bob.ID, "GGGGG-HHHHH")
+	try := func(code string) loginResult {
+		return e.login(t, "203.0.113.1", "en", "ada@example.com", "RightPass!1", map[string]string{"totp": code})
+	}
+	sessions := func() int {
+		n, err := e.store.CountActiveSessions(ctx)
+		require.NoError(t, err)
+		return int(n)
+	}
+
+	require.Equal(t, http.StatusOK, try("AAAAA-BBBBB").status)
+	require.Equal(t, http.StatusOK, try(" cccccddddd ").status, "as people type it")
+	require.Equal(t, 2, sessions())
+
+	for name, code := range map[string]string{
+		"used before":         "AAAAA-BBBBB",
+		"somebody else's":     "GGGGG-HHHHH",
+		"the stored digest":   sealstore.RecoveryCodeDigest("EEEEE-FFFFF"),
+		"half of one":         "EEEEE",
+		"not in the alphabet": "EEEEE-FFFF0",
+	} {
+		r := try(code)
+		require.Equal(t, http.StatusUnauthorized, r.status, name)
+		require.Equal(t, "invalid two-factor code", r.body["error"], name)
+		require.NotNil(t, r.body["remaining"], "%s: a wrong one counts", name)
+		require.Equal(t, 2, sessions(), "%s: no session is left behind", name)
+		e.clock = e.clock.Add(time.Hour) // a new count for the next one
+	}
+
+	rows, _, err := e.store.ListAuditFiltered(ctx, nil, "auth.recovery_code_used", nil, nil, 10, 0)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	raw, err := json.Marshal(rows)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "BBBBB")
+}
+
+// A sign-in the lock refuses spends no recovery code.
+func TestLoginRecoveryCode_ALockSpendsNone(t *testing.T) {
+	e := newThrottleEnv(t)
+	u := seedUser(t, e.store, "ada@example.com", "RightPass!1")
+	turnTwoFactorOn(t, e.store, u.ID)
+	try := func(code string) int {
+		return e.login(t, "203.0.113.1", "en", "ada@example.com", "RightPass!1", map[string]string{"totp": code}).status
+	}
+	for range 4 {
+		require.Equal(t, http.StatusUnauthorized, try("ZZZZZ-ZZZZZ"))
+	}
+	require.Equal(t, http.StatusTooManyRequests, try("ZZZZZ-ZZZZZ"))
+	require.Equal(t, http.StatusTooManyRequests, try("AAAAA-BBBBB"))
+	e.clock = e.clock.Add(2 * time.Minute)
+	require.Equal(t, http.StatusOK, try("AAAAA-BBBBB"))
+}
+
+// Two sign-ins at once with one recovery code open one session.
+func TestLoginRecoveryCode_TwoAtOnce(t *testing.T) {
+	e := newThrottleEnv(t)
+	u := seedUser(t, e.store, "ada@example.com", "RightPass!1")
+	turnTwoFactorOn(t, e.store, u.ID)
+	const n = 4
+	got := make(chan int, n)
+	for range n {
+		go func() {
+			got <- e.login(t, "203.0.113.1", "en", "ada@example.com", "RightPass!1", map[string]string{"totp": "AAAAA-BBBBB"}).status
+		}()
+	}
+	in := 0
+	for range n {
+		if <-got == http.StatusOK {
+			in++
+		}
+	}
+	require.Equal(t, 1, in)
+	sessions, err := e.store.CountActiveSessions(context.Background())
+	require.NoError(t, err)
+	require.EqualValues(t, 1, sessions)
+}
+
 // TestLoginNoTOTPUnaffected confirms users without TOTP still log in with
 // just email + password.
 func TestLoginNoTOTPUnaffected(t *testing.T) {

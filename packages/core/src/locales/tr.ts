@@ -2882,6 +2882,7 @@ export const tr: Record<string, string> = {
   'profile.passwordChanged': "Parola değiştirildi",
   'profile.saved': "Profil kaydedildi",
   'profile.totp.code': "Doğrulama kodu",
+  'profile.totp.codeOrRecovery': "Doğrulayıcı uygulamanızdaki kod veya henüz kullanmadığınız bir kurtarma kodu.",
   'profile.totp.disable': "2FA'yı kapat",
   'profile.totp.disabled': "Pasif",
   'profile.totp.enable': "2FA'yı aç",

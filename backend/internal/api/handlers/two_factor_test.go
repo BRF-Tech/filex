@@ -15,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/notify"
+	"github.com/brf-tech/filex/backend/internal/sealstore"
 	"github.com/brf-tech/filex/backend/internal/testutil"
 )
 
@@ -74,6 +75,38 @@ func TestTotpDisable_SaysWhichOfTheTwoIsWrong(t *testing.T) {
 		}
 	}
 	assert.Equal(t, "rate_limited", out["reason"])
+}
+
+// Somebody who lost the authenticator turns it off with a recovery code. While
+// it is on nothing can replace the codes: enrolling again is refused.
+func TestTotpDisable_TakesARecoveryCode(t *testing.T) {
+	srv, _, store := testutil.NewTestServer(t)
+	me, uid, _ := desktopSession(t, srv.URL, store, model.RoleUser, "lost@2fa.test")
+	turnTwoFactorOn(t, store, uid)
+
+	st, out := browserCall(t, me, http.MethodPost, srv.URL+"/api/auth/totp/enroll", "")
+	assert.Equal(t, http.StatusConflict, st)
+	assert.Equal(t, "already_on", out["reason"])
+	assert.NotEmpty(t, out["message"])
+	u, err := store.GetUser(context.Background(), uid)
+	require.NoError(t, err)
+	assert.Empty(t, u.TOTPPendingSecret)
+	assert.Equal(t, []string{sealstore.RecoveryCodeDigest("AAAAA-BBBBB")}, u.TOTPRecoveryCodes)
+
+	off := func(pw, code string) (int, map[string]any) {
+		return browserCall(t, me, http.MethodPost, srv.URL+"/api/auth/totp/disable", `{"password":"`+pw+`","code":"`+code+`"}`)
+	}
+	st, out = off(desktopPW, "ZZZZZ-ZZZZZ")
+	assert.Equal(t, http.StatusUnauthorized, st)
+	assert.Equal(t, "code_wrong", out["reason"])
+	st, _ = off("nope", "AAAAA-BBBBB")
+	assert.Equal(t, http.StatusUnauthorized, st)
+	st, out = off(desktopPW, "aaaaa-bbbbb")
+	require.Equal(t, http.StatusOK, st, "a wrong password spends no code: %v", out)
+	assert.False(t, hasTwoFactor(t, store, uid))
+
+	st, _ = browserCall(t, me, http.MethodPost, srv.URL+"/api/auth/totp/enroll", "")
+	assert.Equal(t, http.StatusOK, st, "and can set it up again")
 }
 
 // An account that signs in through SSO has no password to give.

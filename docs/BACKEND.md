@@ -158,7 +158,8 @@ by the identifier typed). On a public demo the shared account has no account
 counter, so its replies are always `scope: "ip"` - the address's tries - and never
 promise an account lock ([CONFIGURATION.md → Demo mode](CONFIGURATION.md#demo-mode)). A wrong second-factor code answers the same way with
 `"error": "invalid two-factor code", "totp_required": true`; a *missing* code does
-not count. See [Sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits).
+not count. `totp` takes a recovery code too, in any case and with or without its dash:
+each works once, and the audit log keeps `auth.recovery_code_used`, never the code. See [Sign-in attempt limits](CONFIGURATION.md#sign-in-attempt-limits).
 
 **Response 429** - the attempt that trips the limit, and every attempt while the
 lock lasts (even with the right password), with a `Retry-After` header:
@@ -555,7 +556,9 @@ is.
 
 `POST /api/auth/totp/disable` `{"password": "...", "code": "123456"}` turns the
 caller's own two-factor authentication off. `401` says which is wrong in
-`reason`: `password_required`, `password_wrong` or `code_wrong`. An account with
+`reason`: `password_required`, `password_wrong` or `code_wrong`. `code` takes a recovery
+code too. While it is on, `POST /api/auth/totp/enroll` answers `409 already_on`:
+turn it off first to set it up again. An account with
 no password here (`"has_password": false` in `GET /api/auth/me`) sends the code
 alone, from a browser session.
 

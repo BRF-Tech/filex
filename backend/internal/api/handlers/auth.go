@@ -310,7 +310,20 @@ func (h *Auth) Login(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		if !verifyTOTP(sealstore.OpenTOTP(h.Store, user.TOTPSecret), req.TOTP) {
+		second := verifyTOTP(sealstore.OpenTOTP(h.Store, user.TOTPSecret), req.TOTP)
+		if !second {
+			spent, err := spendRecoveryCode(r.Context(), h.Store, user.ID, req.TOTP)
+			if err != nil {
+				_ = h.Store.DeleteSession(r.Context(), token)
+				writeInternal(w, r, "Login", err)
+				return
+			}
+			if spent {
+				h.auditRecoveryCode(r, user)
+			}
+			second = spent
+		}
+		if !second {
 			_ = h.Store.DeleteSession(r.Context(), token)
 			slog.Debug("login refused",
 				slog.String("reason", "invalid two-factor code"),

@@ -266,7 +266,7 @@
     "recovery": "Administrator recovery sign-in",
     "recoveryNote": "Password sign-in is off on this server. Only the administrator created at installation can sign in here, for recovery.",
     "redirecting": "Redirecting to SSO sign-in…",
-    "totpHint": "Enter the 6-digit code from your authenticator app",
+    "totpHint": "Enter the 6-digit code from your authenticator app, or one of your recovery codes",
     "use2fa": "Use 2FA code",
     "hide2fa": "Hide 2FA code",
     "totpLabel": "2FA code",

@@ -489,6 +489,12 @@ type Store interface {
 	SetTotpPendingSecret(ctx context.Context, id int64, secret string, recoveryCodes []string) error
 	ActivateTotp(ctx context.Context, id int64) error
 	ClearTotp(ctx context.Context, id int64) error
+	// UseTotpRecoveryCode spends one recovery code, given as its digest
+	// (sealstore.RecoveryCodeDigest): true when the account has two-factor on
+	// and held the code, which is gone afterwards. Of two requests with the
+	// same code one gets true. Codes of an enrolment still waiting for its
+	// first code (a pending secret) are not accepted.
+	UseTotpRecoveryCode(ctx context.Context, id int64, digest string) (bool, error)
 
 	// Sessions
 	CreateSession(ctx context.Context, userID int64, token string, expiresAt time.Time, ip, ua string) (*model.Session, error)

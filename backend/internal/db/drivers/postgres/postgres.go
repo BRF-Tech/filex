@@ -2901,6 +2901,20 @@ func (s *Store) ClearTotp(ctx context.Context, id int64) error {
 	return err
 }
 
+// UseTotpRecoveryCode implements db.Store.
+func (s *Store) UseTotpRecoveryCode(ctx context.Context, id int64, digest string) (bool, error) {
+	res, err := s.conn(ctx).ExecContext(ctx,
+		`UPDATE users SET totp_recovery_codes_json = totp_recovery_codes_json - $2::text, updated_at=NOW()
+		 WHERE id=$1 AND totp_enabled AND COALESCE(totp_pending_secret,'')=''
+		   AND totp_recovery_codes_json ? $2::text`,
+		id, digest)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // ─────────────────── Counters needed by dashboard / metrics ───────────────────
 
 // CountActiveSessions counts non-expired sessions.

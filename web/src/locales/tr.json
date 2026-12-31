@@ -266,7 +266,7 @@
     "recovery": "Kurtarma için yönetici oturumu",
     "recoveryNote": "Bu sunucuda parolayla oturum açma kapalı. Burada yalnızca kurulumda oluşturulan yönetici, kurtarma amacıyla oturum açabilir.",
     "redirecting": "SSO oturum açma sayfasına yönlendiriliyorsunuz…",
-    "totpHint": "Doğrulayıcı uygulamanızdaki 6 haneli kodu girin",
+    "totpHint": "Doğrulayıcı uygulamanızdaki 6 haneli kodu veya kurtarma kodlarınızdan birini girin",
     "use2fa": "2FA kodu kullan",
     "hide2fa": "2FA kodunu gizle",
     "totpLabel": "2FA kodu",

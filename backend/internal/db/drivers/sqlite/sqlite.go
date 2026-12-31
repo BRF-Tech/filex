@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -1632,6 +1633,55 @@ func (s *Store) ClearTotp(ctx context.Context, id int64) error {
 		`UPDATE users SET totp_secret=NULL, totp_pending_secret=NULL, totp_enabled=0, totp_recovery_codes_json='[]', updated_at=CURRENT_TIMESTAMP WHERE id=?`,
 		id)
 	return err
+}
+
+// UseTotpRecoveryCode implements db.Store: the list is written back without
+// the code only while it is still the list that was read, so two requests
+// cannot spend one code.
+//
+// ⚠ MySQL runs this too, where the column is JSON: CAST AS CHAR reads and
+// compares it as text on both.
+func (s *Store) UseTotpRecoveryCode(ctx context.Context, id int64, digest string) (bool, error) {
+	// A lost write means another request spent a code; an account has ten.
+	for range 20 {
+		var held sql.NullString
+		err := s.conn(ctx).QueryRowContext(ctx,
+			`SELECT CAST(totp_recovery_codes_json AS CHAR) FROM users
+			 WHERE id=? AND totp_enabled=1 AND COALESCE(totp_pending_secret,'')=''`, id).Scan(&held)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		raw := held.String
+		if raw == "" {
+			return false, nil
+		}
+		var codes []string
+		if err := json.Unmarshal([]byte(raw), &codes); err != nil {
+			return false, fmt.Errorf("recovery codes of user %d: %w", id, err)
+		}
+		i := slices.Index(codes, digest)
+		if i < 0 {
+			return false, nil
+		}
+		left, err := json.Marshal(slices.Delete(codes, i, i+1))
+		if err != nil {
+			return false, err
+		}
+		res, err := s.conn(ctx).ExecContext(ctx,
+			`UPDATE users SET totp_recovery_codes_json=?, updated_at=CURRENT_TIMESTAMP
+			 WHERE id=? AND totp_enabled=1 AND COALESCE(totp_pending_secret,'')=''
+			   AND CAST(totp_recovery_codes_json AS CHAR)=?`, string(left), id, raw)
+		if err != nil {
+			return false, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 1 {
+			return n == 1, err
+		}
+	}
+	return false, fmt.Errorf("recovery codes of user %d: changed by too many requests at once", id)
 }
 
 func (s *Store) UpdateUserLocale(ctx context.Context, id int64, locale, tz string) error {
