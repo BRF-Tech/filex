@@ -23,6 +23,9 @@ type LazyCatalogue interface {
 	// CatalogueCurrent: is the storage lazy, and does its catalogue vouch
 	// for dir right now?
 	CatalogueCurrent(storageID int64, dir string) (lazy, current bool)
+	// CatalogueBehind: has a scan put dir in the catalogue and not yet all
+	// of what is in it?
+	CatalogueBehind(storageID int64, dir string) bool
 	// CatalogueCoverage: how much of st the catalogue covers; nil = all.
 	CatalogueCoverage(ctx context.Context, st *model.Storage) *syncpkg.CatalogueCoverage
 	// CatalogueSizePartial: which of these folders' sizes leave something out.
@@ -56,7 +59,9 @@ func (h *Manager) coverageOf(ctx context.Context, s *model.Storage) *syncpkg.Cat
 //   - Any other storage vouches once its first full scan has finished. Before
 //     that a partly catalogued folder used to be listed from whatever the scan
 //     had reached — the root of a big storage showed a handful of entries for
-//     as long as the first scan ran (issue #45).
+//     as long as the first scan ran (issue #45). After it, a folder a later
+//     scan is part-way through is not vouched for until it is all in: ten
+//     thousand files copied in from outside showed 500, then 1,000, ...
 func (h *Manager) catalogueVouches(s *model.Storage, rel string) bool {
 	if h.Lazy != nil {
 		if lazy, current := h.Lazy.CatalogueCurrent(s.ID, rel); lazy {
@@ -64,7 +69,7 @@ func (h *Manager) catalogueVouches(s *model.Storage, rel string) bool {
 			return current
 		}
 	}
-	return s.LastSyncAt != nil
+	return h.scannedInto(s, rel)
 }
 
 // vouchesFor is catalogueVouches for a folder nobody opened: it asks, and
@@ -75,7 +80,13 @@ func (h *Manager) vouchesFor(s *model.Storage, rel string) bool {
 			return current
 		}
 	}
-	return s.LastSyncAt != nil
+	return h.scannedInto(s, rel)
+}
+
+// scannedInto is the answer for a storage that is not lazy: its first full scan
+// is over, and no later one is part-way through rel.
+func (h *Manager) scannedInto(s *model.Storage, rel string) bool {
+	return s.LastSyncAt != nil && (h.Lazy == nil || !h.Lazy.CatalogueBehind(s.ID, rel))
 }
 
 // vfIndexMerged lists rel from the storage itself, with the catalogue laid

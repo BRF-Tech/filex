@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A folder no longer looks incomplete while a scan is adding it.** Files copied
+  into a storage from outside filex appeared a part at a time: a folder of 10,000 files
+  opened with 500, then 1,000, and a new folder opened empty until the scan reached it.
+  Until all of a folder is in the catalogue it is now listed from the storage itself.
+
 ## [0.76.1] - 2026-12-30
 
 ### Changed

@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/brf-tech/filex/backend/internal/api"
+	"github.com/brf-tech/filex/backend/internal/api/handlers"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	authlocal "github.com/brf-tech/filex/backend/internal/auth/drivers/local"
 	"github.com/brf-tech/filex/backend/internal/capability"
@@ -190,6 +191,91 @@ func TestListing_AfterTheFirstScanTheCatalogueAnswers(t *testing.T) {
 	got := f.index(t, "main://")
 	assert.Equal(t, []string{"a.txt"}, names(got))
 	assert.Nil(t, got.StorageInfo[0].Coverage)
+}
+
+// midScanDriver is the scan's view of the disk: midScan runs just before the
+// scan lists dir.
+type midScanDriver struct {
+	*local.Driver
+	dir     string
+	midScan func()
+}
+
+func (d *midScanDriver) List(ctx context.Context, p string) ([]storage.Object, error) {
+	if d.midScan != nil && strings.Trim(p, "/") == d.dir {
+		d.midScan()
+	}
+	return d.Driver.List(ctx, p)
+}
+
+// A folder copied in from outside after the first scan: the next scan gives it
+// a row before it reaches what is in it. Opened in between, it is listed in
+// full from the storage; once the scan has been through it, the catalogue
+// answers again.
+//
+// Break: have scannedInto answer s.LastSyncAt != nil alone - the folder opens
+// empty in the middle of the scan.
+func TestListing_AFolderALaterScanIsPartWayThroughIsListedInFull(t *testing.T) {
+	ctx := context.Background()
+	f := newListingFixture(t, "", nil)
+	d := &midScanDriver{Driver: &local.Driver{}, dir: "yeni"}
+	name := fmt.Sprintf("midscan-%d", time.Now().UnixNano())
+	storage.Register(name, func() storage.Driver { return d })
+	st := *f.st
+	st.Driver = name
+	require.NoError(t, f.worker.AddStorage(ctx, &st))
+	t.Cleanup(f.worker.Stop)
+	f.write(t, "eski.txt", "x")
+	require.NoError(t, f.worker.Trigger(ctx, st.ID))
+
+	for _, rel := range []string{"yeni/a.txt", "yeni/b.txt", "yeni/c.txt"} {
+		f.write(t, rel, "x")
+	}
+	var root, mid listingResp
+	d.midScan = func() { root, mid = f.index(t, "main://"), f.index(t, "main://yeni") }
+	require.NoError(t, f.worker.Trigger(ctx, st.ID))
+	require.NotNil(t, entry(root, "yeni"), "fixture: opened while the scan ran")
+	require.NotNil(t, entry(root, "yeni").ID, "fixture: the folder has its row by then")
+	assert.ElementsMatch(t, []string{"a.txt", "b.txt", "c.txt"}, names(mid), "nothing looks missing mid-scan")
+
+	f.write(t, "yeni/sonradan.txt", "x")
+	after := f.index(t, "main://yeni")
+	assert.ElementsMatch(t, []string{"a.txt", "b.txt", "c.txt"}, names(after), "the catalogue answers again")
+	for _, e := range after.Files {
+		assert.NotNil(t, e.ID, e.Basename)
+	}
+}
+
+// scanStartsLate is a catalogue that vouches for a folder when it is first
+// asked, and by the next question has a scan part-way through it.
+type scanStartsLate struct {
+	handlers.LazyCatalogue
+	asked int
+}
+
+func (l *scanStartsLate) CatalogueBehind(int64, string) bool {
+	l.asked++
+	return l.asked > 1
+}
+
+// A scan that reaches the folder after the listing asked about it and before
+// its rows were read: the rows may be half of it, so the listing asks again.
+//
+// Break: drop `|| !h.vouchesFor(s, rel)` in vfIndex - only a.txt is listed.
+func TestListing_AScanThatBeginsWhileTheRowsAreReadIsNoticed(t *testing.T) {
+	f := newListingFixture(t, "", nil)
+	f.write(t, "a.txt", "x")
+	f.write(t, "b.txt", "x")
+	require.True(t, protocolsync.New(f.store, nil, nil, "test").Write(context.Background(), f.st, "a.txt", 1, "text/plain"))
+	require.NoError(t, f.store.UpdateStorageSyncCursor(context.Background(), f.st.ID, time.Now(), ""))
+	mh := handlers.NewManager(f.store, func(int64) (storage.Driver, error) { return f.drv, nil })
+	mh.AttachLazy(&scanStartsLate{LazyCatalogue: f.worker})
+
+	rec := callList(t, mh, url.Values{"action": {"index"}, "path": {"main://"}})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var got listingResp
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.ElementsMatch(t, []string{"a.txt", "b.txt"}, names(got))
 }
 
 // A lazy storage: the first listing of a folder comes from the disk at once,

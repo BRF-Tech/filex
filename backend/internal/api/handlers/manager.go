@@ -992,7 +992,10 @@ func (h *Manager) vfIndex(w http.ResponseWriter, r *http.Request, s *model.Stora
 	// storage showed the handful of entries the first scan had reached, for
 	// as long as that scan ran. Afterwards the cache is authoritative (a
 	// truly empty folder returns [] without an extra driver call).
-	if !vouched {
+	//
+	// Asked again now the rows are read: a scan may have begun on this folder
+	// in between.
+	if !vouched || !h.vouchesFor(s, rel) {
 		if h.vfIndexMerged(w, r, s, rel, dirname, storageNames, dirsOnly, set, nodes) {
 			return
 		}
