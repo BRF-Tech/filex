@@ -114,9 +114,12 @@ its row and every row under it.
 Steps 4-6 are **one database transaction** (issue #70; `Store.WithTx`, on
 SQLite, PostgreSQL and MySQL alike): the folder's rows, the folders it
 revealed, its state row and its removals commit together or not at all. A
-folder of more than 500 entries is written in transactions of 500, the last of
-which carries steps 5 and 6 - on SQLite a transaction holds the database's only
-connection, and every other request waits until it commits.
+folder too big for one is written in several, the last of which carries steps 5
+and 6: a transaction ends at 500 entries, or after about 50 ms if that comes
+first. On SQLite it holds the database's only connection, and every other
+request waits until it commits. The 10 ms between two of them are for those
+requests: opening a folder is several queries, and each would otherwise wait for
+a transaction of its own. Step 7 still runs once for up to 500 entries.
 
 - The transaction travels in the context. Every statement of every driver asks
   `db.Conn(ctx, pool)` for its handle, so the quota wrapper and the quota

@@ -35,11 +35,25 @@ type txWatch struct {
 	inside         map[string]int
 	outside        map[string]int
 	commitRefusals int
+	// ended is when the last transaction did; shortest, the least time any
+	// two in a row were apart.
+	ended    time.Time
+	shortest time.Duration
 }
 
-// newTxLab is a lazy lab whose catalogue writes through a txWatch.
+// setCatalogueTx sets the bounds of one transaction for this test.
+func setCatalogueTx(t *testing.T, entries int, limit, pause time.Duration) {
+	t.Helper()
+	e, l, p := catalogueTxEntries, catalogueTxTime, catalogueTxPause
+	catalogueTxEntries, catalogueTxTime, catalogueTxPause = entries, limit, pause
+	t.Cleanup(func() { catalogueTxEntries, catalogueTxTime, catalogueTxPause = e, l, p })
+}
+
+// newTxLab is a lazy lab whose catalogue writes through a txWatch. The clock
+// ends no transaction in it: a slow machine would change the counts.
 func newTxLab(t *testing.T) (*lazyLab, *txWatch) {
 	t.Helper()
+	setCatalogueTx(t, catalogueTxEntries, time.Hour, 0)
 	var w *txWatch
 	l := newLazyLabOn(t, nil, func(s db.Store, pool *sql.DB) db.Store {
 		w = &txWatch{Store: s, pool: pool, inside: map[string]int{}, outside: map[string]int{}}
@@ -51,11 +65,19 @@ func newTxLab(t *testing.T) (*lazyLab, *txWatch) {
 func (w *txWatch) WithTx(ctx context.Context, fn func(ctx context.Context) error) error {
 	w.mu.Lock()
 	w.txs++
+	if gap := time.Since(w.ended); !w.ended.IsZero() && (w.shortest == 0 || gap < w.shortest) {
+		w.shortest = gap
+	}
 	refuse := w.commitRefusals > 0
 	if refuse {
 		w.commitRefusals--
 	}
 	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		w.ended = time.Now()
+		w.mu.Unlock()
+	}()
 	return w.Store.WithTx(ctx, func(ctx context.Context) error {
 		if err := fn(ctx); err != nil {
 			return err
@@ -80,7 +102,7 @@ func (w *txWatch) note(ctx context.Context, what string) {
 func (w *txWatch) reset() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.txs = 0
+	w.txs, w.ended, w.shortest = 0, time.Time{}, 0
 	w.inside, w.outside = map[string]int{}, map[string]int{}
 }
 
@@ -180,10 +202,8 @@ func TestCatalogueTx_AFullScanWritesEachDirectoryInOneTransaction(t *testing.T) 
 // Break: hand finish only the last transaction's entries (drop `listed` from
 // its append) — the folder records 1 entry instead of 7.
 func TestCatalogueTx_ABigFolderIsWrittenInSeveralTransactions(t *testing.T) {
-	was := catalogueTxEntries
-	catalogueTxEntries = 3
-	defer func() { catalogueTxEntries = was }()
 	l, w := newTxLab(t)
+	setCatalogueTx(t, 3, time.Hour, 0)
 	for i := 0; i < 7; i++ {
 		l.write(t, fmt.Sprintf("çok/dosya-%d.txt", i), "x")
 	}
@@ -273,4 +293,76 @@ func TestCatalogueTx_AFailedTransactionIsAppliedAgainOneByOne(t *testing.T) {
 	}
 	assert.True(t, l.folder(t, "/geri").Catalogued())
 	assert.Equal(t, 3, scanned, "handed over once each")
+}
+
+// The clock ends a transaction too: with no time at all each holds one entry,
+// and the folder is still complete. The index and the antivirus are told once
+// per catalogueTxEntries entries, not once per transaction: an index write
+// waits for the disk.
+//
+// Break: drop the catalogueTxTime check in apply — 3 transactions, not 7. Or
+// hand off after every transaction — the first file is scanned after 1.
+func TestCatalogueTx_TheClockEndsATransaction(t *testing.T) {
+	l, w := newTxLab(t)
+	setCatalogueTx(t, 3, 0, 0)
+	for i := 0; i < 7; i++ {
+		l.write(t, fmt.Sprintf("yavaş/dosya-%d.txt", i), "x")
+	}
+	l.reconcile(t, "/")
+	w.reset()
+	var after []int // how many transactions had begun when each file was scanned
+	l.lc.s.avScan = func(context.Context, *model.Node) { after = append(after, w.txs) }
+
+	res := l.reconcile(t, "/yavaş")
+	assert.Equal(t, 7, w.txs, "one entry each")
+	assert.Empty(t, w.outside)
+	assert.Equal(t, 7, res.Added)
+	assert.Equal(t, 7, l.folder(t, "/yavaş").Entries)
+	assert.Zero(t, res.Removed)
+	assert.Equal(t, []int{3, 3, 3, 6, 6, 6, 7}, after, "each file once, three at a time")
+}
+
+// A transaction the clock ended early and that then fails is applied again
+// with everything it could have held: outside a transaction nobody waits for
+// it, and nothing is skipped or told twice.
+//
+// Break: let the clock stop the attempt without a transaction as well — more
+// than one transaction. Or leave `end` where the failed attempt had it — rows
+// are missing or the walk never ends.
+func TestCatalogueTx_AShortTransactionThatFailsLosesNothing(t *testing.T) {
+	l, w := newTxLab(t)
+	setCatalogueTx(t, 500, 0, 0)
+	for i := 0; i < 5; i++ {
+		l.write(t, fmt.Sprintf("kısa/dosya-%d.txt", i), "x")
+	}
+	l.reconcile(t, "/")
+	w.reset()
+	w.commitRefusals = 1
+	scanned := 0
+	l.lc.s.avScan = func(context.Context, *model.Node) { scanned++ }
+
+	res := l.reconcile(t, "/kısa")
+	assert.Equal(t, 1, w.txs, "the refused one")
+	assert.Equal(t, 5, w.outside["CreateNode"])
+	assert.Equal(t, 5, res.Added)
+	assert.Equal(t, 5, l.folder(t, "/kısa").Entries)
+	assert.Equal(t, 5, scanned, "handed over once each")
+}
+
+// Between two transactions of a folder everybody else gets the database.
+//
+// Break: drop the wait on catalogueTxPause in applyListing.
+func TestCatalogueTx_OthersGetATurnBetweenTwoTransactions(t *testing.T) {
+	l, w := newTxLab(t)
+	const pause = 30 * time.Millisecond
+	setCatalogueTx(t, 1, time.Hour, pause)
+	for i := 0; i < 3; i++ {
+		l.write(t, fmt.Sprintf("sıra/dosya-%d.txt", i), "x")
+	}
+	l.reconcile(t, "/")
+	w.reset()
+
+	l.reconcile(t, "/sıra")
+	assert.Equal(t, 3, w.txs)
+	assert.GreaterOrEqual(t, w.shortest, pause)
 }

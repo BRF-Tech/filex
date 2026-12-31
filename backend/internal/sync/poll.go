@@ -549,12 +549,24 @@ func (s *storageSyncer) listDir(ctx context.Context, p string, parent *int64, c 
 	})
 }
 
-// catalogueTxEntries bounds one transaction of applyListing. A directory of
-// this many entries or fewer is written in one; a bigger one in as many as it
+// catalogueTxEntries bounds one transaction of applyListing, and what one
+// hand-off gathers. A directory of this many entries or fewer is written in
+// one unless catalogueTxTime ends it first; a bigger one in as many as it
 // takes. ⚠ On SQLite the transaction holds the database's only connection:
 // every listing, search and upload on the server waits until it commits, and
 // a hundred thousand entries in one would stall them for seconds.
 var catalogueTxEntries = 500
+
+// catalogueTxTime bounds the same transaction by the clock: what 500 entries
+// take depends on the disk and the CPU, and everybody else on SQLite waits
+// exactly that long. Checked between entries, so one always holds at least one.
+var catalogueTxTime = 50 * time.Millisecond
+
+// catalogueTxPause is left between two transactions of the same directory.
+// Opening a folder is several queries, and without it the next transaction
+// takes SQLite's one connection between each two of them, and the folder waits
+// for one transaction per query.
+var catalogueTxPause = 10 * time.Millisecond
 
 // errRetryOutsideTx: a write inside a directory's transaction failed. On
 // PostgreSQL a failed statement ends the transaction, so the per-entry
@@ -587,6 +599,17 @@ type entryBatch struct {
 	thumbs []*model.Node
 }
 
+// add puts what o owes behind what b already does.
+func (b *entryBatch) add(o *entryBatch) {
+	b.index = append(b.index, o.index...)
+	b.scan = append(b.scan, o.scan...)
+	b.unindex = append(b.unindex, o.unindex...)
+	b.reclaim = append(b.reclaim, o.reclaim...)
+	b.history = append(b.history, o.history...)
+	b.states = append(b.states, o.states...)
+	b.thumbs = append(b.thumbs, o.thumbs...)
+}
+
 // listedEntry is one entry of a directory's listing as applyListing left it.
 type listedEntry struct {
 	obj storage.Object
@@ -601,14 +624,16 @@ type listedEntry struct {
 // (and the copy mirror, which walks) and the lazy catalogue's folder reconcile
 // both come through here, so neither can batch its writes differently.
 //
-// ⚠⚠ Issue #70: the entries' writes go in ONE transaction (catalogueTxEntries
-// at most each). They used to be one implicit transaction per statement — on
-// SQLite an fsync each — and every new row was indexed on its own, one Bleve
-// write that waits for the disk per file. Measured on the 100k-file tree
-// (docs/LAZY-CATALOGUE.md "Measured") that was the whole cost of cataloguing.
+// ⚠⚠ Issue #70: the entries' writes go in ONE transaction (at most
+// catalogueTxEntries and about catalogueTxTime each). They used to be one
+// implicit transaction per statement — on SQLite an fsync each — and every new
+// row was indexed on its own, one Bleve write that waits for the disk per file.
+// Measured on the 100k-file tree (docs/LAZY-CATALOGUE.md "Measured") that was
+// the whole cost of cataloguing.
 //
 // Only after a transaction commits does anything outside the database hear of
-// its rows: the search index (one batch) and the antivirus. Both enqueue jobs
+// its rows: the search index (one batch for up to catalogueTxEntries entries,
+// however many transactions they took) and the antivirus. Both enqueue jobs
 // through the job queue, which shares the database but not the transaction —
 // on SQLite a call from inside it would wait for ever for the connection the
 // transaction holds (internal/db/tx.go).
@@ -627,20 +652,27 @@ type listedEntry struct {
 func (s *storageSyncer) applyListing(ctx context.Context, p string, parent *int64, objs []storage.Object, c *walkCounts,
 	finish func(ctx context.Context, listed []listedEntry, b *entryBatch) error) ([]listedEntry, error) {
 	var listed []listedEntry
-	for start := 0; ; start += catalogueTxEntries {
-		end := min(start+catalogueTxEntries, len(objs))
-		chunk, last := objs[start:end], end == len(objs)
+	owed, handed := &entryBatch{}, 0
+	for start := 0; ; {
+		chunk := objs[start:min(handed+catalogueTxEntries, len(objs))]
 		var (
-			b   *entryBatch
-			cc  walkCounts
-			got []listedEntry
+			b    *entryBatch
+			cc   walkCounts
+			got  []listedEntry
+			end  int
+			last bool
 		)
 		apply := func(ctx context.Context, inTx bool) error {
-			b, cc, got = &entryBatch{inTx: inTx}, *c, nil
+			b, cc, got, end = &entryBatch{inTx: inTx}, *c, nil, start
+			began := time.Now()
 			for _, obj := range chunk {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
+				if inTx && end > start && time.Since(began) >= catalogueTxTime {
+					break // the rest goes in the next transaction
+				}
+				end++
 				// filex's own trees at the storage root are not part of the
 				// catalogue and are not the walk's to reconcile
 				// (syspath.Sealed).
@@ -673,7 +705,7 @@ func (s *storageSyncer) applyListing(ctx context.Context, p string, parent *int6
 				}
 				got = append(got, listedEntry{obj: obj, node: n, descend: descend})
 			}
-			if last && finish != nil {
+			if last = end == len(objs); last && finish != nil {
 				return finish(ctx, append(listed[:len(listed):len(listed)], got...), b)
 			}
 			return nil
@@ -691,11 +723,20 @@ func (s *storageSyncer) applyListing(ctx context.Context, p string, parent *int6
 		}
 		if applied {
 			*c = cc
-			s.handOff(ctx, b)
+			owed.add(b)
 			listed = append(listed, got...)
 		}
-		if err != nil || last {
-			return listed, err
+		if stop := err != nil || last; stop || end-handed >= catalogueTxEntries {
+			s.handOff(ctx, owed)
+			if stop {
+				return listed, err
+			}
+			owed, handed = &entryBatch{}, end
+		}
+		start = end
+		select {
+		case <-ctx.Done(): // the next transaction reports it
+		case <-time.After(catalogueTxPause):
 		}
 	}
 }

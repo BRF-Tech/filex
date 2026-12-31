@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Opening a folder waits less while a scan is adding files, on SQLite.** A scan wrote
+  up to 500 files in one go, and nobody else could read the database until it was done. It now
+  writes for about 50 ms at a time and leaves a moment in between for everybody else
+  ([#226](https://github.com/BRF-Tech/filex/issues/226)).
+
 ## [0.76.1] - 2026-12-30
 
 ### Changed
