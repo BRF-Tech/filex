@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Saving an Office document on a `filex mount` asks the server less.** A save that replaces the
+  document asked twice whether the new name was a folder, and each was a listing on an object
+  store; an upload asked the storage the same thing twice. Such a save now takes 6 requests
+  instead of 8 ([#216](https://github.com/BRF-Tech/filex/issues/216)).
+
+### Fixed
+
+- **Replicating to a WebDAV server makes the folder it needs.** Nobody made the target's folder, and
+  a server that keeps to the standard refused every change with `409`. As on the other kinds of
+  storage, writing, moving and copying now make the folders above the file.
+- **`filex sync run` exits with 1 when something was not synced.** A pair that failed, a refused
+  certificate or a server out of reach included, still ended with 0, and a script could not tell.
+  `--watch` and the desktop app are as before.
+- **`filex mount` on Linux: `vi` saves without an error.** The drive answered "not supported" when
+  a program asked for its bytes to be written for good (`fsync`), and `vi` took that for a save
+  that failed. The file is now on the server before the program goes on, and a refusal reaches it.
+- **An agent whose key is held to one folder sees all of that folder's links.** `share_list` cut
+  the page first and left out the links elsewhere afterwards, so a page could come back empty,
+  and the total say so, with links still to come. The same holds for "My shares" of a tenant.
+- **FTP storage: copying a file over WebDAV no longer hangs the storage.** The copy waited for
+  the connection its own download held, for good, and everything else on that storage waited
+  behind it. A download now has a connection to itself, and the storage opens a second one while
+  both are needed.
+- **A download link opened after your session ended says so.** The browser showed a line of JSON;
+  it now gets filex's page with "Sign in to continue", in the reader's language. Programs get the
+  same JSON as before.
+- **A share keeps the language its visitor chose.** When a download from a shared link was refused,
+  or its archive was still being made, that page came in the browser's language instead of the one
+  picked on the share page.
+- **An end-to-end encrypted folder is one row in the trash.** Deleted as a whole, it showed its
+  key file (`.filex-e2e.json`) and its files as entries of their own, and restoring one of those
+  alone put back a file nobody could open. Restoring the folder brings all of it
+  back ([#213](https://github.com/BRF-Tech/filex/issues/213)).
+- **Saving a search: the name field takes the keyboard.** It opens with the suggested name
+  selected, so you can type yours straight away.
+
 ## [0.76.3] - 2027-01-01
 
 ### Added

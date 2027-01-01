@@ -491,6 +491,46 @@ func TestAIDoors_FileRequestAndShareList(t *testing.T) {
 	assert.True(t, tl.IsError, "a file is not a folder to upload into: %s", tl.Raw)
 }
 
+// A key held to one folder pages through the links of that folder: newer
+// links elsewhere take no room on a page, and the total counts what it may see.
+func TestAIDoors_AConfinedShareListPagesItsOwnLinks(t *testing.T) {
+	f := newDoorFix(t)
+	var inside []string
+	for _, p := range []string{"kutu/1.txt", "kutu/2.txt", "kutu/3.txt", "disari/4.txt", "disari/5.txt", "disari/6.txt"} {
+		f.put(t, f.Tok, "main://"+p, "x")
+		code, out := f.rest(t, f.Tok, http.MethodPost, "/api/ai/share", map[string]any{"path": "main://" + p})
+		require.Equal(t, http.StatusOK, code, "%v", out)
+		if strings.HasPrefix(p, "kutu/") {
+			inside = append(inside, out["token"].(string))
+		}
+	}
+	confined := testutil.NewAPIToken(t, f.Store, f.MemberID, "read,mcp,root:main://kutu")
+	var got []string
+	for offset := 0; offset < 4; offset += 2 {
+		tl := f.tool(t, confined, "share_list", map[string]any{"limit": 2, "offset": offset})
+		require.False(t, tl.IsError, tl.Text)
+		var ans struct {
+			Result struct {
+				Items []struct {
+					Share struct {
+						Token string `json:"token"`
+					} `json:"share"`
+				} `json:"items"`
+				Total int `json:"total"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(tl.Structured, &ans), "%s", tl.Raw)
+		page := ans.Result
+		assert.Equal(t, 3, page.Total, "offset %d: %s", offset, tl.Raw)
+		for _, it := range page.Items {
+			got = append(got, it.Share.Token)
+		}
+	}
+	assert.ElementsMatch(t, inside, got)
+	tl := f.tool(t, confined, "share_list", map[string]any{"offset": 50})
+	assert.False(t, tl.IsError, tl.Raw)
+}
+
 // TestAIDoors_AppToolsSayWhenAppsAreOff - on an instance without app plugins
 // the app tools answer with the explorer's code first, never a server fault
 // or an unknown tool.

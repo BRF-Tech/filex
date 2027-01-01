@@ -43,6 +43,7 @@ type Driver struct {
 	maxAnswer int64
 	// skipTLSVerify: the connection's own insecure_skip_tls_verify.
 	skipTLSVerify bool
+	folders       knownFolders // parents.go
 }
 
 // Name implements storage.Driver.
@@ -434,6 +435,9 @@ func (d *Driver) WriteWithMime(ctx context.Context, p string, r io.Reader, size 
 }
 
 func (d *Driver) write(ctx context.Context, p string, r io.Reader, size int64, mime string) error {
+	if err := d.makeParent(ctx, p); err != nil {
+		return err
+	}
 	c := call{method: http.MethodPut, path: p, stream: r, size: size}
 	if mime != "" {
 		c.header = http.Header{"Content-Type": {mime}}
@@ -450,6 +454,7 @@ func (d *Driver) write(ctx context.Context, p string, r io.Reader, size int64, m
 		// client's to change rather than as a fault to retry (issue #159).
 		return fmt.Errorf("%w: webdav: write http %d", storage.ErrTooLarge, resp.StatusCode)
 	}
+	d.folders.check(p, resp.StatusCode)
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("webdav: write http %d", resp.StatusCode)
 	}
@@ -461,11 +466,16 @@ func (d *Driver) Move(ctx context.Context, src, dst string) error {
 	if err := storage.StaysUnder(src, dst); err != nil {
 		return err
 	}
+	if err := d.makeParent(ctx, dst); err != nil {
+		return err
+	}
+	d.folders.forget(src)
 	resp, err := d.exchange(ctx, call{method: "MOVE", path: src, header: d.destination(dst)}, false)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	d.folders.check(dst, resp.StatusCode)
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("webdav: move http %d", resp.StatusCode)
 	}
@@ -477,11 +487,15 @@ func (d *Driver) Copy(ctx context.Context, src, dst string) error {
 	if err := storage.StaysUnder(src, dst); err != nil {
 		return err
 	}
+	if err := d.makeParent(ctx, dst); err != nil {
+		return err
+	}
 	resp, err := d.exchange(ctx, call{method: "COPY", path: src, header: d.destination(dst)}, false)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	d.folders.check(dst, resp.StatusCode)
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("webdav: copy http %d", resp.StatusCode)
 	}
@@ -493,6 +507,7 @@ func (d *Driver) Delete(ctx context.Context, p string) error {
 	if err := storage.StaysUnder(p); err != nil {
 		return err
 	}
+	d.folders.forget(p)
 	resp, err := d.exchange(ctx, call{method: http.MethodDelete, path: p}, false)
 	if err != nil {
 		return err
@@ -512,17 +527,18 @@ func (d *Driver) Mkdir(ctx context.Context, p string) error {
 	if err := storage.StaysUnder(p); err != nil {
 		return err
 	}
-	resp, err := d.exchange(ctx, call{method: "MKCOL", path: p}, false)
+	status, err := d.mkcol(ctx, p)
+	if err == nil && status == http.StatusConflict {
+		// The folder above is not there either.
+		if err = d.makeParent(ctx, p); err == nil {
+			status, err = d.mkcol(ctx, p)
+		}
+	}
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusMethodNotAllowed {
-		// already exists
-		return nil
-	}
-	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("webdav: mkdir http %d", resp.StatusCode)
+	if !made(status) {
+		return fmt.Errorf("webdav: mkdir http %d", status)
 	}
 	return nil
 }

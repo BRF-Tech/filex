@@ -1,7 +1,22 @@
 {
   "repo": "BRF-Tech/filex",
-  "generatedAt": "2026-12-31",
+  "generatedAt": "2027-01-01",
   "releases": [
+    {
+      "tag": "v0.76.3",
+      "date": "2027-01-01T11:29:12Z",
+      "url": "https://github.com/BRF-Tech/filex/releases/tag/v0.76.3",
+      "prerelease": false,
+      "headline": null,
+      "groups": [],
+      "prose": "## What changed\n\n### Added\n\n- **You can turn Recent off.** *User settings → Preferences → Show recent files*: off, Home and the\n  side menu leave out the files you opened last. The setting is on your account, so it is\n  the same in the browser, in the desktop app and in an embed that uses the account's settings\n  ([#227](https://github.com/BRF-Tech/filex/issues/227)).\n\n### Changed\n\n- **Opening a folder waits less while a scan is adding files, on SQLite.** A scan wrote\n  up to 500 files in one go, and nobody else could read the database until it was done. It now\n  writes for about 50 ms at a time and leaves a moment in between for everybody else\n  ([#226](https://github.com/BRF-Tech/filex/issues/226)).\n  By @Kevsosmooth in [PR #228](https://github.com/BRF-Tech/filex/pull/228).\n- **Changing the key of an encrypted folder says what happens to older copies.** The dialog now\n  tells you, before you confirm, that earlier versions, the trash and old backups stay under the\n  old key, and to keep the old password or recovery key for as long as you keep those backups.\n  How to bring such a backup back is in the\n  [docs](docs/E2E-ENCRYPTION.md#bringing-back-a-backup-from-before-a-re-key).\n\n### Fixed\n\n- **Restoring from before a new folder key no longer leaves a file nobody can open.** In an\n  end-to-end encrypted folder whose key was replaced, an earlier version or an entry of the trash\n  was put back as if nothing was wrong, and no password opened it. It is now refused with the\n  reason, and the file stays as it is. After a new password alone everything still comes\n  back ([#213](https://github.com/BRF-Tech/filex/issues/213)).\n\n[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0763---2027-01-01)\n\n- **Documentation** - <https://docs.filex.sh>\n- **Report a bug** - <https://github.com/BRF-Tech/filex/issues>\n- **Full changelog** - <https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>\n- **Every release** - <https://github.com/BRF-Tech/filex/releases>",
+      "images": [
+        "ghcr.io/brf-tech/filex:slim-v0.76.3",
+        "ghcr.io/brf-tech/filex:full-v0.76.3"
+      ],
+      "hasDesktop": true,
+      "assetCount": 37
+    },
     {
       "tag": "v0.76.2",
       "date": "2026-12-31T19:17:24Z",
@@ -14,8 +29,8 @@
         "ghcr.io/brf-tech/filex:slim-v0.76.2",
         "ghcr.io/brf-tech/filex:full-v0.76.2"
       ],
-      "hasDesktop": false,
-      "assetCount": 15
+      "hasDesktop": true,
+      "assetCount": 37
     },
     {
       "tag": "v0.76.1",

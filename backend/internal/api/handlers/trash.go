@@ -38,6 +38,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/e2e/keychange"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/protocolsync"
 	"github.com/brf-tech/filex/backend/internal/realtime"
@@ -1137,11 +1138,19 @@ func (h *Trash) List(w http.ResponseWriter, r *http.Request) {
 		allowed := keep
 		keep = func(e trash.TrashEntry) bool { return e.ID == id && allowed(e) }
 	}
+	// What lies inside an encrypted folder that is in the trash as a whole is
+	// that folder's row (sealedInTrash). Asked for by id, an entry is shown.
+	within := func(trash.TrashEntry) bool { return false }
+	if q.Get("id") == "" {
+		within = h.sealedInTrash(r.Context(), keep)
+	}
 	entries := make([]trash.TrashEntry, 0, limit)
 	total := 0
 	var totalBytes int64
 	var newest *time.Time
 	perStorage := map[int64]*trashStorageSummary{}
+	// Bytes met before their folder's row made the storage's summary.
+	sealedBytes := map[int64]int64{}
 	storages := make([]*trashStorageSummary, 0, 2)
 	for off := 0; ; off += trashListBatch {
 		batch, stored, err := h.Service.List(r.Context(), storagePtr, trashListBatch, off)
@@ -1153,6 +1162,15 @@ func (h *Trash) List(w http.ResponseWriter, r *http.Request) {
 			if !keep(e) {
 				continue
 			}
+			if within(e) {
+				totalBytes += e.Size
+				if s := perStorage[e.StorageID]; s != nil {
+					s.Bytes += e.Size
+				} else {
+					sealedBytes[e.StorageID] += e.Size
+				}
+				continue
+			}
 			if total >= offset && len(entries) < limit {
 				entries = append(entries, e)
 			}
@@ -1161,7 +1179,7 @@ func (h *Trash) List(w http.ResponseWriter, r *http.Request) {
 			newest = laterOf(newest, e.DeletedAt)
 			s := perStorage[e.StorageID]
 			if s == nil {
-				s = &trashStorageSummary{StorageID: e.StorageID, StorageName: e.StorageName}
+				s = &trashStorageSummary{StorageID: e.StorageID, StorageName: e.StorageName, Bytes: sealedBytes[e.StorageID]}
 				perStorage[e.StorageID] = s
 				storages = append(storages, s)
 			}
@@ -1208,6 +1226,60 @@ func (h *Trash) List(w http.ResponseWriter, r *http.Request) {
 		"limit":             limit,
 		"offset":            offset,
 	})
+}
+
+// sealedInTrash answers whether an entry lies inside an end-to-end encrypted
+// folder that was deleted as a whole and whose own row the caller is shown.
+//
+// ⚠ Such an entry is worth nothing by itself (#706): its key file is another
+// entry, so restoring it alone puts back a file no password opens, and the
+// list showed `.filex-e2e.json` beside ciphertext names. The folder's row
+// brings all of it back. A file deleted from inside an encrypted folder before
+// the folder was has a trash key of its own and keeps its row, and so does
+// everything of a folder whose row the caller may not see.
+func (h *Trash) sealedInTrash(ctx context.Context, keep func(trash.TrashEntry) bool) func(trash.TrashEntry) bool {
+	names := map[int64]string{}
+	type dirAt struct {
+		storage int64
+		dir     string
+	}
+	memo := map[dirAt]bool{}
+	trashedAt := func(storage int64, at string) *model.Node {
+		n, err := h.Store.GetNodeByPathIncludingDeleted(ctx, storage, pathkey.Hash(storage, at))
+		if err != nil || n == nil || n.DeletedAt == nil {
+			return nil
+		}
+		return n
+	}
+	sealed := func(at dirAt) bool {
+		if v, ok := memo[at]; ok {
+			return v
+		}
+		v := false
+		if trashedAt(at.storage, at.dir+"/"+syspath.E2EKeyFile) != nil {
+			if n := trashedAt(at.storage, at.dir); n != nil {
+				orig, _ := trash.OriginalPath(n)
+				v = keep(trash.TrashEntry{
+					ID: n.ID, StorageID: n.StorageID, StorageName: names[n.StorageID],
+					Path: orig, At: n.Path, Vanished: trash.Vanished(n),
+				})
+			}
+		}
+		memo[at] = v
+		return v
+	}
+	return func(e trash.TrashEntry) bool {
+		if !trash.IsTrashPath(e.At) {
+			return false
+		}
+		names[e.StorageID] = e.StorageName
+		for dir := path.Dir(strings.Trim(e.At, "/")); dir != "." && dir != syspath.Trash; dir = path.Dir(dir) {
+			if sealed(dirAt{e.StorageID, dir}) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // trashStorageSummary is one storage's part of the caller's trash, as the

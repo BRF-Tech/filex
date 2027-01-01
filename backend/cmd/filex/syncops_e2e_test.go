@@ -251,7 +251,8 @@ func (c *awayClient) run() {
 func (c *awayClient) runFails() {
 	c.t.Helper()
 	out, err := c.sync("", "run", "--quiet")
-	require.NoError(c.t, err, "%s", out)
+	require.Equal(c.t, 1, exitCode(err), "a script reads it from the exit status: %v\n%s", err, out)
+	require.ErrorContains(c.t, err, c.pair)
 	require.Contains(c.t, out, c.pair+": ")
 }
 

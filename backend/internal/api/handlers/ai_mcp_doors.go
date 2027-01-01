@@ -268,7 +268,7 @@ func registerDoorTools(srv *mcp.Server, ops *aiOps) {
 		}, nil)
 
 	regDoorTool(srv, ops, "share_list",
-		"List the public links and file requests YOU made, newest first, stopped and expired ones included unless active is true: {shares: [{token, url, kind (download | drop), node_path, expires_at, download_count, …}], total}. Stop one with file_unshare {token}. Only links inside your root. Who has access through an account is in file_permissions.",
+		"List the public links and file requests YOU made, newest first, stopped and expired ones included unless active is true: {items: [{url, node_path, share: {token, kind (download | drop), expires_at, download_count, …}}], total}. Stop one with file_unshare {token}. Only links inside your root. Who has access through an account is in file_permissions.",
 		func(ctx context.Context, in mcpShareListIn) (doorAnswer, error) {
 			return ops.SharesList(ctx, in.Active, in.Limit, in.Offset)
 		}, nil)

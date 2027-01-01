@@ -315,7 +315,7 @@ new file mode 100644
 index 0000000..83f50d4
 --- /dev/null
 +++ b/.github/workflows/scripts/desktop-upgrade-windows.ps1
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,202 @@
 +# An installed copy of the previous release updates to this build, on Windows.
 +#
 +#   pwsh desktop-upgrade-windows.ps1 -Old <previous setup.exe> -New <this setup.exe>
@@ -504,9 +504,16 @@ index 0000000..83f50d4
 +
 +# ── clean up for the steps after this one ──────────────────────────────────
 +$code = Invoke-Installer $uninstallers[0].FullName @('/S', '/currentuser')
-+# The uninstaller hands over to a copy of itself in %TEMP% and returns.
-+for ($i = 0; $i -lt 30 -and (Test-Path $App); $i++) { Start-Sleep -Seconds 2 }
-+if (Test-Path $App) { Fail "uninstall (exit $code) left $App behind" }
++# The uninstaller hands over to a copy of itself in %TEMP% and returns; the
++# uninstall entry goes last. The next run on this machine starts from none.
++function Get-Leftovers {
++  if (Test-Path $App) { $App }
++  if (Test-Path $Home_) { $Home_ }
++  foreach ($e in @(Get-AppEntries)) { "$($e.Root)\$($e.Key)" }
++}
++for ($i = 0; $i -lt 30 -and @(Get-Leftovers).Count; $i++) { Start-Sleep -Seconds 2 }
++$left = @(Get-Leftovers)
++if ($left.Count) { Fail "60 s after the uninstall (exit $code) there is still: $($left -join ', ')" }
 +Remove-Item -Recurse -Force $UserData -ErrorAction SilentlyContinue
 +"### Desktop update ($Label): $oldVersion -> $newVersion, one copy, user data kept" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 +Write-Host "updated $oldVersion -> ${newVersion}: one copy under $Home_, user data kept"

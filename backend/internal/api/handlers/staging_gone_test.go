@@ -108,6 +108,34 @@ func TestRefusedDownload_IsAPageOnlyToABrowser(t *testing.T) {
 	assert.Equal(t, "0123456789", body)
 }
 
+// Somebody whose session ended opens a download link they had: the sign-in
+// layer answers before any handler does, and that is a page too. Data
+// addresses keep their JSON for everybody.
+//
+// Break: take RefusedDocumentPage off the group in routes.go.
+func TestRefusedDownload_SignedOutIsAPageToo(t *testing.T) {
+	f := newStagedFixture(t)
+	f.client = &http.Client{}
+	said := srvtext.Text("tr", "server.error.unauthorized", nil)
+	require.NotEmpty(t, said)
+	for _, at := range []string{
+		"/api/files/manager?action=download&path=main://var.txt",
+		"/api/files/manager?action=preview&path=main://var.txt",
+		"/api/files/read?id=1&download=1",
+		"/api/files/pdf/var.pdf?path=main://var.pdf",
+	} {
+		resp, body := f.getAs(t, at, browserAccept, "tr")
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, at)
+		assert.Contains(t, resp.Header.Get("Content-Type"), "text/html", at)
+		assert.Contains(t, body, said, at)
+		resp, body = f.getAs(t, at, "", "tr")
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, at)
+		assert.JSONEq(t, `{"error":"unauthorized"}`, body, at)
+	}
+	_, body := f.getAs(t, "/api/files/manager?action=index&path=main://", browserAccept, "tr")
+	assert.JSONEq(t, `{"error":"unauthorized"}`, body)
+}
+
 // A visitor of a link can neither upload the file again nor read where filex
 // kept it: they are told to say so to whoever sent the link.
 func TestStagingGone_OnALinkTellsTheVisitorWhomToAsk(t *testing.T) {

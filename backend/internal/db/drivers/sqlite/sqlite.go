@@ -2390,7 +2390,7 @@ func (s *Store) ListAllShares(ctx context.Context, creatorID *int64, activeOnly 
 		return nil, 0, err
 	}
 	args = append(args, limit, offset)
-	rows, err := s.conn(ctx).QueryContext(ctx, `SELECT `+shareMetaCols+` FROM shares s `+shareMetaJoins+` WHERE `+whereSQL+` ORDER BY s.created_at DESC LIMIT ? OFFSET ?`, args...)
+	rows, err := s.conn(ctx).QueryContext(ctx, `SELECT `+shareMetaCols+` FROM shares s `+shareMetaJoins+` WHERE `+whereSQL+` ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -2473,7 +2473,7 @@ func (s *Store) ListAppPluginShares(ctx context.Context, pluginID int64, activeO
 		return nil, 0, err
 	}
 	args = append(args, limit, offset)
-	rows, err := s.conn(ctx).QueryContext(ctx, `SELECT `+shareMetaCols+` FROM shares s `+shareMetaJoins+` WHERE `+whereSQL+` ORDER BY s.created_at DESC LIMIT ? OFFSET ?`, args...)
+	rows, err := s.conn(ctx).QueryContext(ctx, `SELECT `+shareMetaCols+` FROM shares s `+shareMetaJoins+` WHERE `+whereSQL+` ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, 0, err
 	}

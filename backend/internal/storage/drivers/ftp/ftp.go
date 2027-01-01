@@ -5,6 +5,8 @@
 // error indicates a dead session, the next operation will redial. FTP is
 // not safe for concurrent use on a single connection so all calls go
 // through one lock — which a caller whose context ends stops waiting for.
+// A download takes the session with it until it is closed (lend.go), so what
+// comes meanwhile dials one of its own.
 //
 // Every wait on the server is bounded (issue #73, timeout.go): before, only
 // the TCP connect was, and a server that stopped answering held the lock —
@@ -51,11 +53,15 @@ type Driver struct {
 	what   string
 
 	// sem is the lock (see lock); conn the session, ctrl its control
-	// connection's silence guard. All three under the lock.
+	// connection's silence guard; closed after Close, until the next dial. All
+	// under the lock.
 	semOnce sync.Once
 	sem     chan struct{}
 	conn    *goftp.ServerConn
 	ctrl    *stall.Conn
+	closed  bool
+
+	lent lending // the sessions open downloads have taken (lend.go)
 }
 
 // Name implements storage.Driver.
@@ -281,38 +287,8 @@ func (d *Driver) Stat(ctx context.Context, p string) (storage.Object, error) {
 	return obj, nil
 }
 
-// ftpReadCloser couples a ftp.Response (which is io.ReadCloser) to the
-// driver lock. The data connection runs in parallel with the control
-// channel, but FTP serializes data transfers so the lock must be held
-// for the lifetime of the read.
-type ftpReadCloser struct {
-	r      io.ReadCloser
-	d      *Driver
-	closed bool
-}
-
-func (rc *ftpReadCloser) Read(p []byte) (int, error) { return rc.r.Read(p) }
-
-func (rc *ftpReadCloser) Close() error {
-	if rc.closed {
-		return nil
-	}
-	rc.closed = true
-	err := rc.r.Close()
-	if err != nil {
-		// Closing before the server finished sending (a bounded range read,
-		// or a client that hung up) leaves the transfer-complete reply
-		// unread on the control channel — the next command would read it
-		// as its own answer. Drop the session so the next op redials.
-		rc.d.dropConnLocked()
-	}
-	rc.d.unlock()
-	return err
-}
-
-// Read implements storage.Driver. The returned ReadCloser holds the
-// driver lock until Close — keep reads short or buffer the body if
-// long-lived locks are a concern.
+// Read implements storage.Driver. The returned ReadCloser has a session of the
+// server's until Close (lend.go).
 func (d *Driver) Read(ctx context.Context, p string) (io.ReadCloser, error) {
 	if err := storage.StaysUnder(p); err != nil {
 		return nil, err
@@ -344,24 +320,6 @@ func (d *Driver) ReadRange(ctx context.Context, p string, off, length int64) (io
 		return nil, err
 	}
 	return storage.LimitReadCloser(rc, length), nil
-}
-
-// retr opens a download and returns it holding the lock.
-func (d *Driver) retr(ctx context.Context, p string, off uint64) (io.ReadCloser, error) {
-	if err := d.lock(ctx); err != nil {
-		return nil, err
-	}
-	var resp *goftp.Response
-	err := d.runLocked(ctx, true, func(c *goftp.ServerConn) error {
-		var err error
-		resp, err = c.RetrFrom(d.join(p), off)
-		return err
-	})
-	if err != nil {
-		d.unlock()
-		return nil, err
-	}
-	return &ftpReadCloser{r: resp, d: d}, nil
 }
 
 // mkdirAll creates each missing path component. FTP MKD does not have
@@ -485,14 +443,15 @@ func (d *Driver) Mkdir(ctx context.Context, p string) error {
 	})
 }
 
-// Close releases the underlying FTP session — called on shutdown. It waits
-// for a download that holds the session to be closed.
+// Close releases the underlying FTP session — called on shutdown. A download
+// that is still open ends its own when it is closed.
 func (d *Driver) Close() error {
 	if err := d.lock(context.Background()); err != nil {
 		return err
 	}
 	defer d.unlock()
 	d.dropConnLocked()
+	d.closed = true
 	return nil
 }
 

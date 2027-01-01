@@ -1739,7 +1739,9 @@ the account's language, else the `Accept-Language` it was sent with -
 `error_text` the same way. The codes and the rules:
 [API-ERRORS.md](API-ERRORS.md).
 
-`filex sync run` has two statuses of its own, for a supervisor that acts on
+A single `filex sync run` exits **1** when a pair, or a file of one, could not
+be synced; the other pairs ran. (Up to 0.76.3 it exited 0, and only its output
+said so.) `filex sync run` has two statuses of its own, for a supervisor that acts on
 *why* it stopped ([Folder sync](SYNC.md#troubleshooting)):
 
 | Status | Meaning |

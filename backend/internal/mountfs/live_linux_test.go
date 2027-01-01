@@ -270,3 +270,85 @@ func TestLive_UnmountOfAnOpenFileIsRefusedAtOnce(t *testing.T) {
 	}
 	srv.Wait()
 }
+
+// Programs that save with one rename over the file: they were told "File
+// exists", and the save was lost.
+func TestLive_ProgramsThatSaveWithARename(t *testing.T) {
+	r := newRig(t)
+	r.save("plan.txt", "one\ntwo\n")
+	at := r.mounted(nil)
+	plan := filepath.Join(at, "plan.txt")
+	run := func(t *testing.T, name string, args ...string) string {
+		t.Helper()
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skipf("no %s here", name)
+		}
+		c := exec.Command(name, args...)
+		c.Dir = at
+		c.Env = append(os.Environ(), "HOME="+t.TempDir(), "TERM=dumb", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %q: %v\n%s", name, args, err, out)
+		}
+		return string(out)
+	}
+	t.Run("sed -i", func(t *testing.T) {
+		run(t, "sed", "-i", "s/one/three/", "plan.txt")
+		same(t, "what sed saved", mustRead(t, plan), "three\ntwo\n")
+	})
+	t.Run("vi", func(t *testing.T) {
+		run(t, "vi", "-e", "-s", "-c", "set backupcopy=no", "-c", "%s/two/four/", "-c", "wq", "plan.txt")
+		same(t, "what vi saved", mustRead(t, plan), "three\nfour\n")
+	})
+	t.Run("fsync", func(t *testing.T) {
+		name := filepath.Join(at, "synced.txt")
+		f, err := os.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(v1); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		// Another computer has it while it is still open here.
+		same(t, "what fsync saved", mustRead(t, filepath.Join(r.mounted(nil), "synced.txt")), v1)
+		dir, err := os.Open(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dir.Close()
+		if err := dir.Sync(); err != nil {
+			t.Errorf("a folder: %v", err)
+		}
+		swap, err := os.Create(filepath.Join(at, ".synced.txt.swp"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer swap.Close()
+		if _, err := swap.WriteString(v1); err != nil {
+			t.Fatal(err)
+		}
+		if err := swap.Sync(); err != nil {
+			t.Errorf("vi's swap file: %v", err)
+		}
+	})
+	t.Run("git", func(t *testing.T) {
+		git := func(args ...string) string {
+			return run(t, "git", append([]string{"-c", "safe.directory=*", "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		}
+		git("init", "-q", "repo")
+		if err := os.WriteFile(filepath.Join(at, "repo", "a.txt"), []byte("a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git("-C", "repo", "add", "a.txt")
+		git("-C", "repo", "commit", "-q", "-m", "first")
+		git("-C", "repo", "config", "core.abbrev", "12")
+		if out := git("-C", "repo", "status", "--porcelain"); out != "" {
+			t.Errorf("the work tree is not clean: %s", out)
+		}
+		git("-C", "repo", "fsck", "--strict")
+	})
+}

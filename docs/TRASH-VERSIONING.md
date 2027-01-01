@@ -389,10 +389,10 @@ into the trash and its cached descendants are dragged along with it, so a single
 Restore brings the whole subtree back. Note that the descendants are still
 individual rows, and the trash listing is flat - a deleted folder therefore
 shows its children as separate entries even though restoring the folder is one
-action. An end-to-end encrypted folder is no exception: its key file
-(`.filex-e2e.json`) and its files, under their encrypted names where names are
-encrypted, have entries of their own. Restore the folder, not the single
-entries: it comes back with its key file.
+action. An end-to-end encrypted folder is the exception: deleted as a whole, it
+is one row. Its key file (`.filex-e2e.json`) and its files are worth nothing
+one by one, so they have no rows of their own; their bytes still count in the
+trash's size. A file deleted from inside the folder earlier keeps its own row.
 
 An object store moves a folder one object at a time. A delete that fails or is
 cancelled in the middle of that puts back what had moved, and never over a file
@@ -449,8 +449,8 @@ column ("You" for your own deletes), the admin's Trash page by name.
   account, or a delete the operations queue ran later (the queue keeps who
   asked).
 - **Folders.** Deleting a folder records the person on the folder and on
-  every item inside it, because the trash lists a folder's contents as rows of
-  their own. A folder on a storage that cannot keep deleted bytes is deleted
+  every item inside it, because the trash lists an ordinary folder's contents as
+  rows of their own. A folder on a storage that cannot keep deleted bytes is deleted
   outright and is not in the trash at all: it and every row below it leave the
   catalogue.
 - **Nobody recorded.** An item shows a dash in two cases, and the hover text

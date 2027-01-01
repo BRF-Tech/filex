@@ -731,6 +731,28 @@ func (h *File) Save(ctx context.Context) error {
 	return c.save(ctx)
 }
 
+// Sync is fsync(2): the program goes on only when its bytes are on the server,
+// or hears why they are not.
+//
+// ⚠ Not for the swap file vi keeps beside the document it edits: it syncs that
+// every few seconds of typing, and each one would be a version on the server.
+// That file goes up when it is closed, if it is still there.
+func (h *File) Sync(ctx context.Context) error {
+	h.c.mu.Lock()
+	name := path.Base(h.c.path)
+	h.c.mu.Unlock()
+	if swapFile(name) {
+		return nil
+	}
+	return h.Save(ctx)
+}
+
+// swapFile: `.plan.txt.swp`, and .swo, .swn and so on for a further vi.
+func swapFile(name string) bool {
+	ext := path.Ext(name)
+	return strings.HasPrefix(name, ".") && len(ext) == 4 && strings.HasPrefix(ext, ".sw")
+}
+
 // ends counts one save or close in, until the function it answers is called.
 func (c *content) ends() (done func()) {
 	c.mu.Lock()

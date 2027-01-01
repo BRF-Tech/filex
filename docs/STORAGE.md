@@ -1144,10 +1144,13 @@ HTTP/2 would cut every other request sharing it.
 | `max_attempts` | no | `3` (1-20) | A connection that could not be made (refused, silent, the server busy with `421`) is tried again, and so is a listing, a stat, a download or a mkdir whose session broke. An upload, a rename or a delete that reached the server is not sent again. A wrong password (`530`) is never retried. |
 | `total_timeout_s` | no | `15` (1-3600) | As for S3: no new attempt starts unless it could finish within this many seconds of the first. |
 
-FTP uses a **single serialized control connection**, so it's the slowest
-adapter and copies stream through a temporary file. Prefer SFTP where possible.
-A request whose client goes away while it waits for that connection stops
-waiting.
+FTP moves **one file at a time on a connection**, so it's the slowest adapter
+and copies stream through a temporary file. Prefer SFTP where possible. filex
+keeps one connection, and dials another only while a download is open and
+something else is asked of the storage: at most 5 at once, 4 of them downloads.
+A server that allows a single connection works too; what comes during a download
+waits for its end, up to a minute, and is then refused with the server's own
+words. A request whose client goes away while it waits stops waiting.
 
 ⚠ **Until v0.45.0 only the TCP connect was bounded (15 s).** A server that
 stopped answering left the liveness check that starts every operation (`NOOP`)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +15,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/acl"
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/model"
+	"github.com/brf-tech/filex/backend/internal/pathkey"
 )
 
 // A member's trash listing counts, and pages through, the entries the member
@@ -95,4 +97,55 @@ func TestTrashList_AMembersPagesReachEveryEntryTheyMaySee(t *testing.T) {
 	assert.Equal(t, first[3], got[0]["id"])
 	require.Equal(t, "Gizli/07.txt", rels[15])
 	assert.Empty(t, one(trashedIDs[15]), "an entry the member may not see is not shown for being asked for")
+}
+
+// An encrypted folder deleted as a whole is one row of the trash (#706): its
+// key file and its files come back with it and with nothing else. What was
+// deleted from inside it earlier is an entry of its own, and an ordinary
+// folder's contents are listed as they were.
+//
+// Break: make sealedInTrash answer false.
+func TestTrashList_AnEncryptedFolderIsOneRow(t *testing.T) {
+	q := newQueueRig(t)
+	q.th.AttachACL(acl.New(q.store))
+	for _, d := range []string{"Kasa", "Kasa/alt", "Duz", "Dis", "Dis/Gizli"} {
+		q.dir(t, d)
+	}
+	for _, rel := range []string{
+		"Kasa/.filex-e2e.json", "Kasa/bir.bin", "Kasa/alt/iki.bin", "Kasa/once.bin",
+		"Duz/a.txt", "Dis/b.txt", "Dis/Gizli/.filex-e2e.json", "Dis/Gizli/uc.bin",
+	} {
+		q.file(t, rel, "x")
+	}
+	row, err := q.store.GetNodeByPath(context.Background(), q.st.ID, pathkey.Hash(q.st.ID, "/Kasa/bir.bin"))
+	require.NoError(t, err)
+	q.trashed(t, "Kasa/once.bin")
+	q.trashed(t, "Kasa", "Duz", "Dis")
+
+	list := func(u *model.User, query string) (paths []string, total int, bytes int64) {
+		req := httptest.NewRequest(http.MethodGet, "/api/files/manager/trash"+query, nil)
+		rec := httptest.NewRecorder()
+		q.th.List(rec, req.WithContext(auth.WithUser(context.Background(), u)))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body struct {
+			Entries []struct {
+				Path string `json:"path"`
+			} `json:"entries"`
+			Total int   `json:"total"`
+			Bytes int64 `json:"total_bytes"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		for _, e := range body.Entries {
+			paths = append(paths, strings.Trim(e.Path, "/"))
+		}
+		return paths, body.Total, body.Bytes
+	}
+	admin := &model.User{ID: 1, Role: model.RoleAdmin}
+	paths, total, bytes := list(admin, "")
+	assert.ElementsMatch(t, []string{"Kasa", "Kasa/once.bin", "Duz", "Duz/a.txt", "Dis", "Dis/b.txt", "Dis/Gizli"}, paths)
+	assert.Equal(t, 7, total)
+	assert.EqualValues(t, 8, bytes, "what the folder holds still counts")
+
+	paths, _, _ = list(admin, fmt.Sprintf("?id=%d", row.ID))
+	assert.Equal(t, []string{"Kasa/bir.bin"}, paths, "asked for by id")
 }

@@ -44,6 +44,35 @@ func refusalsAsPage(w http.ResponseWriter, r *http.Request, rend *templates.Rend
 		}, nil)
 }
 
+// RefusedDocumentPage gives a refusal made before the handlers - nobody is
+// signed in any more, a token without the verb - the same page on the
+// addresses a browser opens a document at. It sits in front of the sign-in
+// layer, whose JSON was what a person with an ended session saw.
+func RefusedDocumentPage(rend *templates.Renderer) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !opensDocument(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			refusalsAsPage(w, r, rend, func(w http.ResponseWriter) { next.ServeHTTP(w, r) })
+		})
+	}
+}
+
+// opensDocument: the request is for one document's bytes, not for data.
+func opensDocument(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	at := r.URL.Path
+	if strings.HasSuffix(at, "/api/files/manager") {
+		action := r.URL.Query().Get("action")
+		return action == "download" || action == "preview"
+	}
+	return strings.HasSuffix(at, "/api/files/read") || strings.Contains(at, "/api/files/pdf/")
+}
+
 // refusalSentence is what a refusal's body says: its `message`, else the
 // catalogue's sentence for its code, else the status's.
 func refusalSentence(lang string, status int, body []byte) string {

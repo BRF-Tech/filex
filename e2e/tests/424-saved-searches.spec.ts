@@ -33,7 +33,10 @@ test('a personal folder saved in Advanced Search opens fresh results in a second
   await page.getByTestId('drive-search-advanced').first().click();
   await page.getByTestId('advsearch-query').fill('forecast');
   await page.getByTestId('advsearch-save').click();
+  // The name field opens ready to type over what it suggests (#700).
+  await expect(page.getByTestId('saved-name')).toBeFocused();
   await page.getByTestId('saved-name').fill(drive);
+  await expect(page.getByTestId('saved-name')).toHaveValue(drive);
   const response = page.waitForResponse(r => r.url().endsWith(endpoint) && r.request().method() === 'POST');
   await page.getByTestId('advsearch-save').click();
   const row = await (await response).json();

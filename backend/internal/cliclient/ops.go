@@ -281,14 +281,31 @@ type Transfer struct {
 // A move between two storages is the server's: it streams the bytes across
 // and removes the source once they have arrived.
 func (c *Client) Move(ctx context.Context, src, dst string) (*Transfer, error) {
-	return c.MoveIf(ctx, src, dst, "")
+	return c.move(ctx, src, dst, "")
 }
 
 // MoveIf is Move of one version of a file: expect names it, as UploadTo's does,
 // and another one is left where it is (ErrPreconditionFailed). It is asked of
 // a rename in place only, and an older server does not know the question: it
 // renames what it has. The answer's Version tells them apart.
+//
+// In the item's own folder dst is its new name and nothing else, as rename(2)
+// has it: a folder of that name is a taken name and never one to go into. So
+// it is not asked whether there is one, which cost a program's save on a mount
+// two requests, each a listing on an object store (GitHub #216).
 func (c *Client) MoveIf(ctx context.Context, src, dst, expect string) (*Transfer, error) {
+	sp, serr := ParseRemotePath(src)
+	dp, derr := ParseRemotePath(dst)
+	if serr != nil || derr != nil || sp.IsRoot() || dp.IsRoot() || dp.Adapter != sp.Adapter || dp.Dir().Rel != sp.Dir().Rel {
+		return c.move(ctx, src, dst, expect)
+	}
+	t := &Transfer{Folder: dp.Dir(), To: dp}
+	var err error
+	t.Raw, t.Version, err = c.rename(ctx, sp, dp.Base(), expect)
+	return t, err
+}
+
+func (c *Client) move(ctx context.Context, src, dst, expect string) (*Transfer, error) {
 	sp, plan, t, err := c.startTransfer(ctx, "move", src, dst, "cannot move a storage root")
 	if err != nil {
 		return nil, err

@@ -432,7 +432,8 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 			"syncing (the desktop app, a second copy of it, another terminal) is\n" +
 			"left alone and reported as `<pair>: lock: busy - …`. A single run skips\n" +
 			"it, syncs the rest and exits with status 4; --watch takes the pair over\n" +
-			"once the other process stops (`<pair>: lock: acquired`).\n\n" +
+			"once the other process stops (`<pair>: lock: acquired`). A single run\n" +
+			"in which a pair, or a file of one, could not be synced exits with 1.\n\n" +
 			"With --json every report is one JSON object per line on stdout instead\n" +
 			"- {event, pair, code, params, message} - with the message in the --lang\n" +
 			"language: what the desktop app reads (docs/DESKTOP.md \"The engine's\n" +
@@ -573,6 +574,7 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 				return res, err
 			}
 
+			var failed []string // the pairs a single run did not sync, or not all of
 			if dryRun {
 				for _, p := range selected(pairs) {
 					if p.OnDemand {
@@ -584,9 +586,10 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 							return so
 						}
 						rep.passFailed(p, err)
+						failed = append(failed, p.ID)
 					}
 				}
-				return nil
+				return errPairsFailed(failed)
 			}
 			if watch <= 0 {
 				// Outside the window only a pair's first pass runs (firstPassOwed),
@@ -610,13 +613,16 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 					if first {
 						pctx = ctx
 					}
-					if _, err := runPass(pctx, p, nil); err != nil {
-						if so := signedOut(err); so != nil {
-							return so
-						}
-						if errors.Is(err, filesync.ErrPairBusy) {
-							busy = append(busy, p.ID)
-						}
+					res, err := runPass(pctx, p, nil)
+					if so := signedOut(err); so != nil {
+						return so
+					}
+					switch {
+					case errors.Is(err, filesync.ErrPairBusy):
+						busy = append(busy, p.ID)
+					case err != nil && pctx.Err() != nil: // stopped, or the window closed
+					case err != nil || len(res.Errors) > 0:
+						failed = append(failed, p.ID)
 					}
 					if ctx.Err() != nil {
 						break
@@ -631,6 +637,9 @@ func syncRunCmd(opts *clientOpts, langArg *string) *cobra.Command {
 					rep.window("window.closed", win, nowFunc())
 				default:
 					rep.window("window.outside", win, nowFunc())
+				}
+				if len(failed) > 0 {
+					return errPairsFailed(failed)
 				}
 				if len(busy) > 0 {
 					return &exitError{code: exitPairBusy, err: errPairsBusy(busy)}
@@ -890,6 +899,16 @@ func (e *pairsBusyError) Error() string {
 }
 
 func errPairsBusy(ids []string) error { return &pairsBusyError{ids: ids} }
+
+// errPairsFailed is how a one-shot run ends when it could not sync these pairs,
+// or not every file of them: what went wrong was said as it did, and this is
+// the exit status a script reads (task #300). nil for none.
+func errPairsFailed(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return fmt.Errorf("not everything was synced (%s)", strings.Join(ids, ", "))
+}
 
 // printResult is writeResult on a command's own streams.
 func printResult(cmd *cobra.Command, p filesync.Pair, res filesync.Result) {

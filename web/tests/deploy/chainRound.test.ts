@@ -15,7 +15,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { buildPlan, loadLists, pickPlan, planJson, splitRound } from '../../../scripts/chain/plan.mjs';
 import { EXIT, armShares, assignArms, currentCycle, defaultArms, matcher, parseLedger, report, reportText, resultEntries, selectSteps, standings } from '../../../scripts/chain/round-lib.mjs';
-import { FINISH_SH, PREPARE_SH, parseInstallArgs, parseRoundArgs } from '../../../scripts/chain/round.mjs';
+import { APPS_SH, FINISH_SH, PREPARE_SH, parseInstallArgs, parseRoundArgs } from '../../../scripts/chain/round.mjs';
+import { appDirs } from '../../../scripts/chain/run.mjs';
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const A = 'a'.repeat(40);
@@ -345,13 +346,38 @@ echo "SUMMARY fine"
   }, 180_000);
 
   it('install writes scripts that bash reads, and a starter that carries its options', () => {
-    for (const s of [PREPARE_SH, FINISH_SH]) expect(spawnSync('bash', ['-n'], { input: s, encoding: 'utf8' }).status).toBe(0);
+    for (const s of [PREPARE_SH, FINISH_SH, APPS_SH]) expect(spawnSync('bash', ['-n'], { input: s, encoding: 'utf8' }).status).toBe(0);
     const root = path.join(dir, 'server');
     gitIn(dir, 'clone', '-q', repo, path.join(root, 'filex'));
     const r = spawnSync('bash', ['-s', '--', root, 'HEAD'], { input: FINISH_SH, encoding: 'utf8' });
     expect(r.status, r.stderr).toBe(0);
     expect(fs.readFileSync(path.join(root, 'round'), 'utf8')).toBe(
-      `#!/bin/bash\nexport PATH="${root}/bin:$PATH" CHAIN_ROOT="\${CHAIN_ROOT:-${root}/chain}"\nexec bash "${root}/filex/scripts/chain/run.sh" round "$@"\n`,
+      `#!/bin/bash\nexport PATH="${root}/bin:$PATH" CHAIN_ROOT="\${CHAIN_ROOT:-${root}/chain}" CHAIN_APPS_DIR="\${CHAIN_APPS_DIR:-${root}/apps}"\nexec bash "${root}/filex/scripts/chain/run.sh" round "$@"\n`,
     );
   }, 60_000);
+
+  it('install fetches the apps, and a download that fails leaves the last set', () => {
+    const root = path.join(dir, 'server');
+    const prep = path.join(root, 'filex/scripts/ci/browser-prep.mjs');
+    fs.mkdirSync(path.dirname(prep), { recursive: true });
+    const fetched = (body: string) => {
+      fs.writeFileSync(prep, `import fs from 'node:fs';\nconst [, , what, to] = process.argv;\nif (what !== 'apps') process.exit(2);\nfs.mkdirSync(to + '/sign', { recursive: true });\n${body}`);
+      return spawnSync('bash', ['-s', '--', root], { input: APPS_SH, encoding: 'utf8' });
+    };
+    expect(fetched("fs.writeFileSync(to + '/sign/filex-app.json', '{}');").status).toBe(0);
+    expect(fetched('process.exit(1);').status).not.toBe(0);
+    const apps = path.join(root, 'apps');
+    expect(fs.existsSync(path.join(apps, 'sign/filex-app.json'))).toBe(true);
+    // A server whose folder is a link is the same server.
+    const link = path.join(dir, 'link');
+    fs.symlinkSync(root, link);
+    fs.writeFileSync(prep, `import fs from 'node:fs';\nimport { pathToFileURL } from 'node:url';\nif (pathToFileURL(process.argv[1]).href === import.meta.url) fs.mkdirSync(process.argv[3], { recursive: true });`);
+    expect(spawnSync('bash', ['-s', '--', link], { input: APPS_SH, encoding: 'utf8' }).status).toBe(0);
+    fs.mkdirSync(path.join(apps, 'sign'));
+    fs.writeFileSync(path.join(apps, 'sign/filex-app.json'), '{}');
+    // What the starter names is found there; an app's own setting wins.
+    expect(appDirs({ CHAIN_APPS_DIR: apps })).toMatchObject({ sign: path.join(apps, 'sign'), convert: '' });
+    expect(appDirs({ CHAIN_APPS_DIR: apps, CHAIN_SIGN_APP_DIR: '/mine' }).sign).toBe('/mine');
+    expect(appDirs({}).sign).toBe('');
+  });
 });

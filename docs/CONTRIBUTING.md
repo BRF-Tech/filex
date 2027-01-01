@@ -807,6 +807,11 @@ On a machine that has the repository, `bash scripts/chain/run.sh round` takes
 the same options, and `--commit REV` tests another commit than the one
 checked out.
 
+`install` also fetches the apps the browser steps install (e-Signature,
+Convert, the language packs) from their latest releases into `DIR/apps`, and
+the starter hands that folder on as `CHAIN_APPS_DIR`. To test another build of
+one, name its folder in the settings (`CHAIN_SIGN_APP_DIR`, ...): that wins.
+
 **The order of work.** Start the list. A red does not stop the other steps.
 Fix it, commit, send the commit and `--resume`: only the steps with no green
 in this cycle run, not the ones that passed on the commit before. When every

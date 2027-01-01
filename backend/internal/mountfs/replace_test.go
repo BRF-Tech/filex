@@ -264,6 +264,11 @@ func TestReplace_Costs(t *testing.T) {
 	if versions > 4 {
 		t.Errorf("%d questions about versions", versions)
 	}
+	// The upload, two renames and a delete, each with what has to be known for
+	// it. A rename asked whether its new name was a folder first (GitHub #216).
+	if len(asked) > 6 {
+		t.Errorf("a save cost %d requests", len(asked))
+	}
 }
 
 // An object store dates a renamed file anew, in whole seconds. It names the

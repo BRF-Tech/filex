@@ -36,14 +36,22 @@ var ErrKindConflict = errors.New("storage: path exists with a different kind")
 // Stat answered ErrNotFound for a bare prefix, so "is this a folder?" had no
 // answer on an object store. Stat now resolves a prefix to KindDirectory.
 func EnsureFileTarget(ctx context.Context, d Driver, p string) error {
+	_, err := FileTarget(ctx, d, p)
+	return err
+}
+
+// FileTarget is EnsureFileTarget for a caller that also has to know whether a
+// file stands at p already: both are one question to the storage. false as well
+// when the storage could not say.
+func FileTarget(ctx context.Context, d Driver, p string) (stands bool, err error) {
 	o, err := statForGuard(ctx, d, p)
 	if err != nil || o == nil {
-		return err
+		return false, err
 	}
 	if o.Kind == KindDirectory {
-		return fmt.Errorf("%w: %q already exists as a folder", ErrKindConflict, p)
+		return false, fmt.Errorf("%w: %q already exists as a folder", ErrKindConflict, p)
 	}
-	return nil
+	return true, nil
 }
 
 // EnsureDirTarget refuses to create a DIRECTORY at p when p already exists as

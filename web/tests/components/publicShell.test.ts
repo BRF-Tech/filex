@@ -149,7 +149,7 @@ describe('the public shell — one frame for every link', () => {
     );
     const file = open('share');
     await vi.waitFor(() => expect(file.find('[data-testid="public-share-download"]').exists()).toBe(true));
-    expect(file.find('[data-testid="public-share-download"]').attributes('href')).toBe('/s/tok123?download=1');
+    expect(file.find('[data-testid="public-share-download"]').attributes('href')).toBe('/s/tok123?download=1&lang=en');
 
     fetchMock.mockImplementation(
       router({
@@ -163,7 +163,7 @@ describe('the public shell — one frame for every link', () => {
     );
     const folder = open('share');
     await vi.waitFor(() => expect(folder.find('[data-testid="public-share-folder"]').exists()).toBe(true));
-    expect(folder.find('[data-testid="public-share-zip"]').attributes('href')).toBe('/s/tok123?zip=1');
+    expect(folder.find('[data-testid="public-share-zip"]').attributes('href')).toBe('/s/tok123?zip=1&lang=en');
     // ⚠ The server sends no listing for a folder share yet, so the shell
     // offers the walk rather than pretending it has one. When `entries`
     // start arriving the list is drawn instead — see the next case.
@@ -186,7 +186,7 @@ describe('the public shell — one frame for every link', () => {
     const w = open('share');
     await vi.waitFor(() => expect(w.find('.fe-ppage__shot').exists()).toBe(true));
     expect(w.find('.fe-ppage__shot').attributes('src')).toBe('/s/tok123?inline=1');
-    expect(w.find('[data-testid="public-share-download"]').attributes('href')).toBe('/s/tok123?download=1');
+    expect(w.find('[data-testid="public-share-download"]').attributes('href')).toBe('/s/tok123?download=1&lang=en');
   });
 
   it('draws a folder listing the moment the server sends one', async () => {
@@ -215,7 +215,7 @@ describe('the public shell — one frame for every link', () => {
     );
     const w = open('share');
     await vi.waitFor(() => expect(w.find('[data-testid="public-share-entries"]').exists()).toBe(true));
-    expect(w.find('[data-testid="public-entry-note.txt"]').attributes('href')).toBe('/s/tok123/f/note.txt?download=1');
+    expect(w.find('[data-testid="public-entry-note.txt"]').attributes('href')).toBe('/s/tok123/f/note.txt?download=1&lang=en');
 
     await w.find('[data-testid="public-entry-2026"]').trigger('click');
     await vi.waitFor(() => expect(w.find('[data-testid="public-entry-jan.pdf"]').exists()).toBe(true));

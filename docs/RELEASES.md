@@ -19,14 +19,59 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.76.2, 31 December 2026
-Update soon if people sign in with two-factor authentication: a code now works once. A recovery code signs you in when the authenticator is lost. An app an administrator adds or updates is in the menus of every open page within seconds, a page that was open while filex was updated offers a reload, and every notification opens the page it is about. Pages and answers go out compressed, the bell rings at once, and an administrator can make one click open a file for everybody. One column is added to the accounts at the first start; there is nothing to configure. Seven of the changes and the security fix are by @Kevsosmooth.
+::: tip Latest - v0.76.3, 1 January 2027
+A small patch. You can turn Recent off in your settings, and Home and the side menu leave it out in the browser and in the desktop app (GitHub #227). On SQLite, a folder opens with less waiting while a scan is adding files, thanks to @Kevsosmooth (GitHub #226). If you use encrypted folders: after a folder's key is replaced, an earlier version or a trash item from before the change is refused with the reason, where it used to come back as a file nobody could open. The dialog says so before you confirm, and the docs say how to open a backup from before. Thanks to @monster1991 for the report (GitHub #213). There is no migration and nothing to configure.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.76.2
-docker pull ghcr.io/brf-tech/filex:full-v0.76.2
+docker pull ghcr.io/brf-tech/filex:slim-v0.76.3
+docker pull ghcr.io/brf-tech/filex:full-v0.76.3
 ```
+
+## v0.76.3
+
+<span class="filex-release-date">1 January 2027</span>
+
+A small patch. You can turn Recent off in your settings, and Home and the side menu leave it out in the browser and in the desktop app (GitHub #227). On SQLite, a folder opens with less waiting while a scan is adding files, thanks to @Kevsosmooth (GitHub #226). If you use encrypted folders: after a folder's key is replaced, an earlier version or a trash item from before the change is refused with the reason, where it used to come back as a file nobody could open. The dialog says so before you confirm, and the docs say how to open a backup from before. Thanks to @monster1991 for the report (GitHub #213). There is no migration and nothing to configure.
+
+## What changed
+
+### Added
+
+- **You can turn Recent off.** *User settings → Preferences → Show recent files*: off, Home and the
+  side menu leave out the files you opened last. The setting is on your account, so it is
+  the same in the browser, in the desktop app and in an embed that uses the account's settings
+  ([#227](https://github.com/BRF-Tech/filex/issues/227)).
+
+### Changed
+
+- **Opening a folder waits less while a scan is adding files, on SQLite.** A scan wrote
+  up to 500 files in one go, and nobody else could read the database until it was done. It now
+  writes for about 50 ms at a time and leaves a moment in between for everybody else
+  ([#226](https://github.com/BRF-Tech/filex/issues/226)).
+  By @Kevsosmooth in [PR #228](https://github.com/BRF-Tech/filex/pull/228).
+- **Changing the key of an encrypted folder says what happens to older copies.** The dialog now
+  tells you, before you confirm, that earlier versions, the trash and old backups stay under the
+  old key, and to keep the old password or recovery key for as long as you keep those backups.
+  How to bring such a backup back is in the
+  [docs](./E2E-ENCRYPTION.md#bringing-back-a-backup-from-before-a-re-key).
+
+### Fixed
+
+- **Restoring from before a new folder key no longer leaves a file nobody can open.** In an
+  end-to-end encrypted folder whose key was replaced, an earlier version or an entry of the trash
+  was put back as if nothing was wrong, and no password opened it. It is now refused with the
+  reason, and the file stays as it is. After a new password alone everything still comes
+  back ([#213](https://github.com/BRF-Tech/filex/issues/213)).
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0763---2027-01-01)
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.76.3) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.76.3`
 
 ## v0.76.2
 
@@ -154,7 +199,7 @@ rewrites nothing; there is nothing to set.
 - **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
 - **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
 
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.76.2) · `ghcr.io/brf-tech/filex:slim-v0.76.2`
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.76.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.76.2`
 
 ## v0.76.1
 
@@ -1967,63 +2012,13 @@ A minor for apps that wrap the explorer, the filex phone app first. An explorer 
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.70.0) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.70.0`
 
-## v0.69.2
-
-<span class="filex-release-date">16 December 2026</span>
-
-A patch for the viewer and for phones. Under a sign-in that sends its key in a header - the filex phone app, or an explorer embedded behind a token - the viewer now fetches pictures, PDFs, sound and films up to 200 MB itself and shows them, where it showed a broken picture before; a host whose own requests are signed anyway says so with `mediaRequestsSigned` and keeps the plain address. On a touch screen every grid and gallery card shows its checkbox, every checkbox is square even under a host page's own button rule, and the grid and Home's drives fill a phone's width, two to a row. Nothing else changes, and there is no migration.
-
-## What changed
-
-### Fixed
-
-- **The viewer shows pictures, PDFs and sound under a key-in-a-header
-  sign-in** (task #494). Its `<img>`, `<audio>`, video player and PDF
-  `<object>` loaded the preview address, and an element's request carries no
-  header: with `auth.kind: 'bearer'` or `'basic'` (the filex phone app, an
-  embed behind a token proxy) a photo opened to a broken picture and its
-  name, while text files, which the viewer fetches, opened. Under such a
-  sign-in the viewer now fetches a picture, a PDF and a sound or film up to
-  200 MB itself and shows it from memory; a bigger film is left to the
-  player's "could not load", with the Download and the apps that open it. A
-  host whose element requests are signed anyway says so with
-  `config.mediaRequestsSigned`: the desktop app adds the key itself and the
-  web app holds a session cookie beside its bearer, so their films still
-  stream. With a cookie-only session nothing changes.
-- **On a phone every grid and gallery card shows its checkbox, and every
-  checkbox is square** (task #494). The card's box appeared only after a long
-  press had selected something, so on a screen that cannot hover it was a
-  box nobody saw, and a tap aimed at a photo's corner opened the photo
-  instead of ticking it. It now stays on screen, as a list row's does; with a
-  mouse it still shows on hover and once something is selected. A host
-  page's own `button { min-height }` rule (the filex phone app's 44px touch
-  target) also reached the box and drew it as a tall bar in every list row;
-  the box now states its size, 20px square in the list, the grid and the
-  gallery, and a finger's target is the area around it.
-- **The grid and Home's drives fill a phone's width** (task #494). Their
-  fixed 186px cards left room for one card on a screen under ~410px, and the
-  other half of the screen stayed empty. In a narrow explorer (under 560px)
-  the cards now share the width: two to a row on a phone.
-- **On a phone the navigation toggle is flat, like the "⋯" beside it** (task
-  #494). The narrow header draws its icon buttons without a frame, but the
-  toggle sits in the header's corner, where that rule did not reach it, and it
-  was the one framed box in the row.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0692---2026-12-16)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.69.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.69.2`
-
 ## Earlier releases
 
-The 174 releases before v0.69.2, in brief. Full notes are on GitHub.
+The 175 releases before v0.70.0, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.69.2](https://github.com/BRF-Tech/filex/releases/tag/v0.69.2) | 16 December 2026 | A patch for the viewer and for phones. Under a sign-in that sends its key in a header - the filex phone app, or an explorer embedded behind a token - the viewer now fetches pictures, PDFs, sound and films up to 200 MB itself and… |
 | [v0.69.1](https://github.com/BRF-Tech/filex/releases/tag/v0.69.1) | 16 December 2026 | A patch for very large folders, by @KarmaRich (pull request #186). Opened straight from its address, a folder of more than 300 files no longer mounts every row of the list for a moment before the list draws only the rows in view,… |
 | [v0.69.0](https://github.com/BRF-Tech/filex/releases/tag/v0.69.0) | 16 December 2026 | Saved searches follow your account, scanned PDFs become searchable, and a copy or move between storages can be paused, resumed and retried. |
 | [v0.68.2](https://github.com/BRF-Tech/filex/releases/tag/v0.68.2) | 12 December 2026 | A patch for synced folders, the browser's Back button and SFTP storages, with three requests from @factoryhub (issue #163). |
@@ -2201,4 +2196,4 @@ The 174 releases before v0.69.2, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-31 from 194 published releases.</small>
+<small>Last refreshed 2027-01-01 from 195 published releases.</small>

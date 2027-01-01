@@ -153,6 +153,27 @@ export function environment(args) {
   return { env: mergeEnv(file ? fs.readFileSync(file, 'utf8') : '', process.env), file };
 }
 
+/**
+ * Where each app's build is: the folder its own setting names, else
+ * CHAIN_APPS_DIR/<name>, as `browser-prep.mjs apps` fills it. '' when neither
+ * has it.
+ */
+export function appDirs(env) {
+  const at = (name, key) => {
+    if (env[key]) return env[key];
+    const dir = env.CHAIN_APPS_DIR ? path.join(env.CHAIN_APPS_DIR, name) : '';
+    return dir && fs.existsSync(path.join(dir, 'filex-app.json')) ? dir : '';
+  };
+  return {
+    sign: at('sign', 'CHAIN_SIGN_APP_DIR'),
+    convert: at('convert', 'CHAIN_CONVERT_APP_DIR'),
+    'lang-es': at('lang-es', 'CHAIN_LANG_ES_DIR'),
+    'lang-de': at('lang-de', 'CHAIN_LANG_DE_DIR'),
+    'lang-fr': at('lang-fr', 'CHAIN_LANG_FR_DIR'),
+    'lang-ar': at('lang-ar', 'CHAIN_LANG_AR_DIR'),
+  };
+}
+
 export function settings(env, args) {
   const num = (key, def) => {
     const v = env[key];
@@ -242,14 +263,7 @@ export function settings(env, args) {
       home: dir('CHAIN_HOME', 'home'),
       goroot: dir('CHAIN_GOROOT', `go-${goImage.replace(/[^a-z0-9.]+/gi, '-')}`),
     },
-    apps: {
-      sign: env.CHAIN_SIGN_APP_DIR || '',
-      convert: env.CHAIN_CONVERT_APP_DIR || '',
-      'lang-es': env.CHAIN_LANG_ES_DIR || '',
-      'lang-de': env.CHAIN_LANG_DE_DIR || '',
-      'lang-fr': env.CHAIN_LANG_FR_DIR || '',
-      'lang-ar': env.CHAIN_LANG_AR_DIR || '',
-    },
+    apps: appDirs(env),
     requireApps: env.CHAIN_REQUIRE_APPS !== '0',
     dsSubnet: env.CHAIN_DS_SUBNET || '172.30.81.0/24',
     e2ePort: num('CHAIN_E2E_PORT', 5212),

@@ -516,10 +516,11 @@ export function shareDownloadUrl(base: string | undefined, token: string, opts: 
   const origin = (base ?? '').replace(/\/+$/, '');
   const t = encodeURIComponent(token);
   const drag = opts.drag ? '&drag=1' : '';
-  if (opts.path) return `${origin}/s/${t}/f/${opts.path.split('/').map(encodeURIComponent).join('/')}?download=1${drag}`;
+  const lang = opts.lang ? `&lang=${encodeURIComponent(opts.lang)}` : '';
+  if (opts.path) return `${origin}/s/${t}/f/${opts.path.split('/').map(encodeURIComponent).join('/')}?download=1${drag}${lang}`;
   if (opts.inline) return `${origin}/s/${t}?inline=1`;
   const zip = opts.zip === 'wait' ? 'zip=wait' : opts.zip ? 'zip=1' : '';
-  return `${origin}/s/${t}?${zip || 'download=1'}${drag}`;
+  return `${origin}/s/${t}?${zip || 'download=1'}${drag}${lang}`;
 }
 
 /**
@@ -534,13 +535,17 @@ export function shareDownloadUrl(base: string | undefined, token: string, opts: 
  *   cookie is gone (handlers/share.go HandleDownload);
  * - `inline`: the one shared file, to SHOW it on the page. ⚠ Not the download
  *   address: a link can tell its creator of its first download, and looking at
- *   the picture is not one.
+ *   the picture is not one;
+ * - `lang`: the language the visitor reads the page in. A navigation carries
+ *   the browser's own language only, and a download that is refused, or an
+ *   archive that is still being made, answers with a page.
  */
 export interface ShareDownloadOpts {
   zip?: boolean | 'wait';
   path?: string;
   drag?: boolean;
   inline?: boolean;
+  lang?: string;
 }
 
 /**
@@ -572,7 +577,7 @@ export function usePublicShare(token: string, opts: PublicLinkOptions) {
   });
   return {
     ...link,
-    downloadUrl: (o: { zip?: boolean; path?: string; inline?: boolean } = {}) => shareDownloadUrl(opts.base, token, o),
+    downloadUrl: (o: { zip?: boolean; path?: string; inline?: boolean } = {}) => shareDownloadUrl(opts.base, token, { ...o, lang: opts.locale() }),
     /** #240 - the address a file or the folder's archive is dragged out with. */
     dragUrl: (o: { zip?: boolean; path?: string } = {}) => shareDragUrl(opts.base, token, o),
     noJsUrl: () => shareNoJsUrl(opts.base, token),

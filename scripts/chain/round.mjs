@@ -58,7 +58,8 @@ run.sh: 3 the lock was not free.
 
 install sends a commit to a server (over ssh, with git push), checks that it
 has what a round needs, and writes DIR/round, which starts one there.
---packages lets it install Docker and git with apt first.`;
+--packages lets it install Docker and git with apt first. The apps the browser
+steps install are fetched into DIR/apps, from their latest releases.`;
 
 export function parseRoundArgs(argv) {
   const a = { profile: 'full', mode: 'all' };
@@ -381,11 +382,28 @@ root=$1; sha=$2
 git -C "$root/filex" checkout -q --force --detach "$sha"
 cat > "$root/round" <<END
 #!/bin/bash
-export PATH="$root/bin:\\$PATH" CHAIN_ROOT="\\\${CHAIN_ROOT:-$root/chain}"
+export PATH="$root/bin:\\$PATH" CHAIN_ROOT="\\\${CHAIN_ROOT:-$root/chain}" CHAIN_APPS_DIR="\\\${CHAIN_APPS_DIR:-$root/apps}"
 exec bash "$root/filex/scripts/chain/run.sh" round "\\$@"
 END
 chmod 755 "$root/round"
 git -C "$root/filex" log -1 --format='%h %s'
+`;
+
+/**
+ * The apps the browser specs install, from their latest releases, where the
+ * starter's CHAIN_APPS_DIR looks. Without them every browser step is red
+ * within seconds. They land in apps.new first: a download that fails leaves
+ * the last set in place. (Without the CI's variables the paths are printed.)
+ * ⚠ The real path: node runs browser-prep.mjs by it, and the script, asked for
+ * through a link, would take itself for an import and do nothing.
+ */
+export const APPS_SH = `set -eu
+root=$(cd -P "$1" && pwd -P)
+PATH="$root/bin:$PATH"
+rm -rf "$root/apps.new"
+env -u GITHUB_ENV -u BASH_ENV node "$root/filex/scripts/ci/browser-prep.mjs" apps "$root/apps.new" > /dev/null
+rm -rf "$root/apps"
+mv "$root/apps.new" "$root/apps"
 `;
 
 function install(argv) {
@@ -399,6 +417,7 @@ function install(argv) {
   // A ref of its own, one a commit: never the branch the server has checked out.
   git(['-C', REPO, 'push', '--quiet', '--no-verify', `${a.ssh}:${a.root}/filex`, `${sha}:refs/round/${sha}`], { stdio: ['ignore', 'pipe', 'pipe'] });
   remote(FINISH_SH, a.root, sha);
+  remote(APPS_SH, a.root);
   console.log(`\ninstalled in ${a.ssh}:${a.root}. Start a round there, for example:\n  ssh ${a.ssh} 'nohup ${a.root}/round > ${a.root}/round.log 2>&1 < /dev/null &'\nand read it with ${a.root}/round --summary`);
   return 0;
 }

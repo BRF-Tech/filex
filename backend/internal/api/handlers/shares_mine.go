@@ -91,29 +91,10 @@ func (h *SharesMine) List(w http.ResponseWriter, r *http.Request) {
 	activeOnly := q.Get("active") == "true"
 
 	me := user.ID
-	rows, total, err := h.Store.ListAllShares(r.Context(), &me, activeOnly, limit, offset)
+	rows, total, err := h.mine(r, me, activeOnly, limit, offset)
 	if err != nil {
 		writeInternal(w, r, "List", err)
 		return
-	}
-	// Multi-tenant: the same storage-name filter the admin listing applies.
-	// A person's own link on a storage their tenant can no longer reach is
-	// not theirs to manage from here.
-	if kept, narrowed := sharesInTenant(r, h.Store, rows); narrowed {
-		rows, total = kept, int64(len(kept))
-	}
-	// Root confinement: a `root:`-scoped token may only see the links inside
-	// its folder. The row carries the TOKEN, so a link outside the root is a
-	// working public link to a file the caller cannot otherwise reach — the
-	// same reasoning as handlers.Share.HandleList, where it is already a fix.
-	if root, confined := confine.RootFrom(r.Context()); confined {
-		kept := rows[:0]
-		for _, row := range rows {
-			if row != nil && root.Within(row.StorageName, row.NodePath) {
-				kept = append(kept, row)
-			}
-		}
-		rows, total = kept, int64(len(kept))
 	}
 	if rows == nil {
 		rows = []*db.ShareWithMeta{}
@@ -149,6 +130,48 @@ func (h *SharesMine) List(w http.ResponseWriter, r *http.Request) {
 		"page":      (offset / pageSize) + 1,
 		"page_size": pageSize,
 	})
+}
+
+// sharesRead is how many links a narrowed listing reads at a time.
+const sharesRead = 500
+
+// mine is one page of the caller's links, and how many there are in all.
+//
+// A tenant or a `root:`-scoped token sees some of them only. Those are left
+// out BEFORE the page is cut: cut first, a page could come back empty, and the
+// total say so, with links still to come (task #679). So a narrowed caller's
+// links are all read; they are one person's.
+func (h *SharesMine) mine(r *http.Request, me int64, activeOnly bool, limit, offset int) ([]*db.ShareWithMeta, int64, error) {
+	root, confined := confine.RootFrom(r.Context())
+	_, inTenant := sharesInTenant(r, h.Store, nil)
+	if !confined && !inTenant {
+		return h.Store.ListAllShares(r.Context(), &me, activeOnly, limit, offset)
+	}
+	var seen []*db.ShareWithMeta
+	for at := 0; ; at += sharesRead {
+		rows, _, err := h.Store.ListAllShares(r.Context(), &me, activeOnly, sharesRead, at)
+		if err != nil {
+			return nil, 0, err
+		}
+		last := len(rows) < sharesRead
+		// The storages of the tenant, as the admin listing has it: a person's
+		// own link on a storage their tenant can no longer reach is not theirs
+		// to manage from here.
+		rows, _ = sharesInTenant(r, h.Store, rows)
+		for _, row := range rows {
+			// The row carries the TOKEN, so a link outside the root is a
+			// working public link to a file the caller cannot otherwise reach -
+			// the same reasoning as handlers.Share.HandleList.
+			if row != nil && (!confined || root.Within(row.StorageName, row.NodePath)) {
+				seen = append(seen, row)
+			}
+		}
+		if last {
+			break
+		}
+	}
+	from := min(offset, len(seen))
+	return seen[from:min(from+limit, len(seen))], int64(len(seen)), nil
 }
 
 // Pin hands back ONE link's PIN, in plain, to the person who created it or to

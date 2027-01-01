@@ -85,6 +85,8 @@ describe('the addresses', () => {
     // The click's own addresses are what they were.
     expect(shareDownloadUrl('', 'tok')).toBe('/s/tok?download=1');
     expect(shareDownloadUrl('', 'tok', { zip: true })).toBe('/s/tok?zip=1');
+    // A refusal answers with a page: in the language the visitor chose.
+    expect(shareDownloadUrl('', 'tok', { path: 'x.txt', lang: 'tr' })).toBe('/s/tok/f/x.txt?download=1&lang=tr');
     expect(shareDownloadUrl('', 'tok', { path: 'x.txt' })).toBe('/s/tok/f/x.txt?download=1');
   });
 
@@ -131,7 +133,7 @@ describe('the share page', () => {
 
     for (const u of [file.url, zip.url]) expect(u).not.toMatch(/pin/i);
     // The links a click follows are unchanged.
-    expect(w.get('[data-testid="public-share-zip"]').attributes('href')).toBe('/s/tok123?zip=1');
+    expect(w.get('[data-testid="public-share-zip"]').attributes('href')).toBe('/s/tok123?zip=1&lang=en');
     w.unmount();
   });
 

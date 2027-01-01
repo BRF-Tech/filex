@@ -83,6 +83,17 @@ func (d *Driver) run(ctx context.Context, repeatable bool, op func(*goftp.Server
 }
 
 func (d *Driver) runLocked(ctx context.Context, repeatable bool, op func(*goftp.ServerConn) error) error {
+	back := d.lent.nextReturn()
+	err := d.attempt(ctx, repeatable, op)
+	if !turnedAway(err) || !d.lent.waitReturn(ctx, back) {
+		return err
+	}
+	// The server takes no further connection while a download has one: there
+	// is room now.
+	return d.attempt(ctx, repeatable, op)
+}
+
+func (d *Driver) attempt(ctx context.Context, repeatable bool, op func(*goftp.ServerConn) error) error {
 	clock, err := d.policy.Do(ctx, d.retryable(repeatable), func(ctx context.Context) error {
 		c, err := d.connectLocked(ctx)
 		if err != nil {
@@ -130,7 +141,7 @@ func (d *Driver) connectLocked(ctx context.Context) (*goftp.ServerConn, error) {
 	if err != nil {
 		return nil, &connectError{err: closedIfEOF(err)}
 	}
-	d.conn, d.ctrl = c, ctrl
+	d.conn, d.ctrl, d.closed = c, ctrl, false
 	return c, nil
 }
 

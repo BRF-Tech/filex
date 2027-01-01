@@ -72,7 +72,7 @@
  * dialog prints that it does instead of presenting the number as free.
  */
 import { savedSearchFailureKey, useSavedSearches } from '../composables/useSavedSearches';
-import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue';
 import type { LocaleCode } from '../types/ExplorerConfig';
 import { useLocale } from '../composables/useLocale';
 import Modal from '../modals/Modal.vue';
@@ -616,11 +616,15 @@ const countLabel = computed(() => {
 
 const naming = ref(false);
 const savedName = ref('');
+const nameField = ref<HTMLInputElement | null>(null);
 watch(() => props.open, () => { naming.value = false; savedName.value = ''; });
 async function saveFolder() {
   if (!naming.value) {
     savedName.value = wireQuery.value.slice(0, 255);
     naming.value = true;
+    await nextTick();
+    nameField.value?.focus();
+    nameField.value?.select();
     return;
   }
   if (savedName.value.trim() && await folders?.save(savedName.value.trim(), wireQuery.value, scope.value, request.value.filters)) {
@@ -964,7 +968,7 @@ function submit() {
         {{ t('advsearch.reset') }}
       </button>
       <template v-if="folders?.home.value === 'account' && folders.ready.value && folders.maySave()">
-        <input v-if="naming" v-model="savedName" type="text" maxlength="255" data-testid="saved-name"
+        <input v-if="naming" ref="nameField" v-model="savedName" type="text" maxlength="255" data-testid="saved-name"
                :aria-label="t('palette.saved.name')" :placeholder="t('palette.saved.name')" @keydown.enter.prevent="saveFolder" />
         <button type="button" class="fe-btn" data-testid="advsearch-save"
                 :disabled="nothingToAsk || folders.busy.value || (naming && !savedName.trim())" @click="saveFolder">

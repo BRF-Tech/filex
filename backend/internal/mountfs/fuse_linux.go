@@ -381,6 +381,19 @@ func (n *node) Setattr(ctx context.Context, fh fs.FileHandle, in *fuse.SetAttrIn
 	return n.Getattr(ctx, fh, out)
 }
 
+// Fsync answers fsync(2) on a file and on a folder. What was done in a folder
+// is on the server by the time it is answered.
+//
+// ⚠ Without it the kernel is told "not supported", which vi takes for a save
+// that failed (task #532).
+func (n *node) Fsync(ctx context.Context, fh fs.FileHandle, _ uint32) syscall.Errno {
+	h, ok := fh.(*handle)
+	if !ok {
+		return 0
+	}
+	return errnoOf(h.file.Sync(anyway(ctx)))
+}
+
 // truncate sets the size through the open file, or - truncate(2), which names
 // a path - through one opened for it.
 func (n *node) truncate(ctx context.Context, fh fs.FileHandle, size int64) error {

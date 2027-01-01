@@ -481,18 +481,20 @@ func (h *Manager) vfRename(w http.ResponseWriter, r *http.Request) {
 			return mv.Move(ctx, srcRel, dstRel)
 		},
 		func() {
-			h.finishRename(ctx, current.ID, srcRel, dstRel, writehook.OriginManager)
+			rows := ctx
 			// The caller named a version, and that one was renamed: the
 			// answer says so by naming it as it is now, while nobody else
 			// can have moved it. An object store dates it anew.
 			if body.Expect != "" {
 				if obj, err := drv.Stat(ctx, dstRel); err == nil {
+					rows = protocolsync.WithRenamed(ctx, dstRel, obj)
 					w.Header().Set(uiVersionHeader, expectOf(obj.Size, obj.Mtime))
 					if tag := storage.ContentTag(drv, obj); tag != "" {
 						w.Header().Set(contentHeader, tag)
 					}
 				}
 			}
+			h.finishRename(rows, current.ID, srcRel, dstRel, writehook.OriginManager)
 		},
 	); err != nil {
 		if errors.Is(err, errChangedMeanwhile) {
@@ -1066,7 +1068,8 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		// A file named exactly like an existing subfolder would leave `X` and
 		// `X/…` side by side on an object store (storage.ErrKindConflict).
-		if err := storage.EnsureFileTarget(r.Context(), drv, fullRel); err != nil {
+		stands, err := storage.FileTarget(r.Context(), drv, fullRel)
+		if err != nil {
 			_ = src.Close()
 			writeDriverErr(w, r, "", err)
 			return
@@ -1074,7 +1077,7 @@ func (h *Manager) vfUpload(w http.ResponseWriter, r *http.Request) {
 		// Adding a file is files.create; replacing one that is already there
 		// is a change to it, files.modify.
 		upNeed := perm.FilesCreate
-		if _, statErr := drv.Stat(r.Context(), fullRel); statErr == nil {
+		if stands {
 			upNeed = perm.FilesModify
 		}
 		if !h.require(w, r, current, fullRel, upNeed, "insufficient permission") {

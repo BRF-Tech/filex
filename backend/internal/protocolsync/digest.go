@@ -100,6 +100,20 @@ func (s *Syncer) SetMtime(ctx context.Context, st *model.Storage, drv storage.Dr
 	return nil
 }
 
+type renamedKey struct{}
+
+type renamedAs struct {
+	path string
+	obj  storage.Object
+}
+
+// WithRenamed tells MoveRows what the storage answered about rel after the
+// rename, so that a caller who asked already does not have it asked again: on
+// an object store each question is a request.
+func WithRenamed(ctx context.Context, rel string, obj storage.Object) context.Context {
+	return context.WithValue(ctx, renamedKey{}, renamedAs{path: NormalizePath(rel), obj: obj})
+}
+
 // renamedEtag records the etag the storage gives a file under its new name.
 // An object store renames by copying, and the copy of an object that was
 // uploaded in parts has another etag: the next scan would take the file for
@@ -112,7 +126,11 @@ func (s *Syncer) renamedEtag(ctx context.Context, st *model.Storage, n *model.No
 	if err != nil || drv == nil {
 		return
 	}
-	o, err := drv.Stat(ctx, n.Path[1:])
+	known, asked := ctx.Value(renamedKey{}).(renamedAs)
+	o := known.obj
+	if !asked || known.path != NormalizePath(n.Path) {
+		o, err = drv.Stat(ctx, n.Path[1:])
+	}
 	if err != nil || o.Size != n.Size || o.Etag == "" || o.Etag == n.Etag {
 		return
 	}

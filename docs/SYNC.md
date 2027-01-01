@@ -231,7 +231,7 @@ elsewhere) and a pair another process holds is left alone:
 
 - `filex sync run` says `pair-1: lock: busy - another filex on this computer is
   syncing this pair (process 1234, …)`, syncs the other pairs, and exits with
-  **status 4**.
+  **status 4** (**1** when a pair it did sync had a failure).
 - `filex sync run --watch` holds its pairs' locks for as long as it syncs them.
   A busy pair gets no pass and no watches; the watcher keeps asking (every few
   seconds - no server traffic) and takes the pair over, with a full pass, as

@@ -1974,6 +1974,7 @@ func BuildRouter(d *Deps) http.Handler {
 		// Accept EITHER a cookie/JWT session (native panel) OR a root-confined
 		// API token (host apps proxying the embedded explorer). Token absent →
 		// falls through to the session chain, so existing auth is unchanged.
+		r.Use(handlers.RefusedDocumentPage(d.Templates))
 		r.Use(auth.MiddlewareWithToken(d.Store, true))
 		// ⚠⚠ A token does what its verbs name, here as on /api/ai
 		// (auth/token_verbs.go). Every route in this group needs `read`; the
