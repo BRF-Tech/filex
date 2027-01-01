@@ -27,6 +27,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"unicode/utf8"
 
 	"github.com/brf-tech/filex/backend/internal/apierr"
 	"github.com/brf-tech/filex/backend/internal/officesave"
@@ -214,9 +215,42 @@ func (h *AppPlugins) csvDialectOf(r *http.Request, target string) (string, bool)
 	if _, err := head.ReadFrom(io.LimitReader(rc, officesave.CSVSniffBytes)); err != nil {
 		return "", false
 	}
-	b, err := json.Marshal(officesave.SniffCSV(head.Bytes()).Text())
-	if err != nil {
-		return "", false
+	return csvDialectJSON(head.Bytes())
+}
+
+func csvDialectJSON(head []byte) (string, bool) {
+	b, err := json.Marshal(officesave.SniffCSV(head).Text())
+	return string(b), err == nil
+}
+
+// sayDialect names how a .csv or .tsv is written on its preview's answer
+// (officesave.TextDialectHeader): the table preview decodes the file in that
+// encoding. The start of rc is read for it, and the stream handed back still
+// begins there, so the storage is not opened twice.
+func sayDialect(h http.Header, rel string, rc io.ReadCloser) io.ReadCloser {
+	if !isCSV(rel) && officesave.DocExt(rel) != "tsv" {
+		return rc
 	}
-	return string(b), true
+	head, err := io.ReadAll(io.LimitReader(rc, officesave.CSVSniffBytes))
+	if v, ok := csvDialectJSON(head); ok && err == nil && !damagedUTF8(head) {
+		h.Set(officesave.TextDialectHeader, v)
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), rc), rc}
+}
+
+// damagedUTF8: b reads as UTF-8 but for a few broken bytes. Read in a code
+// page, every letter of such a file would come out wrong and not only those.
+func damagedUTF8(b []byte) bool {
+	good, bad := 0, 0
+	for _, r := range string(b) {
+		if r == utf8.RuneError {
+			bad++
+		} else if r >= utf8.RuneSelf {
+			good++
+		}
+	}
+	return bad > 0 && good > bad
 }

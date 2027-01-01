@@ -865,6 +865,9 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 				writeStagingGone(w, r, err)
 				return
 			}
+			if !asAttachment {
+				rc = sayDialect(w.Header(), rel, rc)
+			}
 			seek.Adopt(rc)
 		}
 		version()
@@ -881,6 +884,9 @@ func (h *Manager) streamBody(w http.ResponseWriter, r *http.Request, s *model.St
 		return
 	}
 	defer rc.Close()
+	if !asAttachment {
+		rc = sayDialect(w.Header(), rel, rc)
+	}
 	version()
 	w.Header().Set("Accept-Ranges", "none")
 	if stat.Size > 0 {
