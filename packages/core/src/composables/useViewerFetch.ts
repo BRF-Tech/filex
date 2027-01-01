@@ -13,6 +13,7 @@
  * directly (instead of letting the browser do it via `<img src>` etc).
  */
 import { requestFailure } from '../lib/errorWords';
+import { TEXT_DIALECT_HEADER, decodeIn, textDialectOf } from '../lib/textDialect';
 
 export interface ViewerFetchOptions {
   url: string;
@@ -58,4 +59,14 @@ export async function fetchViewerText(
 ): Promise<string> {
   const res = await fetchOk(opts);
   return res.text();
+}
+
+/** A CSV's text in the encoding the server read from its bytes; UTF-8 when it
+ *  named none (an older server, a copy decrypted here). */
+export async function fetchViewerCsv(
+  opts: ViewerFetchOptions,
+): Promise<string> {
+  const res = await fetchOk(opts);
+  const dialect = textDialectOf(res.headers.get(TEXT_DIALECT_HEADER));
+  return decodeIn(await res.arrayBuffer(), dialect?.encoding ?? 'utf-8');
 }

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The table preview of a CSV reads the file in its own encoding.** A `.csv` that Excel saved in
+  the code page of Windows, or a `.tsv` in UTF-16, showed `�` in place of its letters
+  (`M�ller`). The preview now uses the encoding filex already reads for an app that opens the file.
+
 ## [0.76.3] - 2027-01-01
 
 ### Added

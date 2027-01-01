@@ -17,7 +17,7 @@ import { sayFailure } from '../lib/errorWords';
 import { computed, onMounted, ref, watch } from 'vue';
 import { actionIconSvg } from '../lib/actionIcons'; /* ikon:emoji */
 import { fileIconTile } from '../lib/fileIcons'; /* ikon:emoji */
-import { fetchViewerText } from '../composables/useViewerFetch';
+import { fetchViewerCsv } from '../composables/useViewerFetch';
 import DataTable, { type DataColumn } from '../components/DataTable.vue';
 
 const props = defineProps<{
@@ -82,7 +82,7 @@ async function load(): Promise<void> {
 
   let text: string;
   try {
-    text = await fetchViewerText({
+    text = await fetchViewerCsv({
       url: props.url,
       headers: (await props.authHeaders?.()) ?? {},
       credentials: props.authCredentials,

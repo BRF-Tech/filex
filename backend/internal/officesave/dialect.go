@@ -30,6 +30,7 @@ import (
 
 // TextDialectHeader is the response header an app's read of a .csv carries
 // its dialect in (TextDialect, JSON): GET /api/files/plugins/ui/{plugin}/{view}/read.
+// The preview of a .csv or .tsv (the table viewer's read) carries it too.
 const TextDialectHeader = "X-Filex-Text-Dialect"
 
 // TextDialect is how a CSV is written, as an app's interface is told it
