@@ -2158,6 +2158,10 @@ func BuildRouter(d *Deps) http.Handler {
 			r.Delete("/{ext}", owH.Forget)
 		})
 
+		// "Show recent files" on Home and in the side menu: one answer per account
+		// (handlers/recentpref.go).
+		r.Put("/api/me/recent", handlers.NewRecentPref(d.Store).Put)
+
 		// ────── the caller's OWN public links ──────
 		//
 		// "Paylaştıklarım" / "My shares". /api/admin/shares stays what it is

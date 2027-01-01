@@ -1308,6 +1308,8 @@ export const tr: Record<string, string> = {
   'e2e.password.rekey_rk_new': 'Yeni bir kurtarma anahtarı alırsınız, bir kez gösterilir; eskisi artık çalışmaz.',
   'e2e.password.rekey_rk_kept': 'Kullandığınız kurtarma anahtarı çalışmaya devam eder.',
   'e2e.password.rekey_escrow': 'İşletmecinin emanet anahtarı çalışmaya devam eder: yuvası yeni klasör anahtarına mühürlenir.',
+  'e2e.password.rekey_old_copies':
+    "Bu dosyaların eski sürümleri, bu klasörden çöpe atılmış dosyalar ve eski yedekler eski anahtarla kalır. Bundan sonra bu klasöre geri getirilemezler, “Geçmişe dön” de onları atlar. Önceki bir yedeği sakladığınız sürece eski parolayı ya da kurtarma anahtarını da saklayın.",
   'e2e.password.rekey_ack': 'Anlıyorum: bu, klasördeki her dosyanın anahtarını yeniden sarar.',
   'e2e.password.submit': 'Parolayı değiştir',
   'e2e.password.busy': 'Değiştiriliyor…',
@@ -2949,6 +2951,9 @@ export const tr: Record<string, string> = {
   'userSettings.prefs.springLoad_long': "Yavaş",
   'userSettings.prefs.springLoadHint': "Sürüklediğiniz dosyayı ya da klasörü bir klasörün üzerinde tutun, klasör açılsın; böylece onu tek hamlede ağacın derinlerine bırakabilirsiniz. Bilgisayarınızdan sürüklenen dosyalar da ana bölmede klasörleri açar.",
   'userSettings.prefs.remoteImagesHint': "Bir dosyanın önizlemesinde başka sunuculardaki görseller sormadan yüklenir. Kapalıyken her biri bir tıklama bekler, çünkü yüklemek o sunucuya dosyanın açıldığını bildirir. Küçük resimler bunları hiçbir zaman yüklemez.",
+  'userSettings.prefs.showRecent': "Son kullanılanları göster",
+  'userSettings.prefs.showRecentHint': "En son açtığınız dosyalar, Ana sayfada ve yan menüde. Kapalıyken ikisinde de görünmez. Ayar tarayıcıda ve masaüstü uygulamasında aynıdır.",
+  'userSettings.prefs.showRecentFailed': "Ayar kaydedilemedi. Yeniden deneyin.",
   'userSettings.prefs.desktopApp': "Masaüstü uygulaması",
   'userSettings.prefs.desktopAppHint': "Uygulamanın köşesindeki hatırlatmayı kapattığınızda bir daha çıkmaz - indirmeler burada kalır.",
   'userSettings.prefs.folderView': "Varsayılan klasör görünümü",

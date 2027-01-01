@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path"
 	"sort"
@@ -22,8 +23,11 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/e2e/keychange"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
+	"github.com/brf-tech/filex/backend/internal/plaindoor"
 	"github.com/brf-tech/filex/backend/internal/quota"
 	"github.com/brf-tech/filex/backend/internal/storage"
 	"github.com/brf-tech/filex/backend/internal/syspath"
@@ -317,6 +321,9 @@ func (s *Service) Restore(ctx context.Context, nodeID int64) error {
 	if s.occupied(ctx, drv, n, origPath) {
 		return &ConflictError{Path: origPath}
 	}
+	if err := s.stillOpens(ctx, drv, n, key, origPath); err != nil {
+		return err
+	}
 	// ⚠⚠ The bytes first, and the row only after them: a row brought back over
 	// bytes that stayed in the trash is a file nobody can open, and nobody can
 	// find the bytes. The one error the row still comes back on is "nothing is
@@ -351,6 +358,50 @@ func (s *Service) Restore(ctx context.Context, nodeID int64) error {
 	s.grantsBack(ctx, n, origPath)
 	s.appStateBack(ctx, n, origPath)
 	return nil
+}
+
+// stillOpens refuses to bring back into an end-to-end encrypted folder what was
+// deleted before its key was replaced (keychange.ErrReplaced): no password opens
+// it there. A readable file is not this rule's business, and neither is an
+// encrypted folder as a whole, which comes back with its own key file.
+func (s *Service) stillOpens(ctx context.Context, drv storage.Driver, n *model.Node, key, origPath string) error {
+	if drv == nil || n.DeletedAt == nil {
+		return nil
+	}
+	err := keychange.Check(ctx, s.Store, plaindoor.Resolver(s.Resolver), n.StorageID, origPath, s.trashedAt(ctx, n))
+	if !errors.Is(err, keychange.ErrReplaced) || n.Type == model.NodeTypeDirectory {
+		return err
+	}
+	rc, rerr := drv.Read(ctx, key)
+	if storage.Gone(rerr) {
+		return nil // no bytes to judge; Restore says so itself
+	}
+	if rerr != nil {
+		return fmt.Errorf("trash: read %d: %w", n.ID, rerr)
+	}
+	head, rc, rerr := plaindoor.PeekHead(rc)
+	defer rc.Close()
+	if rerr != nil {
+		return fmt.Errorf("trash: read %d: %w", n.ID, rerr)
+	}
+	if !e2e.HasEncryptedPrefix(head) {
+		return nil
+	}
+	return err
+}
+
+// trashedAt is when n went to the trash: by the journal, in milliseconds, where
+// it has a line of its own. deleted_at counts whole seconds, and a key file
+// written earlier in that second would look like one written after.
+func (s *Service) trashedAt(ctx context.Context, n *model.Node) time.Time {
+	at := *n.DeletedAt
+	_ = s.Store.EachChangeOf(ctx, []int64{n.ID}, at.Add(-time.Second).UnixMilli(), math.MaxInt64, func(c *model.FileChange) error {
+		if c.Kind == model.ChangeTrash {
+			at = time.UnixMilli(c.AtMs)
+		}
+		return nil
+	})
+	return at
 }
 
 // Place is where Restore puts n: where it came from, under the name its storage

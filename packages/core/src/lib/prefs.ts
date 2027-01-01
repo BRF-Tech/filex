@@ -102,12 +102,17 @@ export interface UiPrefs {
    * folder opens. Not a look: no first-paint mirror.
    */
   springLoad?: string;
+  /**
+   * "Show recent files" turned off (lib/recentShown, GitHub #227): `on`, or absent.
+   * One answer per ACCOUNT (ACCOUNT_KEYS), changed through `/api/me/recent`.
+   */
+  hideRecent?: string;
 }
 
 export type PrefKey = keyof UiPrefs;
 
 /** The keys that paint the window — each has a first-paint mirror (below). */
-export type LookKey = Exclude<PrefKey, 'tour' | 'appState' | 'appStateE2e' | 'appsSeen' | 'openWith' | 'remoteImages' | 'springLoad'>;
+export type LookKey = Exclude<PrefKey, 'tour' | 'appState' | 'appStateE2e' | 'appsSeen' | 'openWith' | 'remoteImages' | 'springLoad' | 'hideRecent'>;
 
 /**
  * Every key the account document carries.
@@ -130,6 +135,7 @@ export const PREF_KEYS: readonly PrefKey[] = [
   'openWith',
   'remoteImages',
   'springLoad',
+  'hideRecent',
 ];
 
 /**
@@ -137,7 +143,7 @@ export const PREF_KEYS: readonly PrefKey[] = [
  * surface's document (the server puts them in), never written with it - each
  * has its own route (`accountFetch`) and is set here with `setAccountPref`.
  */
-export const ACCOUNT_KEYS: readonly PrefKey[] = ['openWith'];
+export const ACCOUNT_KEYS: readonly PrefKey[] = ['openWith', 'hideRecent'];
 
 /**
  * The keys with a first-paint mirror in `localStorage` — what the window is

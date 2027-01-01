@@ -18,6 +18,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/brf-tech/filex/backend/internal/e2e/keychange"
 	"github.com/brf-tech/filex/backend/internal/srvtext"
 )
 
@@ -36,6 +37,9 @@ const (
 	ReasonProtected = "protected"
 	// ReasonFailed: anything else.
 	ReasonFailed = "failed"
+	// ReasonKeyReplaced: deleted from an encrypted folder before its key was
+	// replaced, so no password would open it there (e2e/keychange).
+	ReasonKeyReplaced = "key_replaced"
 )
 
 // TakenPrefix starts the error a restore job records for an entry whose
@@ -56,10 +60,11 @@ var trashBatchWords = map[string]batchWords{
 		queued: "server.trash.restore.queued",
 		done:   "server.trash.restore.done",
 		failed: map[string]string{
-			ReasonExists:    "server.trash.restore.failed.exists",
-			ReasonNotFound:  "server.trash.restore.failed.not_found",
-			ReasonForbidden: "server.trash.restore.failed.forbidden",
-			ReasonFailed:    "server.trash.restore.failed.other",
+			ReasonExists:      "server.trash.restore.failed.exists",
+			ReasonNotFound:    "server.trash.restore.failed.not_found",
+			ReasonForbidden:   "server.trash.restore.failed.forbidden",
+			ReasonFailed:      "server.trash.restore.failed.other",
+			ReasonKeyReplaced: "server.trash.restore.failed.key_replaced",
 		},
 	},
 	OpPurge: {
@@ -220,6 +225,8 @@ func rowReasonOf(op *Op) (reason, name string) {
 		return ReasonExists, op.ErrorParams["name"]
 	case "not_in_trash":
 		return ReasonNotFound, ""
+	case keychange.Code:
+		return ReasonKeyReplaced, ""
 	case "":
 		return rowReason(op.Error)
 	}

@@ -34,6 +34,8 @@ import (
 	"github.com/brf-tech/filex/backend/internal/auth"
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/e2e/keychange"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/perm"
@@ -155,6 +157,14 @@ func (h *Trash) Restore(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, trash.ErrNotInTrash) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "trash entry not found"})
+			return
+		}
+		if errors.Is(err, keychange.ErrReplaced) {
+			writeError(w, r, http.StatusConflict, keychange.Code, nil, "code", codeE2EKeyReplaced)
+			return
+		}
+		if errors.Is(err, e2e.ErrUnknown) {
+			refuseEncryptionUnknown(w, r, err)
 			return
 		}
 		writeDriverErr(w, r, "restore", err)
@@ -508,6 +518,8 @@ func (h *Trash) restoreBatch(w http.ResponseWriter, r *http.Request, ids []int64
 				ans.fail(ops.ReasonExists, name)
 			case errors.Is(err, trash.ErrNotInTrash), errors.Is(err, sql.ErrNoRows):
 				ans.fail(ops.ReasonNotFound, "")
+			case errors.Is(err, keychange.ErrReplaced):
+				ans.fail(ops.ReasonKeyReplaced, "")
 			default:
 				slog.Warn("trash: restore failed", slog.Int64("node", id), slog.String("err", err.Error()))
 				ans.fail(ops.ReasonFailed, "")

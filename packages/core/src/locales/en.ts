@@ -1335,6 +1335,8 @@ export const en: Record<string, string> = {
   'e2e.password.rekey_rk_new': 'You get a new recovery key, shown once; the old one stops working.',
   'e2e.password.rekey_rk_kept': 'The recovery key you used keeps working.',
   'e2e.password.rekey_escrow': 'The operator’s escrow key keeps working: its slot is sealed to the new folder key.',
+  'e2e.password.rekey_old_copies':
+    "Earlier versions of these files, files of this folder in the trash and old backups stay under the old key. They cannot be restored into this folder afterwards, and Rewind leaves them out. Keep the old password or recovery key for as long as you keep a backup from before.",
   'e2e.password.rekey_ack': 'I understand: this re-wraps the key of every file in the folder.',
   'e2e.password.submit': 'Change password',
   'e2e.password.busy': 'Changing…',
@@ -2995,6 +2997,9 @@ export const en: Record<string, string> = {
   'userSettings.prefs.springLoad_long': "Slowly",
   'userSettings.prefs.springLoadHint': "Hold a dragged file or folder over a folder and it opens, so you can drop it deep in the tree in one move. Files dragged in from your computer open folders too, in the main pane.",
   'userSettings.prefs.remoteImagesHint': "Pictures from other servers in a file's preview load without asking. Off, each one waits for a click, because loading it tells that server the file was opened. Thumbnails never load them.",
+  'userSettings.prefs.showRecent': "Show recent files",
+  'userSettings.prefs.showRecentHint': "The files you opened last, on Home and in the side menu. Off, neither shows them. The setting is the same in the browser and in the desktop app.",
+  'userSettings.prefs.showRecentFailed': "The setting was not saved. Try again.",
   'userSettings.prefs.desktopApp': "Desktop app",
   'userSettings.prefs.desktopAppHint': "The reminder in the corner of the app can be closed for good - these downloads stay here.",
   'userSettings.prefs.folderView': "Default folder view",

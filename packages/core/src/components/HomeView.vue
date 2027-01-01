@@ -95,6 +95,8 @@ const props = defineProps<{
    * ordinary account.
    */
   ordinaryAccount?: boolean;
+  /** The person turned "Show recent files" off (lib/recentShown): no Recent block. */
+  hideRecent?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -301,7 +303,7 @@ function openNode(n: FileNode) {
     </section>
 
     <!-- ── Recent ────────────────────────────────────────────────────── -->
-    <section class="fe-home__section" data-testid="home-recent">
+    <section v-if="!hideRecent" class="fe-home__section" data-testid="home-recent">
       <h2 class="fe-home__heading">{{ t('sidenav.recent') }}</h2>
 
       <GridView

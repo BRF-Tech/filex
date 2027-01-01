@@ -108,6 +108,7 @@ import { deviceTimeZone, resolvedTimeZone } from '../lib/timezone';
 import { personInitial, personName } from '../lib/personName';
 import { getDensity, setDensity, type Density } from '../lib/density';
 import { remoteImagesOn, setRemoteImages } from '../lib/remoteImages';
+import { recentHidden, recentSettable, setRecentHidden } from '../lib/recentShown';
 import { currentPrefs, savePref } from '../lib/prefs';
 import { SPRING_SETTINGS, springSettingOf, type SpringSetting } from '../composables/useSpringLoad';
 import { downscaleImageToDataURL } from '../lib/imageDownscale';
@@ -752,6 +753,14 @@ function pickRemoteImages(on: boolean) {
   setRemoteImages(on);
 }
 
+/* "Show recent files" (lib/recentShown, GitHub #227): one answer for the account, so
+ * the row is drawn only where there is an account to keep it on. */
+const recentRow = ref(false);
+const recentShown = computed(() => !recentHidden());
+async function toggleRecent() {
+  if (!(await setRecentHidden(recentShown.value))) props.host.toast('error', t('userSettings.prefs.showRecentFailed'));
+}
+
 /* 0.67 (task #230) - folders that open while a drag rests on them
  * (composables/useSpringLoad): how long the rest is, or off. Kept on the
  * account with the other preferences; `normal` is stored as nothing. */
@@ -1248,6 +1257,7 @@ function sync(open: boolean) {
     theme.value = h.mode.get();
     density.value = getDensity();
     remoteImages.value = remoteImagesOn();
+    recentRow.value = recentSettable();
     springLoad.value = springSettingOf(currentPrefs().springLoad);
     openTrigger.value = h.openTrigger?.get() ?? 'double';
     timeZone.value = h.zone.get();
@@ -1766,6 +1776,26 @@ const profileSaveVisible = computed(() => section.value === 'profile' && !props.
                 <div class="fx-us__switch-text">
                   <span class="fx-us__label">{{ t('userSettings.prefs.remoteImages') }}</span>
                   <span class="fx-us__hint">{{ t('userSettings.prefs.remoteImagesHint') }}</span>
+                </div>
+              </div>
+
+              <!-- Recent on Home and in the side menu (lib/recentShown). -->
+              <div v-if="recentRow" class="fx-us__switch-row" data-testid="user-settings-recent-row">
+                <button
+                  type="button"
+                  role="switch"
+                  class="fx-us__switch"
+                  :class="{ 'is-on': recentShown }"
+                  :aria-checked="recentShown"
+                  :aria-label="t('userSettings.prefs.showRecent')"
+                  data-testid="user-settings-recent"
+                  @click="toggleRecent"
+                >
+                  <span class="fx-us__switch-knob" />
+                </button>
+                <div class="fx-us__switch-text">
+                  <span class="fx-us__label">{{ t('userSettings.prefs.showRecent') }}</span>
+                  <span class="fx-us__hint">{{ t('userSettings.prefs.showRecentHint') }}</span>
                 </div>
               </div>
 

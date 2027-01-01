@@ -1087,9 +1087,35 @@ different content under a different key is history, and stays.
 - **Old versions of files.** A re-key rewrites each file's header, so the
   previous version of each file (and the trash, and backups) keeps the old
   wrapping, which the old password - with an old key file - still opens. Delete
-  the folder's versions if that is the risk.
+  the folder's versions if that is the risk. In the folder itself nothing opens
+  them any more, so filex does not put them back into it: restoring such a
+  version or trash entry answers `409 E2E_KEY_REPLACED` and changes nothing, and
+  a Rewind leaves them out. The server tells by the key file: a version of it
+  from that time, the audit log (`e2e.key_file_rewritten`, `changes: rekey`) and
+  the journal of changes. A change of the key file it cannot explain, such as
+  one made on the disk, counts as a new key.
 - **Contents.** Nothing is re-encrypted: a DEK that leaked stays leaked. A
   re-key changes which key wraps each DEK, not the DEKs.
+
+### Bringing back a backup from before a re-key
+
+A file of an older backup opens only with the key file of the same backup. So
+never copy single files of it into today's folder:
+
+1. Restore the **whole folder** of the backup, its `.filex-e2e.json` included,
+   to a **new place** beside today's folder. Do not copy it over today's folder:
+   the old key file would replace the new one, and the files of today would not
+   open any more.
+2. Open the folder there with the password of that time, or with the recovery
+   key of that time.
+3. Download what you need from it, and upload it into today's folder. It is
+   encrypted under today's key on the way in.
+4. Delete the restored folder.
+
+**Keep the old password or the old recovery key for as long as you keep the
+backups.** A re-key that was made with the password issues a new recovery key,
+and the new one does not open a backup from before. The same way works for a
+folder whose old versions or trash entries are refused, where a backup has them.
 
 ---
 

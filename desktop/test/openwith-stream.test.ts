@@ -168,7 +168,7 @@ class HashingStaged {
   maxBody = 0;
   committed = 0;
   aborted = 0;
-  onPut: ((start: number) => void) | null = null;
+  onPut: ((start: number) => void | Promise<void>) | null = null;
   constructor(chunk: number) {
     this.chunk = chunk;
   }
@@ -184,7 +184,7 @@ class HashingStaged {
         assert.equal(start, this.received, 'parts in order');
         this.hash.update(body);
         this.received = end;
-        this.onPut?.(start);
+        await this.onPut?.(start);
         return { status: 200, json: { offset: end } };
       },
       status: async () => ({ status: 200, json: { offset: this.received } }),
@@ -201,6 +201,24 @@ class HashingStaged {
       op: async () => ({ status: 200, json: { status: 'ok' } }),
     };
   }
+}
+
+/**
+ * Answers a wait for the part `r` is reading ahead. A case that writes the
+ * document and then puts its time back does it between two reads: a look at
+ * the file in the middle of that sees the new time, and is right to refuse.
+ */
+function readAhead(r: { read(start: number, end: number): Promise<Uint8Array> }): () => Promise<void> {
+  const read = r.read.bind(r);
+  let last: Promise<unknown> = Promise.resolve();
+  r.read = (start, end) => {
+    const part = read(start, end);
+    last = part.catch(() => undefined);
+    return part;
+  };
+  return async () => {
+    await last;
+  };
 }
 
 /** A ranged server for a synthetic file it never holds whole, with faults. */
@@ -592,14 +610,17 @@ test('saved again in the middle of a staged upload: given up before the commit, 
     // first parts are the old version, the last ones the new): no look at
     // the file can tell, the whole's hash does - before the commit.
     const staged = new HashingStaged(256 * 1024);
-    staged.onPut = (start) => {
+    let settled: () => Promise<void>;
+    staged.onPut = async (start) => {
       if (start !== 256 * 1024) return;
+      await settled();
       const fd = fs.openSync(doc, 'r+');
       fs.writeSync(fd, Buffer.from('SAVED-AGAIN'), 0, 11, 4 * 256 * 1024 + 10);
       fs.closeSync(fd);
       pinTime(doc, t0);
     };
     let r = await ow.openDocument(doc, v);
+    settled = readAhead(r);
     try {
       await assert.rejects(
         tr.uploadStaged(staged.transport(), { dir: 'd://', name: 'a.psd', source: r, sha256: v.sha256, sleep: noSleep }),
@@ -619,14 +640,16 @@ test('saved again in the middle of a staged upload: given up before the commit, 
     const tb = pinTime(doc);
     const vb = (await ow.hashLocalVersion(doc))!;
     const behind = new HashingStaged(256 * 1024);
-    behind.onPut = (start) => {
+    behind.onPut = async (start) => {
       if (start !== 2 * 256 * 1024) return;
+      await settled();
       const fd = fs.openSync(doc, 'r+');
       fs.writeSync(fd, Buffer.from('SAVED-AGAIN'), 0, 11, 10);
       fs.closeSync(fd);
       pinTime(doc, tb);
     };
     r = await ow.openDocument(doc, vb);
+    settled = readAhead(r);
     try {
       await tr.uploadStaged(behind.transport(), { dir: 'd://', name: 'a.psd', source: r, sha256: vb.sha256, sleep: noSleep });
     } finally {
@@ -637,7 +660,9 @@ test('saved again in the middle of a staged upload: given up before the commit, 
 
     // Another size: given up at the next part READ. The one after the part
     // that travels was read before the change, whole and of the old version,
-    // so it may still go up; nothing after it does, and nothing is committed.
+    // so it may still go up. Whether it was read by then is a race between two
+    // reads, so one part or two went up; nothing after them does, and nothing
+    // is committed.
     writeSynthetic(doc, size, 11);
     const v2 = (await ow.hashLocalVersion(doc))!;
     const grow = new HashingStaged(256 * 1024);
@@ -653,7 +678,7 @@ test('saved again in the middle of a staged upload: given up before the commit, 
     } finally {
       await r.close();
     }
-    assert.equal(grow.puts.length, 2, 'only the part read before the change went up after it');
+    assert.ok(grow.puts.length === 1 || grow.puts.length === 2, `only a part read before the change may go up after it, ${grow.puts.length} went up`);
     assert.equal(grow.committed, 0);
     assert.equal(grow.aborted, 1);
   } finally {

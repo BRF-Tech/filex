@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/e2e/keychange"
 	"github.com/brf-tech/filex/backend/internal/keylock"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/plaindoor"
@@ -202,6 +203,10 @@ func (s *Service) restoreHeld(ctx context.Context, nodeID, versionID int64, stil
 	// A version from before the folder was encrypted is readable, and nothing
 	// readable is put into such a folder (internal/plaindoor).
 	if err := s.encryptedOnly(ctx, drv, node.StorageID, livePath, v.StorageKey); err != nil {
+		return err
+	}
+	// One from before the folder's key was replaced opens with no password.
+	if err := keychange.Check(ctx, s.Store, plaindoor.Resolver(s.Resolver), node.StorageID, livePath, v.CreatedAt); err != nil {
 		return err
 	}
 

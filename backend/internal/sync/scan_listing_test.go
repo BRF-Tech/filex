@@ -163,9 +163,22 @@ func TestScanListing_ANewFolderIsBehindUntilItIsListed(t *testing.T) {
 // Break: take noteBehind out of applyListing - three of the seven files are
 // there and the catalogue vouches for them as the whole folder.
 func TestScanListing_ABigFolderIsBehindWhileItIsPartWayIn(t *testing.T) {
-	was := catalogueTxEntries
-	catalogueTxEntries = 3
-	defer func() { catalogueTxEntries = was }()
+	for name, c := range map[string]struct {
+		entries int
+		limit   time.Duration
+		parts   []int
+	}{
+		"by its size":  {3, time.Hour, []int{3, 6}},
+		"by the clock": {500, 0, []int{1, 2, 3, 4, 5, 6}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setCatalogueTx(t, c.entries, c.limit, 0)
+			bigFolderPartWayIn(t, c.parts)
+		})
+	}
+}
+
+func bigFolderPartWayIn(t *testing.T, parts []int) {
 	l := newScanLab(t)
 	require.NoError(t, os.MkdirAll(filepath.Join(l.root, "buyuk"), 0o755))
 	l.scan(t)
@@ -185,7 +198,7 @@ func TestScanListing_ABigFolderIsBehindWhileItIsPartWayIn(t *testing.T) {
 		}
 	}
 	l.scan(t)
-	assert.Equal(t, []int{3, 6}, partWay, "fixture: seen part-way in")
+	assert.Equal(t, parts, partWay, "fixture: seen part-way in")
 	assert.Empty(t, behindDirs(l.s))
 
 	// Listed again with nothing new in it, it is never behind.

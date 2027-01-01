@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/brf-tech/filex/backend/internal/db"
+	"github.com/brf-tech/filex/backend/internal/e2e/keychange"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/ops"
 	"github.com/brf-tech/filex/backend/internal/pathkey"
@@ -583,6 +584,9 @@ func (r *runner) putBack(ctx context.Context, id int64) error {
 	if errors.As(err, &taken) {
 		return leave("name_taken")
 	}
+	if errors.Is(err, keychange.ErrReplaced) {
+		return leave("encrypted_since")
+	}
 	return err
 }
 
@@ -665,7 +669,7 @@ func (r *runner) content(ctx context.Context, i *model.RewindItem, n *model.Node
 		since = r.began
 	}
 	err = r.Versions.RestoreKeeping(ctx, n.ID, v.ID, r.until, since, writehook.Still(still))
-	if plaindoor.Refused(err) {
+	if plaindoor.Refused(err) || errors.Is(err, keychange.ErrReplaced) {
 		return leave("encrypted_since")
 	}
 	if err != nil {

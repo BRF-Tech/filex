@@ -240,6 +240,7 @@ function submit() {
         <p>{{ needsRekey ? t('e2e.password.rekey_body') : t('e2e.password.rotate_body') }}</p>
         <p>{{ mode === 'reset' || useRecovery ? t('e2e.password.rekey_rk_kept') : t('e2e.password.rekey_rk_new') }}</p>
         <p v-if="hasEscrow">{{ t('e2e.password.rekey_escrow') }}</p>
+        <p data-testid="e2e-password-old-copies">{{ t('e2e.password.rekey_old_copies') }}</p>
       </div>
       <label v-if="!needsRekey && !isFile && !vault" class="fe-e2e-ack">
         <input v-model="rotate" type="checkbox" data-testid="e2e-password-rotate" :disabled="busy" />

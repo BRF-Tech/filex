@@ -2609,7 +2609,15 @@ person's "always open this kind with this app" choices as `openWith` (a JSON
 string, the same on every surface); PUT drops that key, so a surface saving
 its theme from a copy it read at boot cannot undo a choice made since on
 another surface. The choices change through `/api/me/open-with` (below)
-only.
+only. `hideRecent` is the account's in the same way (next section).
+
+### `PUT /api/me/recent` ![user](https://img.shields.io/badge/-user-blue)
+
+`{"hidden": true}` → `{"hidden": true}`. Whether the person's Home and side menu
+leave out **Recent** (User settings → Preferences → **Show recent files**). One answer
+per account: GET `/api/me/prefs` carries it as `hideRecent` (`"on"`, or absent)
+for every surface, and PUT drops that key. It changes what is shown, not what is
+remembered: `GET /api/files/manager/recent` answers as before.
 
 ### `GET|DELETE /api/me/open-with` ![user](https://img.shields.io/badge/-user-blue)
 
@@ -2731,7 +2739,8 @@ overwrite guard is off, or lets a write through when it cannot take a version
 `{"node_id": N, "version_id": V, "snapshot_current": false}` - copy version `V`
 back over the live file. Requires **editor**. A version that does not exist, is
 another file's, or whose content the storage no longer has is **404**, and
-nothing is changed.
+nothing is changed. One from before the key of its end-to-end encrypted folder
+was replaced is **409 `E2E_KEY_REPLACED`**.
 
 ⚠ A destructive write: it goes through the same pre-write guard as every other
 write surface, so the bytes it replaces are snapshotted first and a snapshot

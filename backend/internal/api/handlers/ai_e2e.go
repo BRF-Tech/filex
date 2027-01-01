@@ -48,6 +48,7 @@ import (
 const (
 	codeE2EEncrypted        = "E2E_ENCRYPTED"
 	codeE2EPlaintextRefused = "E2E_PLAINTEXT_REFUSED"
+	codeE2EKeyReplaced      = "E2E_KEY_REPLACED"
 	codeE2EBoundary         = "E2E_BOUNDARY"
 	codeE2EUnknown          = "E2E_UNKNOWN"
 	codeE2EKeyChanged       = "E2E_KEY_CHANGED"

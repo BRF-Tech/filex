@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.76.3] - 2027-01-01
+
+### Added
+
+- **You can turn Recent off.** *User settings → Preferences → Show recent files*: off, Home and the
+  side menu leave out the files you opened last. The setting is on your account, so it is
+  the same in the browser, in the desktop app and in an embed that uses the account's settings
+  ([#227](https://github.com/BRF-Tech/filex/issues/227)).
+
+### Changed
+
+- **Opening a folder waits less while a scan is adding files, on SQLite.** A scan wrote
+  up to 500 files in one go, and nobody else could read the database until it was done. It now
+  writes for about 50 ms at a time and leaves a moment in between for everybody else
+  ([#226](https://github.com/BRF-Tech/filex/issues/226)).
+  By @Kevsosmooth in [PR #228](https://github.com/BRF-Tech/filex/pull/228).
+- **Changing the key of an encrypted folder says what happens to older copies.** The dialog now
+  tells you, before you confirm, that earlier versions, the trash and old backups stay under the
+  old key, and to keep the old password or recovery key for as long as you keep those backups.
+  How to bring such a backup back is in the
+  [docs](docs/E2E-ENCRYPTION.md#bringing-back-a-backup-from-before-a-re-key).
+
+### Fixed
+
+- **Restoring from before a new folder key no longer leaves a file nobody can open.** In an
+  end-to-end encrypted folder whose key was replaced, an earlier version or an entry of the trash
+  was put back as if nothing was wrong, and no password opened it. It is now refused with the
+  reason, and the file stays as it is. After a new password alone everything still comes
+  back ([#213](https://github.com/BRF-Tech/filex/issues/213)).
+
 ## [0.76.2] - 2026-12-31
 
 For every installation. Update soon if people sign in with two-factor authentication: a code

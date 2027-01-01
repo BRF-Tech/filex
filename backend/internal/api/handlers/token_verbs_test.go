@@ -589,6 +589,7 @@ var readLevelMutations = map[string]bool{
 	"PUT /api/me/open-with/{ext}":       true,
 	"DELETE /api/me/open-with/{ext}":    true,
 	"DELETE /api/me/open-with/":         true,
+	"PUT /api/me/recent":                true,
 	"POST /api/notifications/{id}/read": true,
 	"POST /api/notifications/read-all":  true,
 	"PATCH /api/notifications/settings": true,

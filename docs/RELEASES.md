@@ -19,14 +19,142 @@ file on every contributor who ran it.
 Whether filex installs a release by itself depends on which part of the version moved -
 see [Updates](./UPDATES.md).
 
-::: tip Latest - v0.76.1, 30 December 2026
-A patch with a new admin menu. The pages of the admin panel are in a menu down the side now, in eight groups with plainer names, and a phone gets the same menu in a drawer (GitHub #215). Every address is the same, and the search finds a renamed page by its old name. filex mount is quicker on a slow S3 storage: asking which version of a file the server has now takes one request to the storage and not two, each time a file is opened or saved. Update the server and the filex program both to get it; with either one older, everything works as before. A delete without a path can no longer empty the folder an API key is limited to. When a save does not reach a vault that filex vault mount has open, a notification on the desktop says so. There is no migration and nothing to configure. Thanks to the reporters of GitHub #215 and #216.
+::: tip Latest - v0.76.2, 31 December 2026
+Update soon if people sign in with two-factor authentication: a code now works once. A recovery code signs you in when the authenticator is lost. An app an administrator adds or updates is in the menus of every open page within seconds, a page that was open while filex was updated offers a reload, and every notification opens the page it is about. Pages and answers go out compressed, the bell rings at once, and an administrator can make one click open a file for everybody. One column is added to the accounts at the first start; there is nothing to configure. Seven of the changes and the security fix are by @Kevsosmooth.
 :::
 
 ```bash
-docker pull ghcr.io/brf-tech/filex:slim-v0.76.1
-docker pull ghcr.io/brf-tech/filex:full-v0.76.1
+docker pull ghcr.io/brf-tech/filex:slim-v0.76.2
+docker pull ghcr.io/brf-tech/filex:full-v0.76.2
 ```
+
+## v0.76.2
+
+<span class="filex-release-date">31 December 2026</span>
+
+Update soon if people sign in with two-factor authentication: a code now works once. A recovery code signs you in when the authenticator is lost. An app an administrator adds or updates is in the menus of every open page within seconds, a page that was open while filex was updated offers a reload, and every notification opens the page it is about. Pages and answers go out compressed, the bell rings at once, and an administrator can make one click open a file for everybody. One column is added to the accounts at the first start; there is nothing to configure. Seven of the changes and the security fix are by @Kevsosmooth.
+
+## What changed
+
+For every installation. Update soon if people sign in with two-factor authentication: a code
+now works once. The first start adds one column to the user accounts (migration 00191) and
+rewrites nothing; there is nothing to set.
+
+### Security
+
+- **An authenticator code works once**.
+- **Codes given to turn two-factor off are counted for accounts without a password**.
+
+### Added
+
+- **An administrator can make one click open a file for the whole server.** The new switch
+  *Admin → General → Open files with a single click* is the default for everyone who has not
+  chosen for themselves under *User settings → Preferences → This device*; a person's own choice
+  still wins. It is off unless you turn it on (double click, as before), applies without a restart,
+  and can be seeded with `FILEX_SINGLE_CLICK_OPEN` or `explorer.single_click_open`.
+  By @Kevsosmooth in [PR #223](https://github.com/BRF-Tech/filex/pull/223).
+
+### Changed
+
+- **Pages, scripts and JSON answers go out compressed, without a proxy to do it.** filex
+  gzips what it writes itself for every browser and program that takes gzip: the web app, the
+  web component, app interfaces and API answers of 1 KB and more. The files of the web app are
+  compressed once and kept; an app's file over 8 MiB goes out as it is. Stored files are sent
+  as they are, whichever way they are fetched, and sign-in answers are never compressed.
+  Nothing to set, and a proxy that compresses already can stay as it is.
+  By @Kevsosmooth in [PR #219](https://github.com/BRF-Tech/filex/pull/219).
+- **The bell shows a new notification at once.** It asked every 15 seconds, so what you
+  had just done could be missing from it for that long. The live connection of an open
+  explorer now says that there is something new (`bell.changed`: no event, no path, no
+  count) and the bell asks right away; it also asks when you come back to the tab. The
+  15-second question stays for when that connection is down. The bell in the desktop app's
+  window does the same. With tenants, a notification addressed to nobody in particular
+  still arrives with the question, so that one tenant learns nothing of another
+  ([docs](./REALTIME.md#when-the-bell-has-something-new)).
+  By @Kevsosmooth in [PR #224](https://github.com/BRF-Tech/filex/pull/224).
+- **Open pages follow the installed apps without a reload.** When an administrator installs,
+  updates, switches or removes an app, or changes its actions or which app opens a kind of file,
+  the right-click menu, the *New* menu, the side menu and the details panel of every open
+  explorer follow within a few seconds. An app's window that is open, a file open in one and
+  unsaved changes stay as they are; a new version of it is offered with **Reload**
+  ([docs](./REALTIME.md#when-the-installed-apps-change)).
+- **A page that was open while filex was updated says so.** It shows *filex was updated* with
+  a **Reload** button, at the next thing you do or within 15 seconds. Nothing reloads by itself and
+  unsaved changes are asked about as usual. The same notice comes when a part of the page is gone
+  from the updated server, where a click did nothing before
+  ([docs](./UPDATES.md#pages-that-are-open-during-an-update)).
+
+### Fixed
+
+- **Every notification leads somewhere.** The ones for administrators had nothing to click. An
+  app's update now opens that app, a request to install one opens its review, a new filex version
+  opens *Updates*, a storage that cannot be read opens that storage, and a rule or an encryption
+  request waiting for approval opens in the panel where it is answered. The bell, the
+  notifications page, a browser or phone notification and the desktop app all go to the same
+  place, and older notifications are followed too. Somebody who cannot open the page is not sent
+  there. A summary of several folders opens the one with the most changes. Webhooks carry the page
+  in `target` for an event that had `none`
+  ([docs](./NOTIFICATIONS.md#pages-of-the-admin-panel)).
+- **One reload brings the new version of the admin panel after an update.** The app's service
+  worker kept answering with the version before until its own prompt was pressed or every tab was
+  closed. It now asks the server first and uses the copy it keeps only without a connection. The
+  update to this version still takes two reloads of `/admin/`, a few seconds apart, because the
+  first one is answered by the worker already in the browser.
+- **On SQLite, sign-ins and share links end when they should on a server that is not on UTC.**
+  Times were written on the server's own clock and compared with UTC. A server set to New York
+  ended a sign-in five hours early; one set to Istanbul kept it, and an expired link in the
+  lists, three hours too long. The trash's age limit was off by the same hours. New times are
+  written in UTC; one already stored keeps its old hours until it runs out. PostgreSQL, MySQL
+  and servers on UTC were not affected.
+  By @Kevsosmooth in [PR #225](https://github.com/BRF-Tech/filex/pull/225).
+- **A two-factor recovery code signs you in.** The ten codes shown when two-factor is
+  turned on were stored but never accepted, so a lost authenticator needed an administrator.
+  Each now works once in place of the 6-digit code, at sign-in or to turn two-factor off
+  under User settings → Security, and the audit log says that one was used. A wrong one
+  counts towards the sign-in limit like a wrong code. Setting two-factor up again while it is
+  on is refused (`409 already_on`): it replaced the codes in use before the new
+  authenticator was proven.
+  By @Kevsosmooth in [PR #220](https://github.com/BRF-Tech/filex/pull/220).
+- **A folder no longer looks incomplete while a scan is adding it.** Files copied
+  into a storage from outside filex appeared a part at a time: a folder of 10,000 files
+  opened with 500, then 1,000, and a new folder opened empty until the scan reached it.
+  Until all of a folder is in the catalogue it is now listed from the storage itself.
+  By @Kevsosmooth in [PR #221](https://github.com/BRF-Tech/filex/pull/221).
+- **A file that did not reach the storage says so.** When filex had received an upload and the
+  storage then refused it, the file stayed in the folder and opened like any other, from the
+  server's own disk; only the notification told. It is now marked **Not saved** in the list, the
+  grid, the gallery and the details panel, and the listing carries `transfer_state`
+  ([UPLOADS.md](./UPLOADS.md#transfer_state)). When the copy filex kept is gone too, opening
+  the file says that and to upload it again, where the viewer showed the server's raw answer.
+  By @Kevsosmooth in [PR #222](https://github.com/BRF-Tech/filex/pull/222).
+- **A file that cannot be opened or downloaded says why, in your language.** A download the server
+  refused, or a preview opened in a new tab, was a white page with the server's JSON on it; it is now
+  a page with the reason. The viewer gives the reason too where a picture, a sound, a PDF, a video or an
+  office document showed a broken image or a status number. Programs get the same JSON as before.
+- **A file saved over a failed upload is the file.** After an upload that did not reach the storage,
+  a small upload, an editor save or a restored version of the same file was written, but filex went
+  on opening the bytes of the failed upload.
+  By @Kevsosmooth in [PR #222](https://github.com/BRF-Tech/filex/pull/222).
+- **A name an S3 store refuses for its length is called too long.** The upload's failure said that
+  the file could not be saved, with an id to report; it now says to choose a shorter name.
+  By @Kevsosmooth in [PR #222](https://github.com/BRF-Tech/filex/pull/222).
+- **Rewind brings back the right content of a file changed as the record began.** A file saved
+  without a record in the very millisecond filex began to keep one came back as that save left
+  it, not as it was at the chosen moment.
+- **A drive shows what changed in its first moment.** A file somebody saved right after a drive was
+  attached, before its live connection was up, was missing from a folder window that was already open
+  until the folder was opened again.
+- **`filex client login` advises `--totp` only when no code was given.** A refused code got the
+  same advice.
+
+[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0762---2026-12-31), with each security fix in full.
+
+- **Documentation** - &lt;https://docs.filex.sh>
+- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
+- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
+- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
+
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.76.2) · `ghcr.io/brf-tech/filex:slim-v0.76.2`
 
 ## v0.76.1
 
@@ -73,7 +201,7 @@ A patch with a new admin menu. The pages of the admin panel are in a menu down t
 - **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
 - **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
 
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.76.1) · `ghcr.io/brf-tech/filex:slim-v0.76.1`
+[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.76.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.76.1`
 
 ## v0.76.0
 
@@ -1890,43 +2018,13 @@ A patch for the viewer and for phones. Under a sign-in that sends its key in a h
 
 [Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.69.2) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.69.2`
 
-## v0.69.1
-
-<span class="filex-release-date">16 December 2026</span>
-
-A patch for very large folders, by @KarmaRich (pull request #186). Opened straight from its address, a folder of more than 300 files no longer mounts every row of the list for a moment before the list draws only the rows in view, and a long drag of the scrollbar in the list, the grid or the gallery stays where it is dropped instead of running on to the bottom: the browser's scroll anchoring is now off on those views. Nothing else changes, and there is no migration.
-
-## What changed
-
-### Fixed
-
-- **A big folder opened from its address no longer draws every row first,
-  and a long scrollbar drag stays where it is dropped** (by @KarmaRich in
-  [PR #186](https://github.com/BRF-Tech/filex/pull/186)). In 0.69.0 a folder
-  of more than 300 files opened straight from its address mounted every row
-  of the list view for a moment before the window took over (all 1,200 rows
-  of a 1,200-file folder, measured); it now draws the rows near the top until
-  the list has its scroller. While the list, the grid or the gallery draws
-  only the rows near the viewport, the browser's scroll anchoring is off on
-  it: anchored to the rows and spacers that change under the viewport, a long
-  drag of the scrollbar could run on to the bottom of the folder. A view with
-  no scroller of its own, on a page that scrolls itself, still draws every row.
-
-[Full changelog entry](https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md#0691---2026-12-16)
-
-- **Documentation** - &lt;https://docs.filex.sh>
-- **Report a bug** - &lt;https://github.com/BRF-Tech/filex/issues>
-- **Full changelog** - &lt;https://github.com/BRF-Tech/filex/blob/main/CHANGELOG.md>
-- **Every release** - &lt;https://github.com/BRF-Tech/filex/releases>
-
-[Downloads and checksums](https://github.com/BRF-Tech/filex/releases/tag/v0.69.1) · desktop packages included · `ghcr.io/brf-tech/filex:slim-v0.69.1`
-
 ## Earlier releases
 
-The 173 releases before v0.69.1, in brief. Full notes are on GitHub.
+The 174 releases before v0.69.2, in brief. Full notes are on GitHub.
 
 | Version | Date | What changed |
 |---|---|---|
+| [v0.69.1](https://github.com/BRF-Tech/filex/releases/tag/v0.69.1) | 16 December 2026 | A patch for very large folders, by @KarmaRich (pull request #186). Opened straight from its address, a folder of more than 300 files no longer mounts every row of the list for a moment before the list draws only the rows in view,… |
 | [v0.69.0](https://github.com/BRF-Tech/filex/releases/tag/v0.69.0) | 16 December 2026 | Saved searches follow your account, scanned PDFs become searchable, and a copy or move between storages can be paused, resumed and retried. |
 | [v0.68.2](https://github.com/BRF-Tech/filex/releases/tag/v0.68.2) | 12 December 2026 | A patch for synced folders, the browser's Back button and SFTP storages, with three requests from @factoryhub (issue #163). |
 | [v0.68.1](https://github.com/BRF-Tech/filex/releases/tag/v0.68.1) | 11 December 2026 | A patch for the share dialog, by @amr8t (pull request #165). The dialog now says what it used to do without a word: the PIN it prints after a link is made is shown there only once, so save it then (My shares → Copy PIN reads it… |
@@ -2103,4 +2201,4 @@ The 173 releases before v0.69.1, in brief. Full notes are on GitHub.
 
 ---
 
-<small>Last refreshed 2026-12-30 from 193 published releases.</small>
+<small>Last refreshed 2026-12-31 from 194 published releases.</small>

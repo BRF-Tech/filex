@@ -150,6 +150,7 @@ import {
   type ThemeModePref,
 } from './lib/themes';
 import { configurePrefs, hydratePrefs, savePref } from './lib/prefs';
+import { recentHidden } from './lib/recentShown';
 import { applyAccountDensity } from './lib/density';
 /* /wiring:c1 */
 /* zaman:z3 — the embed's own time-zone setting + this instance's tiers */
@@ -4336,7 +4337,8 @@ async function loadHome() {
     // ⚠ Both at once and neither fatal on its own: a server without the
     // starred endpoint must still be able to show somebody their recents.
     const [r, st] = await Promise.all([
-      fetchNavRows('recent').then((p) => p.rows).catch(() => [] as FileNode[]),
+      // Not asked for while the person has Recent turned off (lib/recentShown).
+      recentHidden() ? [] : fetchNavRows('recent').then((p) => p.rows).catch(() => [] as FileNode[]),
       fetchNavRows('starred').then((p) => p.rows).catch(() => [] as FileNode[]),
     ]);
     homeRecent.value = r;
@@ -4345,6 +4347,10 @@ async function loadHome() {
     homeLoading.value = false;
   }
 }
+// "Show recent files" turned back on while Home is open: its files were not asked for.
+watch(recentHidden, (hidden) => {
+  if (!hidden && navView.value === 'home') void loadHome();
+});
 
 /* === #224 — saved searches ==============================================
  * Kept on the account when the server says it keeps them for THIS caller
@@ -14102,6 +14108,7 @@ function closeRecoveryKey() {
       :show-connections="connectionsEnabled"
       :show-my-shares="mySharesEnabled /* paylas:m1 — off unless the host has the page */"
       :show-identity-surfaces="identitySurfaces"
+      :hide-recent="recentHidden()"
       :can-write="(canWriteHere || offlineWritable) && !atVirtualRoot && !trashActive"
       :locale="locale"
       :can-request-files="canWriteHere && !atVirtualRoot && !trashActive && !navView && !e2eActive /* surucu:d1; wiring:e2 — a visitor's upload would land in the clear */"
@@ -14664,6 +14671,7 @@ function closeRecoveryKey() {
         v-if="hostBodyState === 'home'"
         :storages="homeStorages"
         :recent="homeRecent"
+        :hide-recent="recentHidden()"
         :starred="homeStarred"
         :loading="homeLoading"
         :locale="locale"

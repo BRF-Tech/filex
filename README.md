@@ -181,7 +181,8 @@ full, with its limits and the guide that documents it, is in [docs/FEATURES.md](
 
 - A navigation panel with **Home · My files · Shared with me · My shares · Recent · Starred ·
   Drafts · Trash**; list, grid and gallery views; tabs, tags, folder colors and icons, and a
-  ⌘K palette. Hold a dragged item over a folder and it opens, so one drag goes several
+  ⌘K palette. Recent can be turned off in your settings.
+  Hold a dragged item over a folder and it opens, so one drag goes several
   folders deep; in a Chromium browser (Chrome, Edge), drag a folder or a selection to your
   desktop and it arrives as one ZIP.
 - Search names and the text inside files - scanned PDFs too, with optional OCR - and

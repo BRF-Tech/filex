@@ -9,7 +9,8 @@
 // language. One JSON document per person PER SURFACE (`web` | `desktop`),
 // stored by migration 00047. The account's "open with" choices (0.50) are
 // NOT part of it: GET carries them as `openWith`, PUT drops the key, and
-// /api/me/open-with changes them (openwith.go).
+// /api/me/open-with changes them (openwith.go). "Show recent files" is the account's
+// in the same way: `hideRecent`, changed by /api/me/recent (recentpref.go).
 //
 // ⚠⚠ WHY THE SERVER. The owner picked a theme in one browser and the other
 // browser did not have it. `localStorage` is per BROWSER, never per person: a
@@ -176,6 +177,10 @@ func (h *UserPrefs) Get(w http.ResponseWriter, r *http.Request) {
 	if choices, err := loadOpenWith(r.Context(), h.Store, u.ID); err == nil {
 		doc = withOpenWith(doc, choices)
 	}
+	// "Show recent files" is the account's too (recentpref.go).
+	if hidden, err := loadHideRecent(r.Context(), h.Store, u.ID); err == nil {
+		doc = withHideRecent(doc, hidden)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	// ⚠ Private: this is one person's appearance, on a route every signed-in
 	// browser hits at boot. A shared cache holding it would hand the next
@@ -246,7 +251,7 @@ func (h *UserPrefs) Put(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	doc = withoutOpenWith(doc)
+	doc = withHideRecent(withoutOpenWith(doc), false)
 	if err := h.Store.SetUserPrefs(r.Context(), u.ID, surface, doc); err != nil {
 		writeInternal(w, r, "Put", err)
 		return

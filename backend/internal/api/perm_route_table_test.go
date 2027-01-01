@@ -173,6 +173,7 @@ var permRouteTable = map[string]permRoute{
 	"PUT /api/me/open-with/{ext}":           exemptBecause(whyOwnState),
 	"DELETE /api/me/open-with/{ext}":        exemptBecause(whyOwnState),
 	"DELETE /api/me/open-with/":             exemptBecause(whyOwnState),
+	"PUT /api/me/recent":                    exemptBecause(whyOwnState),
 	"PATCH /api/notifications/settings":     exemptBecause(whyOwnState),
 	"POST /api/notifications/read-all":      exemptBecause(whyOwnState),
 	"POST /api/notifications/{id}/read":     exemptBecause(whyOwnState),

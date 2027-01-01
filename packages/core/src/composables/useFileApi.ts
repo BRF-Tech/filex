@@ -88,7 +88,7 @@ export interface PendingOpDto {
 export interface TrashBatchAnswer {
   done: number;
   failed: number;
-  reason_code?: 'exists' | 'not_found' | 'forbidden' | 'protected' | 'failed';
+  reason_code?: 'exists' | 'not_found' | 'forbidden' | 'protected' | 'key_replaced' | 'failed';
   /** The entries a restore found their place taken for. */
   taken?: string[];
   queued?: boolean;

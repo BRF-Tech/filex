@@ -177,6 +177,8 @@ const props = withDefaults(defineProps<{
    * who wants no panel at all already has `sideNav: false`.
    */
   showIdentitySurfaces?: boolean;
+  /** The person turned "Show recent files" off (lib/recentShown). */
+  hideRecent?: boolean;
   /** RBAC/root state — false hides the write affordances. */
   canWrite?: boolean;
   locale: LocaleCode;
@@ -334,7 +336,7 @@ const views = computed(() => {
       ? [{ key: 'myfiles' as NavDest, label: t('sidenav.myfiles') }]
       : []),
     { key: 'shared', label: t('sidenav.shared') },
-    { key: 'recent', label: t('sidenav.recent') },
+    ...(props.hideRecent ? [] : [{ key: 'recent' as NavDest, label: t('sidenav.recent') }]),
     { key: 'starred', label: t('sidenav.starred') },
   ];
   // Drafts (issue #71): beside Trash, the other place a document waits.

@@ -32,6 +32,7 @@ import (
 	"github.com/brf-tech/filex/backend/internal/confine"
 	"github.com/brf-tech/filex/backend/internal/db"
 	"github.com/brf-tech/filex/backend/internal/e2e"
+	"github.com/brf-tech/filex/backend/internal/e2e/keychange"
 	"github.com/brf-tech/filex/backend/internal/model"
 	"github.com/brf-tech/filex/backend/internal/perm"
 	"github.com/brf-tech/filex/backend/internal/plaindoor"
@@ -336,6 +337,9 @@ func (h *Versions) Restore(w http.ResponseWriter, r *http.Request) {
 		return
 	case plaindoor.Refused(err):
 		writeError(w, r, http.StatusConflict, "version_not_encrypted", nil, "code", codeE2EPlaintextRefused)
+		return
+	case errors.Is(err, keychange.ErrReplaced):
+		writeError(w, r, http.StatusConflict, keychange.Code, nil, "code", codeE2EKeyReplaced)
 		return
 	case errors.Is(err, e2e.ErrUnknown):
 		refuseEncryptionUnknown(w, r, err)
